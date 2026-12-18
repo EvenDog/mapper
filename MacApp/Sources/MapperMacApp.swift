@@ -13,6 +13,13 @@ struct MapperMacApp: App {
     private let updater = AppUpdater()
 
     var body: some Scene {
+        // The home screen. Being the first scene listed makes it the window shown at launch.
+        Window("Welcome to Mapper", id: "welcome") {
+            WelcomeView()
+        }
+        .windowResizability(.contentSize)      // fixed size: the window is exactly as big as its content
+        .defaultPosition(.center)
+
         DocumentGroup(newDocument: { HouseDocument() }) { file in
             ContentView(document: file.document)
                 .environmentObject(homeAssistant)
