@@ -1,0 +1,407 @@
+// PlanRenderer.swift
+// Draws the 2D floor plan with CoreGraphics. The same code draws the Mac editor's canvas,
+// the iPhone's scan preview, and the exported "2D Floor Plan" dashboard image, so they always agree.
+//
+// The drawing surface is assumed to have its origin at the TOP-left with y growing downward
+// (the same way the floor plan's y axis runs).
+
+import CoreGraphics
+import CoreText
+import Foundation
+import MapperCore
+
+/// Converts house coordinates (metres) to drawing coordinates (pixels/points): view = world × scale + offset.
+public struct PlanTransform: Equatable, Sendable {
+    public var scale: Double
+    public var offset: CGPoint
+    public init(scale: Double, offset: CGPoint) { self.scale = scale; self.offset = offset }
+    /// Uses the exact same numbers as an export projection, so on-screen and exported plans match.
+    public init(_ p: ViewProjection) {
+        scale = p.pixelsPerMetre
+        offset = CGPoint(x: p.planImageCenter.x - p.planCenter.x * p.pixelsPerMetre,
+                         y: p.planImageCenter.y - p.planCenter.y * p.pixelsPerMetre)
+    }
+    public func toView(_ p: Point2) -> CGPoint { CGPoint(x: p.x * scale + offset.x, y: p.y * scale + offset.y) }
+    public func toWorld(_ p: CGPoint) -> Point2 { Point2((p.x - offset.x) / scale, (p.y - offset.y) / scale) }
+}
+
+public struct PlanOptions: Sendable {
+    public var units: UnitSystem = .imperial
+    public var scope: ViewScope = .wholeHouse
+    /// Ids of selected rooms/walls/openings/furniture/devices; they get a blue highlight.
+    public var selection: Set<UUID> = []
+    public var showWallLengths = true
+    public var showDevices = true
+    public var showRoomLabels = true
+    public var showGrid = true
+    /// Rooms outside the scope are drawn faintly instead of being left out (used by the editor's single-room view).
+    public var ghostOtherRooms = false
+    public init() {}
+}
+
+public struct PlanRenderer {
+    public var project: HouseProject
+    public var textures: [String: Data]
+
+    public init(project: HouseProject, textures: [String: Data] = [:]) {
+        self.project = project; self.textures = textures
+    }
+
+    static let wallCore = CGColor(srgbRed: 0.27, green: 0.29, blue: 0.32, alpha: 1)
+    public static let highlight = CGColor(srgbRed: 0.05, green: 0.48, blue: 1, alpha: 1)
+
+    /// Draws the plan. `visible` is the part of the drawing surface that needs painting (used for the grid).
+    public func draw(in ctx: CGContext, transform t: PlanTransform, options: PlanOptions, visible: CGRect) {
+        guard let floor = project.floors.first else { return }
+        if options.showGrid { drawGrid(ctx, t, options, visible) }
+
+        let shared = floor.sharedWalls()
+        var sharedGap: [UUID: Double] = [:]      // wall id → distance to its partner
+        for pair in shared { sharedGap[pair.a.wallID] = pair.gap; sharedGap[pair.b.wallID] = pair.gap }
+
+        func inScope(_ room: Room) -> Bool {
+            if case .room(let id) = options.scope { return room.id == id }
+            return true
+        }
+        let rooms = floor.rooms.filter { inScope($0) || options.ghostOtherRooms }
+
+        for room in rooms {
+            ctx.saveGState()
+            if !inScope(room) { ctx.setAlpha(0.25) }
+            drawFloor(ctx, t, room)
+            for item in room.furniture.sorted(by: { $0.elevation + $0.size.height < $1.elevation + $1.size.height }) {
+                drawFurniture(ctx, t, room, item, selected: options.selection.contains(item.id))
+            }
+            ctx.restoreGState()
+        }
+        for room in rooms {
+            ctx.saveGState()
+            if !inScope(room) { ctx.setAlpha(0.25) }
+            for original in room.walls {
+                let wall = project.wallForRendering(original, scope: options.scope, pairs: shared)
+                drawWall(ctx, t, room, wall, sharedGap: sharedGap[wall.id], options: options)
+            }
+            if options.selection.contains(room.id) {
+                strokePolygon(ctx, room.floorPolygon.map { t.toView(room.toWorld($0)) }, Self.highlight, width: 2.5, dash: [6, 4])
+            }
+            ctx.restoreGState()
+        }
+        if options.showRoomLabels {
+            for room in rooms where inScope(room) { drawRoomLabel(ctx, t, room, options) }
+        }
+        if options.showDevices {
+            for device in project.devices {
+                guard let world = project.worldPosition(of: device) else { continue }
+                if case .room(let id) = options.scope, project.deviceRoomID(device) != id { continue }
+                drawDevice(ctx, at: t.toView(Point2(world.x, world.z)), device: device,
+                           selected: options.selection.contains(device.id))
+            }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func drawGrid(_ ctx: CGContext, _ t: PlanTransform, _ options: PlanOptions, _ visible: CGRect) {
+        // One grid square = 1 foot (imperial) or 0.5 m (metric); every 5th/2nd line is a little darker.
+        let step = options.units == .imperial ? LengthFormatter.metresPerFoot : 0.5
+        let major = options.units == .imperial ? 5 : 2
+        guard step * t.scale > 6 else { return }      // too zoomed out: lines would be a grey smear
+        let a = t.toWorld(CGPoint(x: visible.minX, y: visible.minY)), b = t.toWorld(CGPoint(x: visible.maxX, y: visible.maxY))
+        ctx.setLineWidth(1)
+        for i in Int((a.x / step).rounded(.down))...Int((b.x / step).rounded(.up)) {
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: i % major == 0 ? 0.10 : 0.045))
+            let x = (Double(i) * step * t.scale + t.offset.x).rounded() + 0.5
+            ctx.move(to: CGPoint(x: x, y: visible.minY)); ctx.addLine(to: CGPoint(x: x, y: visible.maxY)); ctx.strokePath()
+        }
+        for j in Int((a.y / step).rounded(.down))...Int((b.y / step).rounded(.up)) {
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: j % major == 0 ? 0.10 : 0.045))
+            let y = (Double(j) * step * t.scale + t.offset.y).rounded() + 0.5
+            ctx.move(to: CGPoint(x: visible.minX, y: y)); ctx.addLine(to: CGPoint(x: visible.maxX, y: y)); ctx.strokePath()
+        }
+    }
+
+    /// The transform from a room's local metres to drawing coordinates.
+    private func roomTransform(_ t: PlanTransform, _ room: Room) -> CGAffineTransform {
+        // Read bottom-up: rotate by the room's angle, move to its origin, scale to pixels, shift to the view.
+        CGAffineTransform(translationX: t.offset.x, y: t.offset.y)
+            .scaledBy(x: t.scale, y: t.scale)
+            .translatedBy(x: room.origin.x, y: room.origin.y)
+            .rotated(by: room.rotation)
+    }
+
+    private func drawFloor(_ ctx: CGContext, _ t: PlanTransform, _ room: Room) {
+        let poly = room.floorPolygon
+        guard poly.count >= 3 else { return }
+        let path = CGMutablePath()
+        path.addLines(between: poly.map { t.toView(room.toWorld($0)) })
+        path.closeSubpath()
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        ctx.setFillColor(room.flooring.color.cgColor)
+        ctx.fill(path.boundingBox)
+        if let image = TextureFactory.floorImage(for: room.flooring, project: project, textures: textures) {
+            // Tile the picture across the floor, in the room's own (possibly rotated) coordinates.
+            let angle = room.flooring.rotationDegrees * .pi / 180
+            ctx.concatenate(roomTransform(t, room).rotated(by: angle))
+            ctx.interpolationQuality = .low
+            let size = max(0.05, room.flooring.scale)
+            // Core Graphics tiles within the clip, independent of the full floor area.
+            if size * t.scale >= 1 {
+                ctx.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size), byTiling: true)
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    /// The colour of one furniture part, shared with the 3D view so both look alike.
+    public static func color(for role: PartRole, base: RGBA) -> RGBA {
+        switch role {
+        case .primary: base
+        case .secondary: base.adjusted(-0.09)
+        case .dark: RGBA(0.22, 0.23, 0.25)
+        case .light: RGBA(0.96, 0.96, 0.94)
+        case .metal: RGBA(0.72, 0.74, 0.77)
+        case .glow: RGBA(1.0, 0.95, 0.8)
+        }
+    }
+
+    private func drawFurniture(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ item: Furniture, selected: Bool) {
+        let m = roomTransform(t, room).translatedBy(x: item.position.x, y: item.position.y).rotated(by: item.rotation)
+        let catalog = FurnitureCatalog.item(item.kind)
+        // Draw low parts first so taller parts (cushions, lamp shades) end up on top, as seen from above.
+        for part in catalog.parts(for: item).sorted(by: { $0.center.y + $0.size.y / 2 < $1.center.y + $1.size.y / 2 }) {
+            let rect = CGRect(x: (part.center.x - part.size.x / 2) * item.size.width,
+                              y: (part.center.z - part.size.z / 2) * item.size.depth,
+                              width: part.size.x * item.size.width, height: part.size.z * item.size.depth)
+            let path = CGMutablePath()
+            if part.shape == .cylinder { path.addEllipse(in: rect, transform: m) } else { path.addRect(rect, transform: m) }
+            let color = Self.color(for: part.role, base: item.color)
+            ctx.addPath(path); ctx.setFillColor(color.cgColor); ctx.fillPath()
+            ctx.addPath(path); ctx.setStrokeColor(color.adjusted(-0.25).cgColor); ctx.setLineWidth(0.8); ctx.strokePath()
+        }
+        if selected {
+            let outline = CGMutablePath()
+            outline.addRect(CGRect(x: -item.size.width / 2, y: -item.size.depth / 2, width: item.size.width, height: item.size.depth), transform: m)
+            ctx.addPath(outline); ctx.setStrokeColor(Self.highlight); ctx.setLineWidth(2.5); ctx.strokePath()
+            // A short tick shows which way the furniture faces (its front).
+            let front = CGPoint(x: 0, y: item.size.depth / 2).applying(m), tip = CGPoint(x: 0, y: item.size.depth / 2 + 0.25).applying(m)
+            ctx.move(to: front); ctx.addLine(to: tip); ctx.strokePath()
+        }
+    }
+
+    private func drawWall(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ wall: Wall, sharedGap: Double?, options: PlanOptions) {
+        // A shared wall is drawn by both rooms, each covering its own half of the thickness.
+        let thickness = sharedGap.map { max(0.02, $0 / 2) } ?? wall.thickness
+        let out = room.outwardNormal(of: wall)
+        func view(_ p: Point2) -> CGPoint { t.toView(room.toWorld(p)) }
+        let footprint = room.footprint(of: wall, thickness: thickness).map(view)
+        let selected = options.selection.contains(wall.id)
+
+        ctx.saveGState()
+        if wall.isHidden { ctx.setAlpha(0.35) }
+        fillPolygon(ctx, footprint, Self.wallCore)
+        // Paint strips: a band of the interior colour on the room side, the exterior colour on the far side.
+        let band = thickness * 0.3
+        fillPolygon(ctx, [wall.start, wall.end, wall.end + out * band, wall.start + out * band].map(view), wall.interiorColor.cgColor)
+        if sharedGap == nil {
+            let far = out * thickness, near = out * (thickness - band)
+            fillPolygon(ctx, [wall.start + near, wall.end + near, wall.end + far, wall.start + far].map(view), wall.exteriorColor.cgColor)
+        }
+        strokePolygon(ctx, footprint, selected ? Self.highlight : Self.wallCore, width: selected ? 2.5 : 1)
+        ctx.restoreGState()
+
+        // A shared wall is two halves. When the neighbour's half is on the picture too, a door that opens
+        // away from this room hangs on the neighbour's face: the far side of BOTH halves, not of this one.
+        let neighbourIsDrawn = options.scope == .wholeHouse || options.ghostOtherRooms
+        let farFace = neighbourIsDrawn ? max(thickness, sharedGap ?? thickness) : thickness
+        for opening in wall.openings {
+            // Keep both wall cutouts, but give the active room the swing symbol.
+            let ghostTwin: Bool
+            if case .room(let selected) = options.scope, selected != room.id,
+               let twin = opening.linkedOpeningID, let loc = project.openingLocation(twin) {
+                ghostTwin = project.floors[loc.path.floor].rooms[loc.path.room].id == selected
+            } else { ghostTwin = false }
+            drawOpening(ctx, opening, wall: wall, out: out, thickness: thickness, farFace: farFace, view: view,
+                        selected: options.selection.contains(opening.id), ghostTwin: ghostTwin)
+        }
+
+        if options.showWallLengths, wall.length * t.scale > 60 {
+            // Length label: outside the room where there is space, inside for a wall shared with a neighbour.
+            let mid = view(wall.midpoint + out * (sharedGap == nil ? thickness + 0.26 : -0.26))
+            drawText(ctx, LengthFormatter.string(wall.length, units: options.units), center: mid, size: 10.5,
+                     color: selected ? Self.highlight : CGColor(gray: 0.25, alpha: 1), bold: selected,
+                     background: CGColor(gray: 1, alpha: 0.75))
+        }
+    }
+
+    /// Draws one door, window or plain opening using the usual floor-plan symbol for its style.
+    /// `view` converts a point in the room's own coordinates to a point on screen.
+    /// `thickness` is how much wall this room draws; `farFace` is how far out the wall's other face is
+    /// (the same, except for a wall shared with a neighbour that is also drawn).
+    private func drawOpening(_ ctx: CGContext, _ opening: Opening, wall: Wall, out: Point2, thickness: Double, farFace: Double,
+                             view: (Point2) -> CGPoint, selected: Bool, ghostTwin: Bool) {
+        let a = wall.point(at: opening.offset - opening.width / 2), b = wall.point(at: opening.offset + opening.width / 2)
+        let gap = [a, b, b + out * thickness, a + out * thickness].map(view)
+        let width = opening.width
+        let lineColor = selected ? Self.highlight : Self.wallCore
+        let glass = CGColor(srgbRed: 0.78, green: 0.89, blue: 0.96, alpha: 1)
+
+        // Small drawing helpers so the symbols below read like a description.
+        func line(_ from: Point2, _ to: Point2, width lineWidth: CGFloat? = nil, dashed: Bool = false) {
+            ctx.setStrokeColor(lineColor); ctx.setLineWidth(lineWidth ?? (selected ? 2.5 : 1.2))
+            ctx.setLineDash(phase: 0, lengths: dashed ? [4, 3] : [])
+            ctx.move(to: view(from)); ctx.addLine(to: view(to)); ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+        }
+        /// A line across the opening inside the wall; `depth` is 0 at the room face and 1 at the far face.
+        func across(_ depth: Double, from: Double = 0, to: Double = 1, width lineWidth: CGFloat? = nil) {
+            let offset = out * (thickness * depth)
+            line(a + wall.direction * (width * from) + offset, a + wall.direction * (width * to) + offset, width: lineWidth)
+        }
+        /// A door leaf standing open at a right angle, plus the quarter-circle its edge sweeps through.
+        func swing(hinge: Point2, along: Point2, side: Point2, length: Double) {
+            line(hinge, hinge + side * length)
+            let path = CGMutablePath()
+            for i in 0...12 {
+                let angle = Double(i) / 12 * .pi / 2
+                let p = hinge + side * (cos(angle) * length) + along * (sin(angle) * length)
+                if i == 0 { path.move(to: view(p)) } else { path.addLine(to: view(p)) }
+            }
+            ctx.addPath(path); ctx.setStrokeColor(lineColor); ctx.setLineWidth(selected ? 2 : 0.8); ctx.strokePath()
+        }
+
+        fillPolygon(ctx, gap, CGColor(gray: 1, alpha: 1))            // the hole in the wall
+        guard let style = opening.resolvedStyle else {
+            // A plain opening: just dashed lines where the wall faces would be.
+            line(a, b, dashed: true); line(a + out * thickness, b + out * thickness, dashed: true)
+            return
+        }
+        if style.kind == .window || style == .sliding {
+            fillPolygon(ctx, gap, glass)
+            strokePolygon(ctx, gap, lineColor, width: selected ? 2.5 : 1.2)
+        }
+        guard !ghostTwin, opening.drawsItsDoorOrWindow else { return }           // the twin in the next room draws it
+
+        // Where the hinge is, which way along the wall the door closes, and which side it opens to.
+        let hingeAtEnd = opening.hingeAtEnd ?? false, swingsOut = opening.swingsOut ?? false
+        let along = hingeAtEnd ? wall.direction * -1 : wall.direction
+        let side = swingsOut ? out : out * -1
+        let face = swingsOut ? out * farFace : Point2.zero          // the wall face the door opens from
+        let hinge = (hingeAtEnd ? b : a) + face, farJamb = (hingeAtEnd ? a : b) + face
+        let middle = out * (thickness / 2)
+
+        switch style {
+        case .hinged:
+            swing(hinge: hinge, along: along, side: side, length: width)
+        case .double:
+            swing(hinge: hinge, along: along, side: side, length: width / 2)
+            swing(hinge: farJamb, along: along * -1, side: side, length: width / 2)
+        case .sliding:
+            across(0.35, from: 0, to: 0.54, width: selected ? 3 : 2)          // two panels that overlap in the middle
+            across(0.65, from: 0.46, to: 1, width: selected ? 3 : 2)
+        case .pocket:
+            // Half open: half the door in the doorway, the rest inside the wall (dashed).
+            line(hinge - face + middle, hinge - face + middle + along * (width / 2), width: selected ? 3 : 2.2)
+            line(hinge - face + middle, hinge - face + middle - along * (width / 2), dashed: true)
+        case .bifold:
+            // Each pair of panels folds into a "V" against its jamb. Wide openings get a pair on both sides.
+            let pairs: [(Point2, Point2)] = width > 1.2 ? [(hinge, along), (farJamb, along * -1)] : [(hinge, along)]
+            let panel = width / Double(pairs.count * 2)
+            for (jamb, direction) in pairs {
+                let fold = jamb + direction * (panel * 0.45) + side * (panel * 0.9)
+                line(jamb, fold); line(fold, jamb + direction * (panel * 0.9))
+            }
+        case .barn:
+            // Hangs on a rail on the room side of the wall and slides past the hinge-side jamb. Shown half open.
+            let rail = (hingeAtEnd ? b : a) + (swingsOut ? out * (farFace + 0.05) : out * -0.05)
+            line(rail - along * width, rail + along * width, width: 0.8)
+            line(rail - along * (width / 2), rail + along * (width / 2), width: selected ? 3.5 : 2.8)
+        case .garage:
+            across(0.5, width: selected ? 3.5 : 2.8)                           // the closed door
+            // Dashed outline of where the door sits overhead when it is open.
+            let reach = out * -min(2.1, opening.height)
+            line(a, a + reach, width: 0.8, dashed: true); line(b, b + reach, width: 0.8, dashed: true)
+            line(a + reach, b + reach, width: 0.8, dashed: true)
+        case .fixed:
+            across(0.5)
+        case .hung:
+            across(0.35); across(0.65)
+        case .slider:
+            across(0.35, from: 0, to: 0.54); across(0.65, from: 0.46, to: 1)
+        case .casement:
+            across(0.5)
+            // The sash, shown cranked open to the outside.
+            let outerHinge = (hingeAtEnd ? b : a) + out * thickness
+            line(outerHinge, outerHinge + along * (width * 0.82) + out * (width * 0.5), width: 0.8)
+        }
+    }
+
+    private func drawRoomLabel(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ options: PlanOptions) {
+        let poly = room.floorPolygon
+        guard !poly.isEmpty else { return }
+        let c = t.toView(room.toWorld(poly.reduce(.zero, +) * (1 / Double(poly.count))))
+        drawText(ctx, room.name, center: CGPoint(x: c.x, y: c.y - 34), size: 14, color: CGColor(gray: 0.12, alpha: 1),
+                 bold: true, background: CGColor(gray: 1, alpha: 0.7))
+        drawText(ctx, LengthFormatter.area(room.area, units: options.units), center: CGPoint(x: c.x, y: c.y - 16), size: 10.5,
+                 color: CGColor(gray: 0.3, alpha: 1), bold: false, background: CGColor(gray: 1, alpha: 0.7))
+    }
+
+    private func drawDevice(_ ctx: CGContext, at p: CGPoint, device: Device, selected: Bool) {
+        let r: CGFloat = 9
+        let circle = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0.76, blue: 0.03, alpha: 1))
+        ctx.fillEllipse(in: circle)
+        ctx.setStrokeColor(selected ? Self.highlight : CGColor(gray: 0.15, alpha: 1))
+        ctx.setLineWidth(selected ? 3 : 1.2)
+        ctx.strokeEllipse(in: circle)
+        // A one-letter hint of the device type: C(eiling), L(amp/light), P(lug), S(witch).
+        let letter: String = switch device.kind {
+        case .ceilingLight: "C"; case .lamp, .light: "L"; case .plug: "P"; case .wallSwitch: "S"
+        }
+        drawText(ctx, letter, center: p, size: 10, color: CGColor(gray: 0.1, alpha: 1), bold: true, background: nil)
+    }
+
+    // MARK: Drawing helpers
+
+    private func fillPolygon(_ ctx: CGContext, _ pts: [CGPoint], _ color: CGColor) {
+        guard pts.count >= 3 else { return }
+        ctx.beginPath(); ctx.addLines(between: pts); ctx.closePath()
+        ctx.setFillColor(color); ctx.fillPath()
+    }
+
+    private func strokePolygon(_ ctx: CGContext, _ pts: [CGPoint], _ color: CGColor, width: CGFloat, dash: [CGFloat] = []) {
+        guard pts.count >= 2 else { return }
+        ctx.beginPath(); ctx.addLines(between: pts); ctx.closePath()
+        ctx.setStrokeColor(color); ctx.setLineWidth(width); ctx.setLineDash(phase: 0, lengths: dash)
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+    }
+}
+
+/// Draws one line of text centred on a point, optionally on a rounded background "pill".
+/// Works on a y-down drawing surface (text would otherwise come out upside-down there).
+public func drawText(_ ctx: CGContext, _ text: String, center: CGPoint, size: CGFloat, color: CGColor, bold: Bool, background: CGColor?) {
+    let font = CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system, size, nil)
+        ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+    let attributes: [NSAttributedString.Key: Any] = [
+        NSAttributedString.Key(kCTFontAttributeName as String): font,
+        NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+    ]
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+    var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+    let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+    let height = ascent + descent
+    if let background {
+        let pill = CGRect(x: center.x - width / 2 - size * 0.4, y: center.y - height / 2 - size * 0.12,
+                          width: width + size * 0.8, height: height + size * 0.24)
+        ctx.addPath(CGPath(roundedRect: pill, cornerWidth: min(pill.height / 2, size * 0.5), cornerHeight: min(pill.height / 2, size * 0.5), transform: nil))
+        ctx.setFillColor(background)
+        ctx.fillPath()
+    }
+    ctx.saveGState()
+    ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)       // flip glyphs for the y-down surface
+    ctx.textPosition = CGPoint(x: center.x - width / 2, y: center.y + height / 2 - descent)
+    CTLineDraw(line, ctx)
+    ctx.restoreGState()
+}

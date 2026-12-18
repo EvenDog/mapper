@@ -1,0 +1,1309 @@
+{
+  "devices" : [
+    {
+      "entityID" : "light.living_room_ceiling",
+      "height" : 2.4,
+      "id" : "C8BEAC26-0548-4AF5-ADFF-61C3502E7201",
+      "kind" : "ceilingLight",
+      "name" : "Living Room Ceiling",
+      "position" : {
+        "x" : 0.3,
+        "y" : 0
+      },
+      "roomID" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71"
+    },
+    {
+      "entityID" : "light.living_room_floor_lamp",
+      "furnitureID" : "3FC096B8-E0CB-4793-A476-57FB5F851F7D",
+      "height" : 1.4,
+      "id" : "152099AD-0CF5-42E0-81BA-BFEB39205BF3",
+      "kind" : "lamp",
+      "name" : "Floor Lamp",
+      "position" : {
+        "x" : -2.3,
+        "y" : 1.75
+      },
+      "roomID" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71"
+    },
+    {
+      "entityID" : "switch.living_room_tv_plug",
+      "height" : 0.35,
+      "id" : "A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6",
+      "kind" : "plug",
+      "name" : "TV Plug",
+      "position" : {
+        "x" : 2.45,
+        "y" : -1.9
+      },
+      "roomID" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71"
+    },
+    {
+      "entityID" : "light.kitchen_ceiling",
+      "height" : 2.4,
+      "id" : "BA3AC7A8-4033-49AF-8803-66FE02AD406A",
+      "kind" : "ceilingLight",
+      "name" : "Kitchen Ceiling",
+      "position" : {
+        "x" : 0,
+        "y" : 0.2
+      },
+      "roomID" : "288CD455-D039-4248-94AF-347ACE2A99CD"
+    },
+    {
+      "entityID" : "switch.kitchen_coffee_maker",
+      "height" : 1.05,
+      "id" : "ADDDDAFF-20BB-44D7-9DE3-18D4D430260D",
+      "kind" : "plug",
+      "name" : "Coffee Maker",
+      "position" : {
+        "x" : -1.3,
+        "y" : -1.8
+      },
+      "roomID" : "288CD455-D039-4248-94AF-347ACE2A99CD"
+    },
+    {
+      "entityID" : "light.bedroom_ceiling",
+      "height" : 2.4,
+      "id" : "5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C",
+      "kind" : "ceilingLight",
+      "name" : "Bedroom Ceiling",
+      "position" : {
+        "x" : 0,
+        "y" : -0.3
+      },
+      "roomID" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC"
+    },
+    {
+      "entityID" : "light.bedroom_bedside_lamp",
+      "furnitureID" : "26044317-D932-464F-9549-38C1A8A155FB",
+      "height" : 1.4,
+      "id" : "556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC",
+      "kind" : "lamp",
+      "name" : "Bedside Lamp",
+      "position" : {
+        "x" : -0.85,
+        "y" : 1.57
+      },
+      "roomID" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC"
+    }
+  ],
+  "floors" : [
+    {
+      "elevation" : 0,
+      "id" : "48341DD1-A6BF-4841-997F-1890CA00B25D",
+      "level" : 0,
+      "name" : "Ground Floor",
+      "rooms" : [
+        {
+          "flooring" : {
+            "color" : {
+              "a" : 1,
+              "b" : 0.4235294117647059,
+              "g" : 0.6039215686274509,
+              "r" : 0.7686274509803922
+            },
+            "rotationDegrees" : 0,
+            "scale" : 1.2,
+            "type" : "wood"
+          },
+          "furniture" : [
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.6509803921568628,
+                "g" : 0.6980392156862745,
+                "r" : 0.7215686274509804
+              },
+              "elevation" : 0,
+              "id" : "DB84A2AD-4247-44EA-94CA-7544E97CDCC6",
+              "kind" : "rug",
+              "material" : "fabric",
+              "name" : "Rug",
+              "position" : {
+                "x" : -0.75,
+                "y" : 0
+              },
+              "rotation" : 1.5707963267948966,
+              "size" : {
+                "depth" : 1.6,
+                "height" : 0.015,
+                "width" : 2.4
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.6509803921568628,
+                "g" : 0.6039215686274509,
+                "r" : 0.5568627450980392
+              },
+              "elevation" : 0,
+              "id" : "9100291F-E567-4E6E-8B13-F5803BFF168D",
+              "kind" : "sofa",
+              "material" : "fabric",
+              "name" : "Sofa",
+              "position" : {
+                "x" : -2.1,
+                "y" : 0
+              },
+              "rotation" : -1.5707963267948966,
+              "size" : {
+                "depth" : 0.92,
+                "height" : 0.82,
+                "width" : 2.1
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "CA98F6ED-13EC-4E10-A130-1860B4D8E690",
+              "kind" : "coffeeTable",
+              "material" : "wood",
+              "name" : "Coffee Table",
+              "position" : {
+                "x" : -0.8,
+                "y" : 0
+              },
+              "rotation" : 1.5707963267948966,
+              "size" : {
+                "depth" : 0.6,
+                "height" : 0.42,
+                "width" : 1.1
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.5490196078431373,
+                "g" : 0.6470588235294118,
+                "r" : 0.7254901960784313
+              },
+              "elevation" : 0,
+              "id" : "BF7FE041-F1EB-4039-B9D1-0EED4A446AE1",
+              "kind" : "armchair",
+              "material" : "fabric",
+              "name" : "Armchair",
+              "position" : {
+                "x" : -0.5,
+                "y" : -1.45
+              },
+              "rotation" : 0.35,
+              "size" : {
+                "depth" : 0.88,
+                "height" : 0.85,
+                "width" : 0.9
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.27450980392156865,
+                "g" : 0.34509803921568627,
+                "r" : 0.4196078431372549
+              },
+              "elevation" : 0,
+              "id" : "8FFF56BB-9886-4E51-9B68-9E23CFF8F606",
+              "kind" : "tvStand",
+              "material" : "wood",
+              "name" : "TV Stand",
+              "position" : {
+                "x" : 2.36,
+                "y" : -1
+              },
+              "rotation" : 1.5707963267948966,
+              "size" : {
+                "depth" : 0.42,
+                "height" : 0.5,
+                "width" : 1.6
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.14901960784313725,
+                "g" : 0.12941176470588237,
+                "r" : 0.11764705882352941
+              },
+              "elevation" : 0.5,
+              "id" : "DAD10E70-B181-430A-8F60-1C1BA5AAE7B7",
+              "kind" : "television",
+              "material" : "plastic",
+              "name" : "Television",
+              "position" : {
+                "x" : 2.38,
+                "y" : -1
+              },
+              "rotation" : 1.5707963267948966,
+              "size" : {
+                "depth" : 0.08,
+                "height" : 0.72,
+                "width" : 1.25
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "90CD8A6C-2786-4630-9D7E-93DB74DEB52A",
+              "kind" : "bookshelf",
+              "material" : "wood",
+              "name" : "Bookshelf",
+              "position" : {
+                "x" : 1.3,
+                "y" : 1.92
+              },
+              "rotation" : 3.141592653589793,
+              "size" : {
+                "depth" : 0.32,
+                "height" : 1.9,
+                "width" : 0.9
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5607843137254902,
+                "r" : 0.37254901960784315
+              },
+              "elevation" : 0,
+              "id" : "92719992-3C91-440E-A38D-3D0DCC179FC2",
+              "kind" : "plant",
+              "material" : "plastic",
+              "name" : "Plant",
+              "position" : {
+                "x" : 0.45,
+                "y" : 1.8
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.5,
+                "height" : 1.1,
+                "width" : 0.5
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8235294117647058,
+                "g" : 0.9137254901960784,
+                "r" : 0.9529411764705882
+              },
+              "elevation" : 0,
+              "id" : "3FC096B8-E0CB-4793-A476-57FB5F851F7D",
+              "kind" : "floorLamp",
+              "material" : "fabric",
+              "name" : "Floor Lamp",
+              "position" : {
+                "x" : -2.3,
+                "y" : 1.75
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.4,
+                "height" : 1.6,
+                "width" : 0.4
+              }
+            }
+          ],
+          "id" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71",
+          "name" : "Living Room",
+          "origin" : {
+            "x" : 0,
+            "y" : 0
+          },
+          "rotation" : 0,
+          "walls" : [
+            {
+              "end" : {
+                "x" : 2.6,
+                "y" : -2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "D1CAD500-084E-48F1-A08C-2FFEFD760BDF",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 1.22,
+                  "id" : "39F579B1-4F20-42E4-BA77-E5A6C5C23834",
+                  "kind" : "window",
+                  "offset" : 1.3,
+                  "sill" : 0.91,
+                  "width" : 1.4
+                },
+                {
+                  "height" : 2.03,
+                  "id" : "283CCB94-8D56-4109-94BE-00B1214AA408",
+                  "kind" : "door",
+                  "offset" : 4.4,
+                  "sill" : 0,
+                  "width" : 0.91
+                }
+              ],
+              "start" : {
+                "x" : -2.6,
+                "y" : -2.1
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : 2.6,
+                "y" : 2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "6CD3684F-B33C-4ADC-BCA8-9AA77B3DD232",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 2.13,
+                  "id" : "CB01E334-A7A5-470E-A81F-059988D96FA9",
+                  "kind" : "opening",
+                  "linkedOpeningID" : "3D4F393C-50C1-4C08-8EB4-84935F89B034",
+                  "offset" : 3.2,
+                  "sill" : 0,
+                  "width" : 1.5
+                }
+              ],
+              "start" : {
+                "x" : 2.6,
+                "y" : -2.1
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : -2.6,
+                "y" : 2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "1E693548-4695-45B3-B531-BFD55404490E",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 2.03,
+                  "id" : "5B9922EA-4548-48E3-A915-BECE1EBA638D",
+                  "kind" : "door",
+                  "linkedOpeningID" : "6C59CF0F-53ED-48DD-B489-FDC7BC41A9F4",
+                  "offset" : 3.6,
+                  "sill" : 0,
+                  "width" : 0.81
+                }
+              ],
+              "start" : {
+                "x" : 2.6,
+                "y" : 2.1
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : -2.6,
+                "y" : -2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "0D563BD4-BDD4-4E2A-9A32-5DEB0B228D76",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.6274509803921569,
+                "g" : 0.7215686274509804,
+                "r" : 0.6588235294117647
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 1.22,
+                  "id" : "70186D95-9B62-4BEF-809B-F4E4025EBC1F",
+                  "kind" : "window",
+                  "offset" : 2.1,
+                  "sill" : 0.91,
+                  "width" : 1.6
+                }
+              ],
+              "start" : {
+                "x" : -2.6,
+                "y" : 2.1
+              },
+              "thickness" : 0.114
+            }
+          ]
+        },
+        {
+          "flooring" : {
+            "color" : {
+              "a" : 1,
+              "b" : 0.8666666666666667,
+              "g" : 0.8627450980392157,
+              "r" : 0.8509803921568627
+            },
+            "rotationDegrees" : 0,
+            "scale" : 0.6,
+            "type" : "tile"
+          },
+          "furniture" : [
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8549019607843137,
+                "g" : 0.8862745098039215,
+                "r" : 0.9019607843137255
+              },
+              "elevation" : 0,
+              "id" : "45E3E1AD-78E7-4C3C-99B8-4BC69D8F1686",
+              "kind" : "cabinet",
+              "material" : "wood",
+              "name" : "Base Cabinet",
+              "position" : {
+                "x" : -1.3,
+                "y" : -1.78
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.6,
+                "height" : 0.9,
+                "width" : 0.9
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8549019607843137,
+                "g" : 0.8862745098039215,
+                "r" : 0.9019607843137255
+              },
+              "elevation" : 0,
+              "id" : "8B51B92E-BFB4-43DB-8418-C6AE56A98264",
+              "kind" : "sink",
+              "material" : "wood",
+              "name" : "Sink Counter",
+              "position" : {
+                "x" : -0.38,
+                "y" : -1.78
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.6,
+                "height" : 0.9,
+                "width" : 0.9
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8235294117647058,
+                "g" : 0.803921568627451,
+                "r" : 0.788235294117647
+              },
+              "elevation" : 0,
+              "id" : "A87AA766-E2C1-48FA-9213-CBC0775BA366",
+              "kind" : "dishwasher",
+              "material" : "metal",
+              "name" : "Dishwasher",
+              "position" : {
+                "x" : 0.38,
+                "y" : -1.78
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.6,
+                "height" : 0.86,
+                "width" : 0.6
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8235294117647058,
+                "g" : 0.803921568627451,
+                "r" : 0.788235294117647
+              },
+              "elevation" : 0,
+              "id" : "1DAE5D7A-1FBB-46B5-9AC1-42A48F96D3C7",
+              "kind" : "stove",
+              "material" : "metal",
+              "name" : "Stove \/ Oven",
+              "position" : {
+                "x" : 1.08,
+                "y" : -1.75
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.66,
+                "height" : 0.92,
+                "width" : 0.76
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8235294117647058,
+                "g" : 0.803921568627451,
+                "r" : 0.788235294117647
+              },
+              "elevation" : 0,
+              "id" : "1A8B0AE4-0BE3-4555-9CB7-918792810C61",
+              "kind" : "refrigerator",
+              "material" : "metal",
+              "name" : "Refrigerator",
+              "position" : {
+                "x" : 1.4,
+                "y" : -0.75
+              },
+              "rotation" : 1.5707963267948966,
+              "size" : {
+                "depth" : 0.76,
+                "height" : 1.78,
+                "width" : 0.91
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "5CA4A629-809F-44A3-B970-144C471CBC25",
+              "kind" : "roundTable",
+              "material" : "wood",
+              "name" : "Round Table",
+              "position" : {
+                "x" : 0.1,
+                "y" : 1
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 1.1,
+                "height" : 0.75,
+                "width" : 1.1
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "95796821-0AD0-4263-8A3F-FF8DE4F80F42",
+              "kind" : "diningChair",
+              "material" : "wood",
+              "name" : "Dining Chair",
+              "position" : {
+                "x" : 0.1,
+                "y" : 0.25
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.5,
+                "height" : 0.9,
+                "width" : 0.46
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "93113E6B-BEB4-4EC4-9B54-7F77AE0743CB",
+              "kind" : "diningChair",
+              "material" : "wood",
+              "name" : "Dining Chair",
+              "position" : {
+                "x" : 0.1,
+                "y" : 1.75
+              },
+              "rotation" : 3.141592653589793,
+              "size" : {
+                "depth" : 0.5,
+                "height" : 0.9,
+                "width" : 0.46
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "EDC574B8-99D3-4C99-B882-B9210557752C",
+              "kind" : "diningChair",
+              "material" : "wood",
+              "name" : "Dining Chair",
+              "position" : {
+                "x" : -0.65,
+                "y" : 1
+              },
+              "rotation" : -1.5707963267948966,
+              "size" : {
+                "depth" : 0.5,
+                "height" : 0.9,
+                "width" : 0.46
+              }
+            }
+          ],
+          "id" : "288CD455-D039-4248-94AF-347ACE2A99CD",
+          "name" : "Kitchen",
+          "origin" : {
+            "x" : 4.514,
+            "y" : 0
+          },
+          "rotation" : 0,
+          "walls" : [
+            {
+              "end" : {
+                "x" : 1.8,
+                "y" : -2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "0E8C7D46-AEB0-41B9-88FB-4E207175C35F",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.8705882352941177,
+                "g" : 0.8392156862745098,
+                "r" : 0.788235294117647
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 1,
+                  "id" : "4D96010E-8EF0-4ADD-918C-4500E7500F27",
+                  "kind" : "window",
+                  "offset" : 1.5,
+                  "sill" : 1.1,
+                  "width" : 1
+                }
+              ],
+              "start" : {
+                "x" : -1.8,
+                "y" : -2.1
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : 1.8,
+                "y" : 2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "1DDCE325-55F0-4932-99F3-9838FA672045",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.8705882352941177,
+                "g" : 0.8392156862745098,
+                "r" : 0.788235294117647
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 1.22,
+                  "id" : "8DAD4E56-D16F-4CCC-80C3-D171ACADB0D2",
+                  "kind" : "window",
+                  "offset" : 3,
+                  "sill" : 0.91,
+                  "width" : 1.2
+                }
+              ],
+              "start" : {
+                "x" : 1.8,
+                "y" : -2.1
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : -1.8,
+                "y" : 2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "829678B2-CD2F-4D1C-B537-EF2AE4766CEF",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.8705882352941177,
+                "g" : 0.8392156862745098,
+                "r" : 0.788235294117647
+              },
+              "isHidden" : false,
+              "openings" : [
+
+              ],
+              "start" : {
+                "x" : 1.8,
+                "y" : 2.1
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : -1.8,
+                "y" : -2.1
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "B7334693-EACC-4AA9-B594-2F2485838A96",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.8705882352941177,
+                "g" : 0.8392156862745098,
+                "r" : 0.788235294117647
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 2.13,
+                  "hingeAtEnd" : true,
+                  "id" : "3D4F393C-50C1-4C08-8EB4-84935F89B034",
+                  "kind" : "opening",
+                  "linkedOpeningID" : "CB01E334-A7A5-470E-A81F-059988D96FA9",
+                  "offset" : 1,
+                  "sill" : 0,
+                  "swingsOut" : true,
+                  "width" : 1.5
+                }
+              ],
+              "start" : {
+                "x" : -1.8,
+                "y" : 2.1
+              },
+              "thickness" : 0.114
+            }
+          ]
+        },
+        {
+          "flooring" : {
+            "color" : {
+              "a" : 1,
+              "b" : 0.6823529411764706,
+              "g" : 0.7490196078431373,
+              "r" : 0.803921568627451
+            },
+            "rotationDegrees" : 0,
+            "scale" : 0.5,
+            "type" : "carpet"
+          },
+          "furniture" : [
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.6588235294117647,
+                "g" : 0.5607843137254902,
+                "r" : 0.48627450980392156
+              },
+              "elevation" : 0,
+              "id" : "E3313EE4-25D1-4A61-A66B-4D7D4A1CDBAE",
+              "kind" : "bed",
+              "material" : "fabric",
+              "name" : "Bed (Queen)",
+              "position" : {
+                "x" : 0.3,
+                "y" : 0.73
+              },
+              "rotation" : 3.141592653589793,
+              "size" : {
+                "depth" : 2.1,
+                "height" : 1,
+                "width" : 1.6
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "87D01CA3-01C1-47B5-A726-B2A11ED05907",
+              "kind" : "nightstand",
+              "material" : "wood",
+              "name" : "Nightstand",
+              "position" : {
+                "x" : -0.85,
+                "y" : 1.57
+              },
+              "rotation" : 3.141592653589793,
+              "size" : {
+                "depth" : 0.42,
+                "height" : 0.58,
+                "width" : 0.5
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "53A6ED36-9BED-4E5E-9E4A-C5BB94F3F2AE",
+              "kind" : "nightstand",
+              "material" : "wood",
+              "name" : "Nightstand",
+              "position" : {
+                "x" : 1.45,
+                "y" : 1.57
+              },
+              "rotation" : 3.141592653589793,
+              "size" : {
+                "depth" : 0.42,
+                "height" : 0.58,
+                "width" : 0.5
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.8235294117647058,
+                "g" : 0.9137254901960784,
+                "r" : 0.9529411764705882
+              },
+              "elevation" : 0.58,
+              "id" : "26044317-D932-464F-9549-38C1A8A155FB",
+              "kind" : "tableLamp",
+              "material" : "fabric",
+              "name" : "Bedside Lamp",
+              "position" : {
+                "x" : -0.85,
+                "y" : 1.57
+              },
+              "rotation" : 0,
+              "size" : {
+                "depth" : 0.3,
+                "height" : 0.5,
+                "width" : 0.3
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.35294117647058826,
+                "g" : 0.5019607843137255,
+                "r" : 0.6627450980392157
+              },
+              "elevation" : 0,
+              "id" : "EE26E11D-3F8F-4BBC-B014-62EA27FA547F",
+              "kind" : "dresser",
+              "material" : "wood",
+              "name" : "Dresser",
+              "position" : {
+                "x" : 1.73,
+                "y" : -0.8
+              },
+              "rotation" : 1.5707963267948966,
+              "size" : {
+                "depth" : 0.5,
+                "height" : 0.85,
+                "width" : 1.4
+              }
+            },
+            {
+              "color" : {
+                "a" : 1,
+                "b" : 0.6039215686274509,
+                "g" : 0.6823529411764706,
+                "r" : 0.6235294117647059
+              },
+              "elevation" : 0,
+              "id" : "81C2547E-141B-4B95-A37A-20A9E95AE0D5",
+              "kind" : "armchair",
+              "material" : "fabric",
+              "name" : "Armchair",
+              "position" : {
+                "x" : -1.3,
+                "y" : -0.9
+              },
+              "rotation" : -0.6,
+              "size" : {
+                "depth" : 0.88,
+                "height" : 0.85,
+                "width" : 0.9
+              }
+            }
+          ],
+          "id" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC",
+          "name" : "Bedroom",
+          "origin" : {
+            "x" : -0.6,
+            "y" : 4.014
+          },
+          "rotation" : 0,
+          "walls" : [
+            {
+              "end" : {
+                "x" : 2,
+                "y" : -1.8
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "487868CF-C5C6-4EAD-B75F-92AFA44F265E",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.7843137254901961,
+                "g" : 0.8470588235294118,
+                "r" : 0.8941176470588236
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 2.03,
+                  "hingeAtEnd" : true,
+                  "id" : "6C59CF0F-53ED-48DD-B489-FDC7BC41A9F4",
+                  "kind" : "door",
+                  "linkedOpeningID" : "5B9922EA-4548-48E3-A915-BECE1EBA638D",
+                  "offset" : 1.6,
+                  "sill" : 0,
+                  "swingsOut" : true,
+                  "width" : 0.81
+                }
+              ],
+              "start" : {
+                "x" : -2,
+                "y" : -1.8
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : 2,
+                "y" : 1.8
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "5B8B0D06-E81E-4B5B-B2DE-A221C5F46D9F",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.7843137254901961,
+                "g" : 0.8470588235294118,
+                "r" : 0.8941176470588236
+              },
+              "isHidden" : false,
+              "openings" : [
+
+              ],
+              "start" : {
+                "x" : 2,
+                "y" : -1.8
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : -2,
+                "y" : 1.8
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "DF06E059-0CF6-4228-87B9-76FDE7A7DFD1",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.7843137254901961,
+                "g" : 0.8470588235294118,
+                "r" : 0.8941176470588236
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 0.9,
+                  "id" : "58BEB037-7F49-46F2-92E4-B6DE309D52C1",
+                  "kind" : "window",
+                  "offset" : 1.7,
+                  "sill" : 1.3,
+                  "width" : 1.2
+                }
+              ],
+              "start" : {
+                "x" : 2,
+                "y" : 1.8
+              },
+              "thickness" : 0.114
+            },
+            {
+              "end" : {
+                "x" : -2,
+                "y" : -1.8
+              },
+              "exteriorColor" : {
+                "a" : 1,
+                "b" : 0.9176470588235294,
+                "g" : 0.9450980392156862,
+                "r" : 0.9568627450980393
+              },
+              "height" : 2.44,
+              "id" : "5657B518-BF1C-48C5-8313-02428E6D0DA6",
+              "interiorColor" : {
+                "a" : 1,
+                "b" : 0.7843137254901961,
+                "g" : 0.8470588235294118,
+                "r" : 0.8941176470588236
+              },
+              "isHidden" : false,
+              "openings" : [
+                {
+                  "height" : 1.22,
+                  "id" : "0936A203-FB6D-41C9-9651-A94E7A92C65F",
+                  "kind" : "window",
+                  "offset" : 1.8,
+                  "sill" : 0.91,
+                  "width" : 1.4
+                }
+              ],
+              "start" : {
+                "x" : -2,
+                "y" : 1.8
+              },
+              "thickness" : 0.114
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "formatVersion" : 1,
+  "homeAssistant" : {
+    "assetFolder" : "mapper",
+    "dashboardPath" : "mapper-home"
+  },
+  "id" : "F35E2FF6-BBD0-4EC1-A15D-4DD3DE047498",
+  "name" : "Sample House",
+  "scans" : [
+
+  ],
+  "textures" : [
+
+  ],
+  "units" : "imperial",
+  "views" : [
+    {
+      "controlOffsets" : [
+
+      ],
+      "hiddenWallIDs" : [
+
+      ],
+      "hideWallsFacingCamera" : true,
+      "iconSize" : 30,
+      "id" : "D9E6683A-6396-4AD9-9912-23223F447E4A",
+      "imageHeight" : 1000,
+      "imageWidth" : 1600,
+      "mode" : "dollhouse3D",
+      "name" : "Whole House",
+      "panX" : 0,
+      "panY" : 0,
+      "pitchDegrees" : 58,
+      "scope" : {
+        "wholeHouse" : {
+
+        }
+      },
+      "showCeilings" : false,
+      "showRoomLabels" : true,
+      "yawDegrees" : 25,
+      "zoom" : 1
+    },
+    {
+      "controlOffsets" : [
+
+      ],
+      "hiddenWallIDs" : [
+
+      ],
+      "hideWallsFacingCamera" : true,
+      "iconSize" : 30,
+      "id" : "5A7AE8FC-76FF-41CC-947F-2A570DA320C1",
+      "imageHeight" : 1000,
+      "imageWidth" : 1600,
+      "mode" : "plan2D",
+      "name" : "Floor Plan",
+      "panX" : 0,
+      "panY" : 0,
+      "pitchDegrees" : 50,
+      "scope" : {
+        "wholeHouse" : {
+
+        }
+      },
+      "showCeilings" : false,
+      "showRoomLabels" : true,
+      "yawDegrees" : 35,
+      "zoom" : 1
+    },
+    {
+      "controlOffsets" : [
+
+      ],
+      "hiddenWallIDs" : [
+
+      ],
+      "hideWallsFacingCamera" : true,
+      "iconSize" : 30,
+      "id" : "266162CF-471A-4C25-B7CA-6E01E747057D",
+      "imageHeight" : 1100,
+      "imageWidth" : 1280,
+      "mode" : "dollhouse3D",
+      "name" : "Living Room",
+      "panX" : 0,
+      "panY" : 0,
+      "pitchDegrees" : 50,
+      "scope" : {
+        "room" : {
+          "_0" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71"
+        }
+      },
+      "showCeilings" : false,
+      "showRoomLabels" : true,
+      "yawDegrees" : 20,
+      "zoom" : 1
+    },
+    {
+      "controlOffsets" : [
+
+      ],
+      "hiddenWallIDs" : [
+
+      ],
+      "hideWallsFacingCamera" : true,
+      "iconSize" : 30,
+      "id" : "1C5D45A3-E5C2-4E2A-99F0-F021EA009FBF",
+      "imageHeight" : 1100,
+      "imageWidth" : 1280,
+      "mode" : "dollhouse3D",
+      "name" : "Kitchen",
+      "panX" : 0,
+      "panY" : 0,
+      "pitchDegrees" : 50,
+      "scope" : {
+        "room" : {
+          "_0" : "288CD455-D039-4248-94AF-347ACE2A99CD"
+        }
+      },
+      "showCeilings" : false,
+      "showRoomLabels" : true,
+      "yawDegrees" : 30,
+      "zoom" : 1
+    },
+    {
+      "controlOffsets" : [
+
+      ],
+      "hiddenWallIDs" : [
+
+      ],
+      "hideWallsFacingCamera" : true,
+      "iconSize" : 30,
+      "id" : "877C7ED3-0436-4586-9EDC-EF9C07A0D621",
+      "imageHeight" : 1100,
+      "imageWidth" : 1280,
+      "mode" : "dollhouse3D",
+      "name" : "Bedroom",
+      "panX" : 0,
+      "panY" : 0,
+      "pitchDegrees" : 50,
+      "scope" : {
+        "room" : {
+          "_0" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC"
+        }
+      },
+      "showCeilings" : false,
+      "showRoomLabels" : true,
+      "yawDegrees" : -25,
+      "zoom" : 1
+    }
+  ]
+}

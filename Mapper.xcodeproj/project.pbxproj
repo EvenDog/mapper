@@ -1,0 +1,698 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		032F7F1564A303E55F4BE436 /* MapperRender in Frameworks */ = {isa = PBXBuildFile; productRef = A4BC0E05E5B8FB6240801D44 /* MapperRender */; };
+		17D5AF0685DD67090AF4E089 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 9E18B6E9C2B1243921805B27 /* Sparkle */; };
+		1DC3B042FBCD1C863D68B20E /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BB56199BFEC219398B73DC /* EditorModel.swift */; };
+		26F49A9DE4A7D22D69B994E2 /* RoomPlanConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE088066FE39E533B963D8A3 /* RoomPlanConverter.swift */; };
+		277F86ACEC984876818828E1 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6238327143369A0D8E6156C7 /* Updater.swift */; };
+		2D16F617A9860706688C4B85 /* PlanCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27D4DB03C86AF977CA060DB /* PlanCanvas.swift */; };
+		2F16CF78391340C163E53244 /* HouseDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3280198BBB886FEA5A283ABF /* HouseDocument.swift */; };
+		2FB26B610224CC3A44FF35A2 /* MapperCore in Frameworks */ = {isa = PBXBuildFile; productRef = CF1AF41CE3C47B7926921490 /* MapperCore */; };
+		31A40511AFECE81F4F230EFE /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F7A70B97BDDBFCE981184FE /* DashboardView.swift */; };
+		3D2417B3DE12F096BD82CD40 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4184932B84BA390273E63DFD /* HomeView.swift */; };
+		40957DCE2AFBD14EBE9ECB9D /* ScanInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B459FE827A8A147DF034BA29 /* ScanInspector.swift */; };
+		5EE95BF0FAB95597790E9DEB /* ScanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CB6C67461042524780ADD52 /* ScanStore.swift */; };
+		5F6A499621A97CB04E3DF136 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0FBE9BAF33B612C89807E3B3 /* Assets.xcassets */; };
+		60553F879C2A5B4EB30F89DD /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9710F60AD64334145914BDF9 /* InspectorView.swift */; };
+		615AD603BB40E47C5EBA0680 /* ScanApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B61AA486F984F309EC0BF37 /* ScanApp.swift */; };
+		6369F3D0963DA3A8270C2C4E /* MapperRender in Frameworks */ = {isa = PBXBuildFile; productRef = 0545094EE5991E07D5A2EA25 /* MapperRender */; };
+		6444817A46B3C05F14854B65 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E899D765F714060AFED807E3 /* SidebarView.swift */; };
+		6C1400A2FC63692C4A004BE4 /* PlanPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF5C86475BD320E7BE10A344 /* PlanPreview.swift */; };
+		6D62FB0A7495848F3966F2D6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97D58893F380D0CF928F746F /* Assets.xcassets */; };
+		6F83FFCCE1F7CA49EC9AE407 /* MapperMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 049962241DE5047F7C19EDF5 /* MapperMacApp.swift */; };
+		901E4F94F290A7288ABBF06E /* HomeAssistant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27E125831427CDFF94BADD00 /* HomeAssistant.swift */; };
+		97BD5628BFFDA7EBC14682FA /* ScanFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0E160EC12FB9A247D79195 /* ScanFlowUITests.swift */; };
+		9AC5A3D69B02CD6C0CB0AFC1 /* ReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2398872E5F39D30239330B3 /* ReviewSheet.swift */; };
+		ACC4CC84E2F1A690010C4BE8 /* Fields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9115793FA4B65BC9866F4FA3 /* Fields.swift */; };
+		B369051B1AA1B34E369EA3AE /* MapperCore in Frameworks */ = {isa = PBXBuildFile; productRef = F334AF9829108694467217EE /* MapperCore */; };
+		C1C70444D3635726DE93A7FB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CA85A8118462CFD8B12089 /* ContentView.swift */; };
+		C856FDB9A1C47513FB5C0D42 /* Scene3DView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87F3783EE0E829CCCF3FB0F1 /* Scene3DView.swift */; };
+		CD11F6C38F564BE3CEDFE2C7 /* HouseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B53EDFA86BBF1377359EB37E /* HouseView.swift */; };
+		F51BCFD8451298FECCFEA6D3 /* CaptureScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 782C934C0F9CE3092DB618D3 /* CaptureScreen.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5E12AD26631C4492B9103FF7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2FB59F23EDF68EE46700DB20 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 792D99902D04A6152081AAF8;
+			remoteInfo = MapperScan;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		049962241DE5047F7C19EDF5 /* MapperMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapperMacApp.swift; sourceTree = "<group>"; };
+		0F7A70B97BDDBFCE981184FE /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		0FBE9BAF33B612C89807E3B3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1CB6C67461042524780ADD52 /* ScanStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStore.swift; sourceTree = "<group>"; };
+		27E125831427CDFF94BADD00 /* HomeAssistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAssistant.swift; sourceTree = "<group>"; };
+		3280198BBB886FEA5A283ABF /* HouseDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseDocument.swift; sourceTree = "<group>"; };
+		39D7D8287C8A34D59D3DBB49 /* MapperScan.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MapperScan.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4184932B84BA390273E63DFD /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		6238327143369A0D8E6156C7 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
+		6B0E160EC12FB9A247D79195 /* ScanFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanFlowUITests.swift; sourceTree = "<group>"; };
+		782C934C0F9CE3092DB618D3 /* CaptureScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureScreen.swift; sourceTree = "<group>"; };
+		7B61AA486F984F309EC0BF37 /* ScanApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanApp.swift; sourceTree = "<group>"; };
+		87F3783EE0E829CCCF3FB0F1 /* Scene3DView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scene3DView.swift; sourceTree = "<group>"; };
+		9115793FA4B65BC9866F4FA3 /* Fields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fields.swift; sourceTree = "<group>"; };
+		96E74DB603DBA1FFA861A9B8 /* MapperScanUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MapperScanUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9710F60AD64334145914BDF9 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		97D58893F380D0CF928F746F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A27D4DB03C86AF977CA060DB /* PlanCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCanvas.swift; sourceTree = "<group>"; };
+		B2BB56199BFEC219398B73DC /* EditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorModel.swift; sourceTree = "<group>"; };
+		B459FE827A8A147DF034BA29 /* ScanInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanInspector.swift; sourceTree = "<group>"; };
+		B53EDFA86BBF1377359EB37E /* HouseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HouseView.swift; sourceTree = "<group>"; };
+		B5CA85A8118462CFD8B12089 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		CA1F7FF5FD6B70D99F43ABA3 /* MapperMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MapperMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D98FE59CEAC00430748802B2 /* MapperCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MapperCore; path = Packages/MapperCore; sourceTree = SOURCE_ROOT; };
+		DE088066FE39E533B963D8A3 /* RoomPlanConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomPlanConverter.swift; sourceTree = "<group>"; };
+		E2398872E5F39D30239330B3 /* ReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewSheet.swift; sourceTree = "<group>"; };
+		E899D765F714060AFED807E3 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		EF5C86475BD320E7BE10A344 /* PlanPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanPreview.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		341989B75CF3CA172730E8BF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B369051B1AA1B34E369EA3AE /* MapperCore in Frameworks */,
+				6369F3D0963DA3A8270C2C4E /* MapperRender in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BA9EB1765FBA8344023B5862 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2FB26B610224CC3A44FF35A2 /* MapperCore in Frameworks */,
+				032F7F1564A303E55F4BE436 /* MapperRender in Frameworks */,
+				17D5AF0685DD67090AF4E089 /* Sparkle in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0233C099BB33634CF9D364BF = {
+			isa = PBXGroup;
+			children = (
+				A3CA1A1D3B05A2BD45E9F17F /* MacApp */,
+				C439214835B137BB013D408E /* Packages */,
+				33075B8B93B220535DDE8837 /* ScanApp */,
+				054DC18D27532BF588A9F6D4 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		054DC18D27532BF588A9F6D4 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				CA1F7FF5FD6B70D99F43ABA3 /* MapperMac.app */,
+				39D7D8287C8A34D59D3DBB49 /* MapperScan.app */,
+				96E74DB603DBA1FFA861A9B8 /* MapperScanUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		33075B8B93B220535DDE8837 /* ScanApp */ = {
+			isa = PBXGroup;
+			children = (
+				97D58893F380D0CF928F746F /* Assets.xcassets */,
+				C47651755230C3C505193ED7 /* Sources */,
+				9568B0123BAE0CE472A3FB0C /* UITests */,
+			);
+			path = ScanApp;
+			sourceTree = "<group>";
+		};
+		9568B0123BAE0CE472A3FB0C /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				6B0E160EC12FB9A247D79195 /* ScanFlowUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		A3CA1A1D3B05A2BD45E9F17F /* MacApp */ = {
+			isa = PBXGroup;
+			children = (
+				0FBE9BAF33B612C89807E3B3 /* Assets.xcassets */,
+				A7A0EEBE6DDE2821F83B9679 /* Sources */,
+			);
+			path = MacApp;
+			sourceTree = "<group>";
+		};
+		A7A0EEBE6DDE2821F83B9679 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				B5CA85A8118462CFD8B12089 /* ContentView.swift */,
+				0F7A70B97BDDBFCE981184FE /* DashboardView.swift */,
+				B2BB56199BFEC219398B73DC /* EditorModel.swift */,
+				9115793FA4B65BC9866F4FA3 /* Fields.swift */,
+				27E125831427CDFF94BADD00 /* HomeAssistant.swift */,
+				3280198BBB886FEA5A283ABF /* HouseDocument.swift */,
+				9710F60AD64334145914BDF9 /* InspectorView.swift */,
+				049962241DE5047F7C19EDF5 /* MapperMacApp.swift */,
+				A27D4DB03C86AF977CA060DB /* PlanCanvas.swift */,
+				87F3783EE0E829CCCF3FB0F1 /* Scene3DView.swift */,
+				E899D765F714060AFED807E3 /* SidebarView.swift */,
+				6238327143369A0D8E6156C7 /* Updater.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		C439214835B137BB013D408E /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				D98FE59CEAC00430748802B2 /* MapperCore */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		C47651755230C3C505193ED7 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				782C934C0F9CE3092DB618D3 /* CaptureScreen.swift */,
+				4184932B84BA390273E63DFD /* HomeView.swift */,
+				B53EDFA86BBF1377359EB37E /* HouseView.swift */,
+				EF5C86475BD320E7BE10A344 /* PlanPreview.swift */,
+				E2398872E5F39D30239330B3 /* ReviewSheet.swift */,
+				DE088066FE39E533B963D8A3 /* RoomPlanConverter.swift */,
+				7B61AA486F984F309EC0BF37 /* ScanApp.swift */,
+				B459FE827A8A147DF034BA29 /* ScanInspector.swift */,
+				1CB6C67461042524780ADD52 /* ScanStore.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		37DBAEFDF4233C0B85EF9CA7 /* MapperMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 04A7DE2C90558AB546B47CFA /* Build configuration list for PBXNativeTarget "MapperMac" */;
+			buildPhases = (
+				DE9D87273CD857111D0B26C4 /* Sources */,
+				7879F4AC18C1B3118EA639E5 /* Resources */,
+				BA9EB1765FBA8344023B5862 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MapperMac;
+			packageProductDependencies = (
+				CF1AF41CE3C47B7926921490 /* MapperCore */,
+				A4BC0E05E5B8FB6240801D44 /* MapperRender */,
+				9E18B6E9C2B1243921805B27 /* Sparkle */,
+			);
+			productName = MapperMac;
+			productReference = CA1F7FF5FD6B70D99F43ABA3 /* MapperMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		68A723191CF35EDE6576EEB5 /* MapperScanUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 343B094466FD848F233FBFDE /* Build configuration list for PBXNativeTarget "MapperScanUITests" */;
+			buildPhases = (
+				CEB9219D7CA31736800F87BC /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7B04F7A1FEF70E0313C92423 /* PBXTargetDependency */,
+			);
+			name = MapperScanUITests;
+			packageProductDependencies = (
+			);
+			productName = MapperScanUITests;
+			productReference = 96E74DB603DBA1FFA861A9B8 /* MapperScanUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		792D99902D04A6152081AAF8 /* MapperScan */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B36A66158A292FBB9256893 /* Build configuration list for PBXNativeTarget "MapperScan" */;
+			buildPhases = (
+				65150AB4C4AB3D75EC3D29C4 /* Sources */,
+				B294C7E619449BC3D0935721 /* Resources */,
+				341989B75CF3CA172730E8BF /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MapperScan;
+			packageProductDependencies = (
+				F334AF9829108694467217EE /* MapperCore */,
+				0545094EE5991E07D5A2EA25 /* MapperRender */,
+			);
+			productName = MapperScan;
+			productReference = 39D7D8287C8A34D59D3DBB49 /* MapperScan.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		2FB59F23EDF68EE46700DB20 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					68A723191CF35EDE6576EEB5 = {
+						TestTargetID = 792D99902D04A6152081AAF8;
+					};
+					792D99902D04A6152081AAF8 = {
+						DevelopmentTeam = 57NLMSPMRR;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 5D509393D305A85426FC8BA0 /* Build configuration list for PBXProject "Mapper" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 0233C099BB33634CF9D364BF;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A5B86128C26FA3BEE87A1667 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				9AD2A097BF8644F90A6656E1 /* XCLocalSwiftPackageReference "Packages/MapperCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 054DC18D27532BF588A9F6D4 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				37DBAEFDF4233C0B85EF9CA7 /* MapperMac */,
+				792D99902D04A6152081AAF8 /* MapperScan */,
+				68A723191CF35EDE6576EEB5 /* MapperScanUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7879F4AC18C1B3118EA639E5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F6A499621A97CB04E3DF136 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B294C7E619449BC3D0935721 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D62FB0A7495848F3966F2D6 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		65150AB4C4AB3D75EC3D29C4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F51BCFD8451298FECCFEA6D3 /* CaptureScreen.swift in Sources */,
+				3D2417B3DE12F096BD82CD40 /* HomeView.swift in Sources */,
+				CD11F6C38F564BE3CEDFE2C7 /* HouseView.swift in Sources */,
+				6C1400A2FC63692C4A004BE4 /* PlanPreview.swift in Sources */,
+				9AC5A3D69B02CD6C0CB0AFC1 /* ReviewSheet.swift in Sources */,
+				26F49A9DE4A7D22D69B994E2 /* RoomPlanConverter.swift in Sources */,
+				615AD603BB40E47C5EBA0680 /* ScanApp.swift in Sources */,
+				40957DCE2AFBD14EBE9ECB9D /* ScanInspector.swift in Sources */,
+				5EE95BF0FAB95597790E9DEB /* ScanStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CEB9219D7CA31736800F87BC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				97BD5628BFFDA7EBC14682FA /* ScanFlowUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DE9D87273CD857111D0B26C4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C1C70444D3635726DE93A7FB /* ContentView.swift in Sources */,
+				31A40511AFECE81F4F230EFE /* DashboardView.swift in Sources */,
+				1DC3B042FBCD1C863D68B20E /* EditorModel.swift in Sources */,
+				ACC4CC84E2F1A690010C4BE8 /* Fields.swift in Sources */,
+				901E4F94F290A7288ABBF06E /* HomeAssistant.swift in Sources */,
+				2F16CF78391340C163E53244 /* HouseDocument.swift in Sources */,
+				60553F879C2A5B4EB30F89DD /* InspectorView.swift in Sources */,
+				6F83FFCCE1F7CA49EC9AE407 /* MapperMacApp.swift in Sources */,
+				2D16F617A9860706688C4B85 /* PlanCanvas.swift in Sources */,
+				C856FDB9A1C47513FB5C0D42 /* Scene3DView.swift in Sources */,
+				6444817A46B3C05F14854B65 /* SidebarView.swift in Sources */,
+				277F86ACEC984876818828E1 /* Updater.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7B04F7A1FEF70E0313C92423 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 792D99902D04A6152081AAF8 /* MapperScan */;
+			targetProxy = 5E12AD26631C4492B9103FF7 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		03782F207C1E28AA614BD0C0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 57NLMSPMRR;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ScanApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mapper.scan.t57nlmspmrr;
+				PRODUCT_NAME = "Mapper Scan";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		2E9F54153B00F5F0D0B26BB3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		2F98BA223EE464DEE2B277F2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 57NLMSPMRR;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ScanApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mapper.scan.t57nlmspmrr;
+				PRODUCT_NAME = "Mapper Scan";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		591AFD33E3D6083BA7DA9076 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mapper.scan.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MapperScan;
+			};
+			name = Debug;
+		};
+		5D8C88630E18636757184FF9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		8AF24B84457087522D8E9968 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mapper.scan.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MapperScan;
+			};
+			name = Release;
+		};
+		98EF3AB3DD4BA08DE787A500 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mapper.mac;
+				PRODUCT_NAME = Mapper;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		9BE671D12CFFABFBA26CBE67 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "Developer ID Application";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 57NLMSPMRR;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MacApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mapper.mac;
+				PRODUCT_NAME = Mapper;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		04A7DE2C90558AB546B47CFA /* Build configuration list for PBXNativeTarget "MapperMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				98EF3AB3DD4BA08DE787A500 /* Debug */,
+				9BE671D12CFFABFBA26CBE67 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		343B094466FD848F233FBFDE /* Build configuration list for PBXNativeTarget "MapperScanUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				591AFD33E3D6083BA7DA9076 /* Debug */,
+				8AF24B84457087522D8E9968 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4B36A66158A292FBB9256893 /* Build configuration list for PBXNativeTarget "MapperScan" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2F98BA223EE464DEE2B277F2 /* Debug */,
+				03782F207C1E28AA614BD0C0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5D509393D305A85426FC8BA0 /* Build configuration list for PBXProject "Mapper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2E9F54153B00F5F0D0B26BB3 /* Debug */,
+				5D8C88630E18636757184FF9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		9AD2A097BF8644F90A6656E1 /* XCLocalSwiftPackageReference "Packages/MapperCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/MapperCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A5B86128C26FA3BEE87A1667 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.6.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0545094EE5991E07D5A2EA25 /* MapperRender */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MapperRender;
+		};
+		9E18B6E9C2B1243921805B27 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A5B86128C26FA3BEE87A1667 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+		A4BC0E05E5B8FB6240801D44 /* MapperRender */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MapperRender;
+		};
+		CF1AF41CE3C47B7926921490 /* MapperCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MapperCore;
+		};
+		F334AF9829108694467217EE /* MapperCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MapperCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 2FB59F23EDF68EE46700DB20 /* Project object */;
+}

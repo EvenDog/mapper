@@ -1,0 +1,329 @@
+{
+  "dashboardPath" : "mapper-home",
+  "generatedAt" : "2026-12-18T15:51:55Z",
+  "imageURLPrefix" : "\/local\/mapper\/sample-house",
+  "projectID" : "F35E2FF6-BBD0-4EC1-A15D-4DD3DE047498",
+  "projectName" : "Sample House",
+  "skippedDevices" : [
+
+  ],
+  "views" : [
+    {
+      "controls" : [
+        {
+          "deviceID" : "C8BEAC26-0548-4AF5-ADFF-61C3502E7201",
+          "entityID" : "light.living_room_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Living Room Ceiling",
+          "x" : 0.47902020891682306,
+          "y" : 0.2940444962975696
+        },
+        {
+          "deviceID" : "152099AD-0CF5-42E0-81BA-BFEB39205BF3",
+          "entityID" : "light.living_room_floor_lamp",
+          "kind" : "lamp",
+          "name" : "Floor Lamp",
+          "x" : 0.28840722178016875,
+          "y" : 0.3809581256621354
+        },
+        {
+          "deviceID" : "A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6",
+          "entityID" : "switch.living_room_tv_plug",
+          "kind" : "plug",
+          "name" : "TV Plug",
+          "x" : 0.621938529393086,
+          "y" : 0.35305856924814777
+        },
+        {
+          "deviceID" : "BA3AC7A8-4033-49AF-8803-66FE02AD406A",
+          "entityID" : "light.kitchen_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Kitchen Ceiling",
+          "x" : 0.7261706327970061,
+          "y" : 0.45970244196832083
+        },
+        {
+          "deviceID" : "ADDDDAFF-20BB-44D7-9DE3-18D4D430260D",
+          "entityID" : "switch.kitchen_coffee_maker",
+          "kind" : "plug",
+          "name" : "Coffee Maker",
+          "x" : 0.6964932398080135,
+          "y" : 0.34000163252231064
+        },
+        {
+          "deviceID" : "5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C",
+          "entityID" : "light.bedroom_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Bedroom Ceiling",
+          "x" : 0.3139181049154375,
+          "y" : 0.553578848000882
+        },
+        {
+          "deviceID" : "556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC",
+          "entityID" : "light.bedroom_bedside_lamp",
+          "kind" : "lamp",
+          "name" : "Bedside Lamp",
+          "x" : 0.21352173412563544,
+          "y" : 0.7486619584312404
+        }
+      ],
+      "iconSize" : 30,
+      "imageFileName" : "whole-house.jpg",
+      "imageHash" : "b809d46f",
+      "imageHeight" : 1000,
+      "imageWidth" : 1600,
+      "mode" : "dollhouse3D",
+      "name" : "Whole House",
+      "roomLabels" : [
+        {
+          "name" : "Living Room",
+          "roomID" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71",
+          "x" : 0.46553117536234373,
+          "y" : 0.4198938051816725
+        },
+        {
+          "name" : "Kitchen",
+          "roomID" : "288CD455-D039-4248-94AF-347ACE2A99CD",
+          "x" : 0.7082455963870831,
+          "y" : 0.5706558794482655
+        },
+        {
+          "name" : "Bedroom",
+          "roomID" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC",
+          "x" : 0.32347328330477493,
+          "y" : 0.6977136477025193
+        }
+      ],
+      "scope" : {
+        "wholeHouse" : {
+
+        }
+      },
+      "viewID" : "D9E6683A-6396-4AD9-9912-23223F447E4A"
+    },
+    {
+      "controls" : [
+        {
+          "deviceID" : "C8BEAC26-0548-4AF5-ADFF-61C3502E7201",
+          "entityID" : "light.living_room_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Living Room Ceiling",
+          "x" : 0.389942886224836,
+          "y" : 0.28997964261479303
+        },
+        {
+          "deviceID" : "152099AD-0CF5-42E0-81BA-BFEB39205BF3",
+          "entityID" : "light.living_room_floor_lamp",
+          "kind" : "lamp",
+          "name" : "Floor Lamp",
+          "x" : 0.20616093643971956,
+          "y" : 0.487898665460303
+        },
+        {
+          "deviceID" : "A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6",
+          "entityID" : "switch.living_room_tv_plug",
+          "kind" : "plug",
+          "name" : "TV Plug",
+          "x" : 0.5317353905670502,
+          "y" : 0.07296397899586475
+        },
+        {
+          "deviceID" : "BA3AC7A8-4033-49AF-8803-66FE02AD406A",
+          "entityID" : "light.kitchen_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Kitchen Ceiling",
+          "x" : 0.6878110156073286,
+          "y" : 0.3125989595114228
+        },
+        {
+          "deviceID" : "ADDDDAFF-20BB-44D7-9DE3-18D4D430260D",
+          "entityID" : "switch.kitchen_coffee_maker",
+          "kind" : "plug",
+          "name" : "Coffee Maker",
+          "x" : 0.6061010717717872,
+          "y" : 0.08853794364607148
+        },
+        {
+          "deviceID" : "5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C",
+          "entityID" : "light.bedroom_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Bedroom Ceiling",
+          "x" : 0.3263260574530649,
+          "y" : 0.7100203573852071
+        },
+        {
+          "deviceID" : "556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC",
+          "entityID" : "light.bedroom_bedside_lamp",
+          "kind" : "lamp",
+          "name" : "Bedside Lamp",
+          "x" : 0.2662434969463922,
+          "y" : 0.9215109703686949
+        }
+      ],
+      "iconSize" : 30,
+      "imageFileName" : "floor-plan.jpg",
+      "imageHash" : "ee711bef",
+      "imageHeight" : 1000,
+      "imageWidth" : 1600,
+      "mode" : "plan2D",
+      "name" : "Floor Plan",
+      "roomLabels" : [
+        {
+          "name" : "Living Room",
+          "roomID" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71",
+          "x" : 0.3687372766342456,
+          "y" : 0.28997964261479303
+        },
+        {
+          "name" : "Kitchen",
+          "roomID" : "288CD455-D039-4248-94AF-347ACE2A99CD",
+          "x" : 0.6878110156073286,
+          "y" : 0.28997964261479303
+        },
+        {
+          "name" : "Bedroom",
+          "roomID" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC",
+          "x" : 0.3263260574530649,
+          "y" : 0.7439493327301516
+        }
+      ],
+      "scope" : {
+        "wholeHouse" : {
+
+        }
+      },
+      "viewID" : "5A7AE8FC-76FF-41CC-947F-2A570DA320C1"
+    },
+    {
+      "controls" : [
+        {
+          "deviceID" : "C8BEAC26-0548-4AF5-ADFF-61C3502E7201",
+          "entityID" : "light.living_room_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Living Room Ceiling",
+          "x" : 0.5636804082934583,
+          "y" : 0.3583026244949586
+        },
+        {
+          "deviceID" : "152099AD-0CF5-42E0-81BA-BFEB39205BF3",
+          "entityID" : "light.living_room_floor_lamp",
+          "kind" : "lamp",
+          "name" : "Floor Lamp",
+          "x" : 0.15742837684860161,
+          "y" : 0.5292667875452964
+        },
+        {
+          "deviceID" : "A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6",
+          "entityID" : "switch.living_room_tv_plug",
+          "kind" : "plug",
+          "name" : "TV Plug",
+          "x" : 0.8601115079944075,
+          "y" : 0.447892030606581
+        }
+      ],
+      "iconSize" : 30,
+      "imageFileName" : "living-room.jpg",
+      "imageHash" : "7fcbbccb",
+      "imageHeight" : 1100,
+      "imageWidth" : 1280,
+      "mode" : "dollhouse3D",
+      "name" : "Living Room",
+      "roomLabels" : [
+        {
+          "name" : "Living Room",
+          "roomID" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71",
+          "x" : 0.5223817988474833,
+          "y" : 0.5763850015087351
+        }
+      ],
+      "scope" : {
+        "room" : {
+          "_0" : "98189F7B-79EB-4F5F-A50F-D0E59418DD71"
+        }
+      },
+      "viewID" : "266162CF-471A-4C25-B7CA-6E01E747057D"
+    },
+    {
+      "controls" : [
+        {
+          "deviceID" : "BA3AC7A8-4033-49AF-8803-66FE02AD406A",
+          "entityID" : "light.kitchen_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Kitchen Ceiling",
+          "x" : 0.5084974463349047,
+          "y" : 0.38614972533052494
+        },
+        {
+          "deviceID" : "ADDDDAFF-20BB-44D7-9DE3-18D4D430260D",
+          "entityID" : "switch.kitchen_coffee_maker",
+          "kind" : "plug",
+          "name" : "Coffee Maker",
+          "x" : 0.486625399286049,
+          "y" : 0.2370333980813809
+        }
+      ],
+      "iconSize" : 30,
+      "imageFileName" : "kitchen.jpg",
+      "imageHash" : "e1482189",
+      "imageHeight" : 1100,
+      "imageWidth" : 1280,
+      "mode" : "dollhouse3D",
+      "name" : "Kitchen",
+      "roomLabels" : [
+        {
+          "name" : "Kitchen",
+          "roomID" : "288CD455-D039-4248-94AF-347ACE2A99CD",
+          "x" : 0.516691196564116,
+          "y" : 0.5815732705510746
+        }
+      ],
+      "scope" : {
+        "room" : {
+          "_0" : "288CD455-D039-4248-94AF-347ACE2A99CD"
+        }
+      },
+      "viewID" : "1C5D45A3-E5C2-4E2A-99F0-F021EA009FBF"
+    },
+    {
+      "controls" : [
+        {
+          "deviceID" : "5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C",
+          "entityID" : "light.bedroom_ceiling",
+          "kind" : "ceilingLight",
+          "name" : "Bedroom Ceiling",
+          "x" : 0.4626237460814445,
+          "y" : 0.3058867817845101
+        },
+        {
+          "deviceID" : "556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC",
+          "entityID" : "light.bedroom_bedside_lamp",
+          "kind" : "lamp",
+          "name" : "Bedside Lamp",
+          "x" : 0.464618891691339,
+          "y" : 0.7256315264818631
+        }
+      ],
+      "iconSize" : 30,
+      "imageFileName" : "bedroom.jpg",
+      "imageHash" : "3eeab454",
+      "imageHeight" : 1100,
+      "imageWidth" : 1280,
+      "mode" : "dollhouse3D",
+      "name" : "Bedroom",
+      "roomLabels" : [
+        {
+          "name" : "Bedroom",
+          "roomID" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC",
+          "x" : 0.4835685720604065,
+          "y" : 0.5920073072452309
+        }
+      ],
+      "scope" : {
+        "room" : {
+          "_0" : "FEEA60A8-645C-48C7-8CCE-2F6A989683EC"
+        }
+      },
+      "viewID" : "877C7ED3-0436-4586-9EDC-EF9C07A0D621"
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+# project.yml — the recipe XcodeGen uses to create Mapper.xcodeproj.
+# Regenerate the Xcode project after adding/removing source files with:   xcodegen generate
+name: Mapper
+options:
+  bundleIdPrefix: com.mapper
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  MapperCore:
+    path: Packages/MapperCore
+  # Sparkle: the standard Mac library for "Check for Updates…". The project's only third-party dependency.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.6.0"
+targets:
+  MapperMac:
+    type: application
+    platform: macOS
+    sources: [MacApp/Sources, MacApp/Assets.xcassets]
+    dependencies:
+      - package: MapperCore
+        product: MapperCore
+      - package: MapperCore
+        product: MapperRender
+      - package: Sparkle
+        product: Sparkle
+    settings:
+      base:
+        PRODUCT_NAME: Mapper
+        PRODUCT_BUNDLE_IDENTIFIER: com.mapper.mac
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"          # "-" = sign to run locally; no developer account needed on the Mac
+        # Hardened Runtime is a set of macOS safety restrictions; Apple requires it before it will notarize an app.
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        # Release builds (the ones published on GitHub) are signed with the Developer ID certificate,
+        # so other Macs will open them. See Tools/release.zsh.
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+          DEVELOPMENT_TEAM: 57NLMSPMRR
+    info:
+      path: MacApp/Info.plist
+      properties:
+        CFBundleDisplayName: Mapper
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.graphics-design
+        NSHumanReadableCopyright: ""
+        # Sparkle: where to look for new versions, and the public half of the key that proves an update is genuine.
+        SUFeedURL: https://github.com/EvenDog/mapper/releases/latest/download/appcast.xml
+        SUPublicEDKey: Do+Sxh/56r3VsgQWDkyk7PSH/WBi40lVAiLOpePx9Cg=
+        SUEnableAutomaticChecks: true
+        # Home Assistant is usually reached over plain http:// on the home network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Mapper House
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes: [com.mapper.house]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.mapper.house
+            UTTypeDescription: Mapper House
+            UTTypeConformsTo: [com.apple.package, public.composite-content]
+            UTTypeTagSpecification:
+              public.filename-extension: [mapperhouse]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.mapper.scan
+            UTTypeDescription: Mapper Scan
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [mapperscan]
+
+  MapperScan:
+    type: application
+    platform: iOS
+    sources: [ScanApp/Sources, ScanApp/Assets.xcassets]
+    dependencies:
+      - package: MapperCore
+        product: MapperCore
+      - package: MapperCore
+        product: MapperRender
+    settings:
+      base:
+        PRODUCT_NAME: Mapper Scan
+        # Bundle identifiers must be unique across all Apple developers, so this one ends in the team ID.
+        PRODUCT_BUNDLE_IDENTIFIER: com.mapper.scan.t57nlmspmrr
+        DEVELOPMENT_TEAM: 57NLMSPMRR                     # the Apple developer team Xcode signs with (see docs/SETUP.md)
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: ScanApp/Info.plist
+      properties:
+        CFBundleDisplayName: Mapper Scan
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        NSCameraUsageDescription: Mapper Scan uses the camera and LiDAR sensor to measure your rooms.
+        # Make the app's Documents folder (where scans are saved) visible in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.mapper.scan
+            UTTypeDescription: Mapper Scan
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [mapperscan]
+
+  MapperScanUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ScanApp/UITests]
+    dependencies:
+      - target: MapperScan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mapper.scan.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MapperScan
+schemes:
+  MapperMac:
+    build:
+      targets:
+        MapperMac: all
+    run:
+      config: Debug
+  MapperScan:
+    build:
+      targets:
+        MapperScan: all
+        MapperScanUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [MapperScanUITests]

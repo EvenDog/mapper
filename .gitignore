@@ -1,0 +1,10 @@
+# Build output and per-user Xcode state (safe to delete; rebuilt automatically)
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+.swiftpm/
+
+# Session notes from coding assistants (private; not part of the project)
+.claude/

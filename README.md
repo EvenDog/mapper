@@ -1,0 +1,62 @@
+# Mapper
+
+Scan your home with an iPhone, tidy it up on a Mac, and turn it into tappable Home Assistant
+dashboards for your iPad and iPhone.
+
+```
+iPhone (Mapper Scan)  ──.mapperscan──▶  Mac (Mapper)  ──export folder──▶  Home Assistant
+ LiDAR room scans        AirDrop/Files    2D + 3D editor   pictures + YAML    live light/switch controls
+```
+
+![The exported sample dashboard running in a test Home Assistant](docs/images/home-assistant-test.jpg)
+
+## Download
+
+Get the Mac app from the [latest release](https://github.com/EvenDog/mapper/releases/latest): unzip it and
+drag **Mapper** to Applications. It updates itself (**Mapper → Check for Updates…**). The iPhone app is
+built from source with Xcode; see [docs/SETUP.md](docs/SETUP.md).
+
+## What's in this folder
+
+| Folder | What it is |
+|---|---|
+| `Mapper.xcodeproj` | Open this in Xcode. Contains both apps. |
+| `MacApp/` | The Mac editor ("Mapper"). |
+| `ScanApp/` | The iPhone scanner ("Mapper Scan"). |
+| `Packages/MapperCore/` | Shared code: the house model, maths, rendering, export, and the automated tests. |
+| `Sample/` | A furnished sample house, a sample scan, and a ready-made dashboard export. |
+| `docs/` | Everything explained (see below). |
+| `project.yml` | The recipe `Mapper.xcodeproj` is generated from (by a tool called XcodeGen). |
+
+## Quick start (5 minutes, no iPhone or Home Assistant needed)
+
+1. Open `Mapper.xcodeproj` in Xcode.
+2. At the top of the window choose the **MapperMac** scheme and **My Mac**, then press **⌘R** (Run).
+3. In the app: **File → Open…** and choose `Sample/Sample House.mapperhouse`.
+4. Switch between **2D Plan**, **3D Model** and **Dashboard** at the top of the window.
+5. Open `Sample/Sample Export/preview.html` in a browser to see what the dashboard looks like
+   (device states there are **simulated**).
+
+Run the automated checks from Terminal:
+
+```sh
+cd Packages/MapperCore
+swift test                              # 53 checks; expect "All tests passed"
+swift run mapper-sample ../../Sample    # rebuilds everything in Sample/
+```
+
+## Documentation
+
+1. [docs/SETUP.md](docs/SETUP.md) — building both apps, putting the scanner on your iPhone (signing).
+2. [docs/USER-GUIDE.md](docs/USER-GUIDE.md) — scanning, transferring, editing, exporting.
+3. [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) — installing and updating the dashboard.
+4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how it's built, the decisions made, the file formats.
+5. [docs/TESTING.md](docs/TESTING.md) — **what was really tested, what was only simulated, and known limitations.**
+
+## Honest status in one paragraph
+
+The Mac editor, the export, and the Home Assistant dashboard have been built and exercised, the
+last one against a real Home Assistant server running on this Mac with pretend lights. The iPhone
+app compiled against the iOS SDK. Its previous interface was tested with a simulated room. The
+new interface still needs a simulator run and **real LiDAR scanning is untested**, and no physical light or plug has been
+controlled. Details are in [docs/TESTING.md](docs/TESTING.md).

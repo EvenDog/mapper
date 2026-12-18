@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample House — dashboard preview (simulated)</title>
+<style>
+  body { margin: 0; font: 15px -apple-system, system-ui, sans-serif; background: #e9ecef; color: #1c2a33; }
+  .banner { background: #fff3cd; border-bottom: 1px solid #e0c36a; padding: 8px 14px; font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; }
+  .bar button, .bar select { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #b5bdc4; background: #fff; }
+  .bar button.active { background: #03a9f4; color: #fff; border-color: #03a9f4; }
+  #frame { margin: 0 auto 30px; background: #fafafa; box-shadow: 0 2px 14px rgba(0,0,0,.25); overflow: auto; }
+  #tabs { display: flex; gap: 4px; background: #03a9f4; padding: 0 8px; overflow-x: auto; }
+  #tabs div { color: #fff; padding: 12px 14px; white-space: nowrap; cursor: pointer; opacity: .75; }
+  #tabs div.active { opacity: 1; box-shadow: inset 0 -3px #fff; }
+  #card { position: relative; line-height: 0; }
+  #card img { width: 100%; display: block; }
+  .el { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; cursor: pointer;
+        display: flex; align-items: center; justify-content: center; line-height: 1;
+        background: rgba(255,255,255,.88); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+  .el.off { color: #44739e; } .el.on { color: #ffc107; background: #fffde7; box-shadow: 0 0 0 3px rgba(255,193,7,.45), 0 1px 4px rgba(0,0,0,.35); }
+  .el.unavailable { color: #bdbdbd; }
+  .el.unavailable::after { content: "!"; position: absolute; top: -6px; right: -6px; width: 16px; height: 16px;
+        border-radius: 50%; background: #d32f2f; color: #fff; font: 700 12px/16px system-ui; text-align: center; }
+  .nav { background: rgba(255,255,255,.72); color: #37474f; font-size: 15px; }
+  .tip { position: absolute; transform: translate(-50%, 0); font: 600 11px system-ui; line-height: 1.2; background: rgba(0,0,0,.6);
+        color: #fff; padding: 2px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+</style></head><body>
+<div class="banner">SIMULATED STATES — this preview is not connected to Home Assistant. Click a device to flip its pretend state; Option-click to mark it unavailable.</div>
+<div class="bar">
+  <span>Screen size:</span>
+  <select id="size">
+    <option value="1180x820">iPad landscape (1180×820)</option>
+    <option value="820x1180">iPad portrait (820×1180)</option>
+    <option value="393x852">iPhone portrait (393×852)</option>
+    <option value="852x393">iPhone landscape (852×393)</option>
+  </select>
+  <label><input type="checkbox" id="labels" checked> Show device names</label>
+</div>
+<div id="frame"><div id="tabs"></div><div id="card"></div></div>
+<script>
+const views = [{"icon":30,"name":"Whole House","controls":[{"y":0.2940444962975696,"kind":"ceilingLight","x":0.47902020891682306,"entityID":"light.living_room_ceiling","deviceID":"C8BEAC26-0548-4AF5-ADFF-61C3502E7201","name":"Living Room Ceiling"},{"y":0.3809581256621354,"kind":"lamp","x":0.28840722178016875,"entityID":"light.living_room_floor_lamp","deviceID":"152099AD-0CF5-42E0-81BA-BFEB39205BF3","name":"Floor Lamp"},{"y":0.35305856924814777,"kind":"plug","x":0.621938529393086,"entityID":"switch.living_room_tv_plug","deviceID":"A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6","name":"TV Plug"},{"y":0.45970244196832083,"kind":"ceilingLight","x":0.7261706327970061,"entityID":"light.kitchen_ceiling","deviceID":"BA3AC7A8-4033-49AF-8803-66FE02AD406A","name":"Kitchen Ceiling"},{"y":0.34000163252231064,"kind":"plug","x":0.6964932398080135,"entityID":"switch.kitchen_coffee_maker","deviceID":"ADDDDAFF-20BB-44D7-9DE3-18D4D430260D","name":"Coffee Maker"},{"y":0.553578848000882,"kind":"ceilingLight","x":0.3139181049154375,"entityID":"light.bedroom_ceiling","deviceID":"5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C","name":"Bedroom Ceiling"},{"y":0.7486619584312404,"kind":"lamp","x":0.21352173412563544,"entityID":"light.bedroom_bedside_lamp","deviceID":"556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC","name":"Bedside Lamp"}],"image":"www\/mapper\/sample-house\/whole-house.jpg?v=b809d46f","isHouse":true,"rooms":[{"roomID":"98189F7B-79EB-4F5F-A50F-D0E59418DD71","x":0.46553117536234373,"y":0.4198938051816725,"name":"Living Room"},{"roomID":"288CD455-D039-4248-94AF-347ACE2A99CD","x":0.7082455963870831,"y":0.5706558794482655,"name":"Kitchen"},{"roomID":"FEEA60A8-645C-48C7-8CCE-2F6A989683EC","x":0.32347328330477493,"y":0.6977136477025193,"name":"Bedroom"}],"w":1600,"h":1000},{"icon":30,"name":"Floor Plan","controls":[{"y":0.28997964261479303,"kind":"ceilingLight","x":0.389942886224836,"entityID":"light.living_room_ceiling","deviceID":"C8BEAC26-0548-4AF5-ADFF-61C3502E7201","name":"Living Room Ceiling"},{"y":0.487898665460303,"kind":"lamp","x":0.20616093643971956,"entityID":"light.living_room_floor_lamp","deviceID":"152099AD-0CF5-42E0-81BA-BFEB39205BF3","name":"Floor Lamp"},{"y":0.07296397899586475,"kind":"plug","x":0.5317353905670502,"entityID":"switch.living_room_tv_plug","deviceID":"A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6","name":"TV Plug"},{"y":0.3125989595114228,"kind":"ceilingLight","x":0.6878110156073286,"entityID":"light.kitchen_ceiling","deviceID":"BA3AC7A8-4033-49AF-8803-66FE02AD406A","name":"Kitchen Ceiling"},{"y":0.08853794364607148,"kind":"plug","x":0.6061010717717872,"entityID":"switch.kitchen_coffee_maker","deviceID":"ADDDDAFF-20BB-44D7-9DE3-18D4D430260D","name":"Coffee Maker"},{"y":0.7100203573852071,"kind":"ceilingLight","x":0.3263260574530649,"entityID":"light.bedroom_ceiling","deviceID":"5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C","name":"Bedroom Ceiling"},{"y":0.9215109703686949,"kind":"lamp","x":0.2662434969463922,"entityID":"light.bedroom_bedside_lamp","deviceID":"556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC","name":"Bedside Lamp"}],"image":"www\/mapper\/sample-house\/floor-plan.jpg?v=ee711bef","isHouse":true,"rooms":[{"roomID":"98189F7B-79EB-4F5F-A50F-D0E59418DD71","x":0.3687372766342456,"y":0.28997964261479303,"name":"Living Room"},{"roomID":"288CD455-D039-4248-94AF-347ACE2A99CD","x":0.6878110156073286,"y":0.28997964261479303,"name":"Kitchen"},{"roomID":"FEEA60A8-645C-48C7-8CCE-2F6A989683EC","x":0.3263260574530649,"y":0.7439493327301516,"name":"Bedroom"}],"w":1600,"h":1000},{"icon":30,"name":"Living Room","controls":[{"y":0.3583026244949586,"kind":"ceilingLight","x":0.5636804082934583,"entityID":"light.living_room_ceiling","deviceID":"C8BEAC26-0548-4AF5-ADFF-61C3502E7201","name":"Living Room Ceiling"},{"y":0.5292667875452964,"kind":"lamp","x":0.15742837684860161,"entityID":"light.living_room_floor_lamp","deviceID":"152099AD-0CF5-42E0-81BA-BFEB39205BF3","name":"Floor Lamp"},{"y":0.447892030606581,"kind":"plug","x":0.8601115079944075,"entityID":"switch.living_room_tv_plug","deviceID":"A0B3FAD1-F8B5-40FF-87C8-91B5052B7BF6","name":"TV Plug"}],"image":"www\/mapper\/sample-house\/living-room.jpg?v=7fcbbccb","isHouse":false,"rooms":[{"roomID":"98189F7B-79EB-4F5F-A50F-D0E59418DD71","x":0.5223817988474833,"y":0.5763850015087351,"name":"Living Room"}],"w":1280,"h":1100},{"icon":30,"name":"Kitchen","controls":[{"y":0.38614972533052494,"kind":"ceilingLight","x":0.5084974463349047,"entityID":"light.kitchen_ceiling","deviceID":"BA3AC7A8-4033-49AF-8803-66FE02AD406A","name":"Kitchen Ceiling"},{"y":0.2370333980813809,"kind":"plug","x":0.486625399286049,"entityID":"switch.kitchen_coffee_maker","deviceID":"ADDDDAFF-20BB-44D7-9DE3-18D4D430260D","name":"Coffee Maker"}],"image":"www\/mapper\/sample-house\/kitchen.jpg?v=e1482189","isHouse":false,"rooms":[{"roomID":"288CD455-D039-4248-94AF-347ACE2A99CD","x":0.516691196564116,"y":0.5815732705510746,"name":"Kitchen"}],"w":1280,"h":1100},{"icon":30,"name":"Bedroom","controls":[{"y":0.3058867817845101,"kind":"ceilingLight","x":0.4626237460814445,"entityID":"light.bedroom_ceiling","deviceID":"5F1DA3E4-14D4-410B-B329-25CDFD8A3C2C","name":"Bedroom Ceiling"},{"y":0.7256315264818631,"kind":"lamp","x":0.464618891691339,"entityID":"light.bedroom_bedside_lamp","deviceID":"556E1F7E-5121-4EAD-8D4F-1FFCE6B515BC","name":"Bedside Lamp"}],"image":"www\/mapper\/sample-house\/bedroom.jpg?v=3eeab454","isHouse":false,"rooms":[{"roomID":"FEEA60A8-645C-48C7-8CCE-2F6A989683EC","x":0.4835685720604065,"y":0.5920073072452309,"name":"Bedroom"}],"w":1280,"h":1100}];
+const glyph = { ceilingLight: "◉", lamp: "♁", light: "✹", plug: "⏻", wallSwitch: "◧" };
+const state = {};   // entity id -> "on" | "off" | "unavailable" (pretend values)
+let current = 0;
+function render() {
+  const [w, h] = document.getElementById("size").value.split("x").map(Number);
+  const frame = document.getElementById("frame");
+  frame.style.width = w + "px"; frame.style.height = h + "px";
+  const tabs = document.getElementById("tabs"); tabs.innerHTML = "";
+  views.forEach((v, i) => { const t = document.createElement("div"); t.textContent = v.name;
+    t.className = i === current ? "active" : ""; t.onclick = () => { current = i; render(); }; tabs.appendChild(t); });
+  const v = views[current]; const card = document.getElementById("card"); card.innerHTML = "";
+  if (!v) return;
+  const img = document.createElement("img"); img.src = v.image; card.appendChild(img);
+  const showLabels = document.getElementById("labels").checked;
+  const pad = Math.max(4, Math.min(14, Math.floor((48 - v.icon) / 2)));
+  if (v.isHouse) v.rooms.forEach(r => { const target = views.findIndex(x => !x.isHouse && x.rooms.some(q => q.roomID === r.roomID));
+    if (target < 0) return; const b = document.createElement("div"); b.className = "el nav"; b.textContent = "⤢"; b.title = "Open " + r.name;
+    b.style.cssText = `left:${r.x * 100}%;top:${Math.min(97, r.y * 100 + 5.5)}%;width:36px;height:36px`;
+    b.onclick = () => { current = target; render(); }; card.appendChild(b); });
+  else { const hi = views.findIndex(x => x.isHouse); if (hi >= 0) { const b = document.createElement("div"); b.className = "el nav";
+    b.textContent = "⌂"; b.title = "Back"; b.style.cssText = "left:7%;top:7%;width:46px;height:46px;font-size:24px";
+    b.onclick = () => { current = hi; render(); }; card.appendChild(b); } }
+  v.controls.forEach(c => { const s = state[c.entityID] || (state[c.entityID] = "off");
+    const el = document.createElement("div"); el.className = "el " + s; el.textContent = glyph[c.kind] || "●";
+    el.title = c.name + " — " + c.entityID + " (" + s + ", simulated)";
+    el.style.cssText = `left:${c.x * 100}%;top:${c.y * 100}%;width:${v.icon + pad * 2}px;height:${v.icon + pad * 2}px;font-size:${v.icon * .8}px`;
+    el.onclick = e => { state[c.entityID] = e.altKey ? "unavailable" : (s === "on" ? "off" : "on"); render(); };
+    card.appendChild(el);
+    if (showLabels) { const t = document.createElement("div"); t.className = "tip"; t.textContent = c.name;
+      t.style.cssText = `left:${c.x * 100}%;top:calc(${c.y * 100}% + ${v.icon / 2 + pad + 3}px)`; card.appendChild(t); } });
+}
+document.getElementById("size").onchange = render; document.getElementById("labels").onchange = render;
+const wanted = new URLSearchParams(location.search);   // e.g. preview.html?size=393x852&view=1
+if (wanted.get("size")) document.getElementById("size").value = wanted.get("size");
+if (wanted.get("view")) current = Number(wanted.get("view")) || 0;
+if (wanted.get("on")) wanted.get("on").split(",").forEach(id => state[id] = "on");
+if (wanted.get("unavailable")) wanted.get("unavailable").split(",").forEach(id => state[id] = "unavailable");
+render();
+</script></body></html>

@@ -1,0 +1,124 @@
+# Picture Elements card for “Living Room”. Paste into a Manual card.
+type: picture-elements
+image: /local/mapper/sample-house/living-room.jpg?v=7fcbbccb
+elements:
+  - type: icon
+    icon: mdi:home
+    title: "Back to Whole House"
+    tap_action:
+      action: navigate
+      navigation_path: /mapper-home/whole-house
+    style:
+      left: 7%
+      top: 7%
+      --mdc-icon-size: 26px
+      padding: 10px
+      border-radius: 50%
+      color: "#37474f"
+      background: rgba(255, 255, 255, 0.85)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: state-icon
+    entity: light.living_room_ceiling
+    icon: mdi:ceiling-light
+    title: "Living Room Ceiling"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 56.37%
+      top: 35.83%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.living_room_ceiling
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Living Room Ceiling is unavailable"
+        style:
+          left: 56.37%
+          top: 35.83%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: light.living_room_floor_lamp
+    icon: mdi:floor-lamp
+    title: "Floor Lamp"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 15.74%
+      top: 52.93%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.living_room_floor_lamp
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Floor Lamp is unavailable"
+        style:
+          left: 15.74%
+          top: 52.93%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: switch.living_room_tv_plug
+    icon: mdi:power-socket-us
+    title: "TV Plug"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 86.01%
+      top: 44.79%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: switch.living_room_tv_plug
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "TV Plug is unavailable"
+        style:
+          left: 86.01%
+          top: 44.79%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none

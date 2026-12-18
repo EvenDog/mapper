@@ -1,0 +1,89 @@
+# Picture Elements card for “Bedroom”. Paste into a Manual card.
+type: picture-elements
+image: /local/mapper/sample-house/bedroom.jpg?v=3eeab454
+elements:
+  - type: icon
+    icon: mdi:home
+    title: "Back to Whole House"
+    tap_action:
+      action: navigate
+      navigation_path: /mapper-home/whole-house
+    style:
+      left: 7%
+      top: 7%
+      --mdc-icon-size: 26px
+      padding: 10px
+      border-radius: 50%
+      color: "#37474f"
+      background: rgba(255, 255, 255, 0.85)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: state-icon
+    entity: light.bedroom_ceiling
+    icon: mdi:ceiling-light
+    title: "Bedroom Ceiling"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 46.26%
+      top: 30.59%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.bedroom_ceiling
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Bedroom Ceiling is unavailable"
+        style:
+          left: 46.26%
+          top: 30.59%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: light.bedroom_bedside_lamp
+    icon: mdi:floor-lamp
+    title: "Bedside Lamp"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 46.46%
+      top: 72.56%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.bedroom_bedside_lamp
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Bedside Lamp is unavailable"
+        style:
+          left: 46.46%
+          top: 72.56%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none

@@ -1,0 +1,69 @@
+// MapperMacApp.swift
+// The Mac app's starting point. It is a "document-based" app: each window edits one
+// .mapperhouse project, and macOS provides New / Open / Save / autosave / Undo for free
+// through SwiftUI's DocumentGroup.
+
+import MapperCore
+import SwiftUI
+
+@main
+struct MapperMacApp: App {
+    @StateObject private var homeAssistant = HomeAssistantStore()
+    /// Checks GitHub for new versions (see Updater.swift). Created once and kept for the life of the app.
+    private let updater = AppUpdater()
+
+    var body: some Scene {
+        DocumentGroup(newDocument: { HouseDocument() }) { file in
+            ContentView(document: file.document)
+                .environmentObject(homeAssistant)
+                .frame(minWidth: 1100, minHeight: 680)
+        }
+        .commands {
+            EditorCommands()
+            UpdaterCommands(updater: updater)
+        }
+
+        // The standard Settings window (Mapper → Settings…), used for the Home Assistant connection.
+        Settings {
+            HomeAssistantSettingsView()
+                .environmentObject(homeAssistant)
+        }
+    }
+}
+
+/// Lets menu commands reach the editor of whichever window is in front.
+/// ("Focused values" are SwiftUI's way for menus to talk to the active window.)
+struct EditorModelKey: FocusedValueKey { typealias Value = EditorModel }
+extension FocusedValues {
+    var editorModel: EditorModel? {
+        get { self[EditorModelKey.self] }
+        set { self[EditorModelKey.self] = newValue }
+    }
+}
+
+struct EditorCommands: Commands {
+    @FocusedValue(\.editorModel) private var model
+
+    var body: some Commands {
+        CommandGroup(after: .importExport) {
+            Button("Import Scan…") { model?.importScanFromPanel() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Import Sample Scan (Office)") { model?.importSampleScan() }
+            Button("Load Sample House") { model?.loadSampleHouse() }
+            Divider()
+            Button("Export Home Assistant Dashboard…") { model?.exportDashboard(views: nil) }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+        }
+        CommandMenu("Edit House") {
+            Button("Duplicate") { model?.duplicateSelection() }
+                .keyboardShortcut("d")
+            Button("Delete") { model?.deleteSelection() }
+                .keyboardShortcut(.delete, modifiers: [])
+            Button("Rotate 90°") { model?.rotateSelection(by: .pi / 2) }
+                .keyboardShortcut("r")
+            Divider()
+            Button("Zoom to Fit") { model?.planTransform = nil; model?.resetCamera3D.toggle() }
+                .keyboardShortcut("0")
+        }
+    }
+}

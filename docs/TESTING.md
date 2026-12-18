@@ -1,0 +1,141 @@
+# What was tested — and what wasn't
+
+Tested on 18 December 2026 with Xcode 27.0 on macOS 27. Three levels of evidence are kept apart:
+
+- **Automated** — checked by code that you can re-run.
+- **Hands-on (simulated)** — driven for real, but with stand-in data or pretend devices.
+- **Not tested** — needs hardware that wasn't available.
+
+## Not tested (please read)
+
+| Thing | Why | Risk |
+|---|---|---|
+| **Scanning with real LiDAR** | No iPhone was connected; simulators have no LiDAR. | The scanning screen and the RoomPlan-to-scan conversion compile against the real SDK but have never processed a real scan. Expect to find bugs here first. |
+| **Installing on an iPhone / signing** | Needs your Apple ID and phone. | Steps in SETUP.md are Apple's standard process, unverified here. |
+| **AirDrop / Files / iCloud transfer** | Needs a real phone. | The share button exists and was seen in the simulator; an actual transfer wasn't done. |
+| **Controlling a physical light or plug** | No real devices. | Low: Home Assistant treats all lights/switches alike. |
+| **A real iPad or iPhone screen** | — | Checked in desktop Chrome at iPhone/iPad sizes instead; Safari and the Companion app may differ slightly. |
+| **Mac app talking to Home Assistant** (entity search, missing/unavailable check) | Not exercised against the test server. | Code is written against the documented `/api/states` interface but unverified. |
+| **Export through the Mac app's menu** | Automating the folder chooser failed twice, so I stopped. | Low: the menu calls the same export function the automated tests run. Please try it once by hand. |
+| **USDZ (3D file) export on the phone** | Needs a real scan. | Unverified. |
+| **`preview.html`** | Generated and checked by tests for content, not viewed in a browser in its final form. | Low. |
+
+## The nine-step workflow
+
+| # | Step | Evidence |
+|---|---|---|
+| 1 | Import a scan | Automated (`WorkflowTests`, `ScanImportTests`) with a **simulated** scan; also imported in the Mac app via *Import Sample Scan*. |
+| 2 | Correct a dimension, move furniture | Automated. Rotating a room was also done in the app. |
+| 3 | Change wall colour and flooring | Automated, including that the exported picture changes. |
+| 4 | Assign entities | Automated. |
+| 5 | Save and reopen | Automated; and in the app an edit was saved and found in the file on disk. |
+| 6 | Export a room and the whole house | Automated; pictures inspected by eye. |
+| 7 | Show it in Home Assistant | **Hands-on, real Home Assistant 2026.12.2** running on this Mac, export installed by following its own README. |
+| 8 | Toggle and receive state updates | **Hands-on, real Home Assistant, pretend devices** (see below). |
+| 9 | Change the house, re-export, keep mappings | Automated; the re-export was also installed in the test server and showed the new pictures. |
+
+### The Home Assistant test in detail
+
+A temporary Home Assistant was started locally with six *template* lights/switches (software-only
+stand-ins with the same entity IDs as the sample) — no hardware. Observed:
+
+- All five views loaded with controls on the right furniture.
+- Tapping the floor-lamp control turned `light.living_room_floor_lamp` **on** in Home Assistant
+  (confirmed by asking Home Assistant directly) and the icon turned amber.
+- Turning the kitchen light on **from outside the dashboard** changed its icon without a reload.
+- Making the bedside lamp unavailable showed the grey icon with a red badge.
+- `switch.kitchen_coffee_maker`, deliberately left undefined, showed Home Assistant's warning triangle.
+- Double-tap opened the details pop-up. The room button and home button navigated between views.
+- Layout checked at iPhone portrait (393×852), iPhone landscape and iPad sizes.
+
+That test found two problems, both fixed: on a phone-width screen, controls and room names were
+too cramped (room views now space controls further apart and carry one large title), and the
+default whole-house picture was taller than an iPad in landscape (now 16:10).
+
+The test server was stopped afterwards; it lived in a temporary folder outside this project, and
+nothing of it is included here. The screenshot in the README is from this test.
+
+Two changes were made **after** that session and are covered by the automated tests only, not
+re-checked by hand: nudged controls now stay "pinned" when neighbours are spread apart, and a
+dragged control in the Mac preview lands exactly where it is dropped.
+
+## Automated checks (70)
+
+`cd Packages/MapperCore && swift test`
+
+Save/load round trip; refusing newer file versions; no credential fields in saved projects;
+feet-inch and metric parsing; coordinate conversion in 2D and 3D; camera framing, pan and zoom;
+agreement between calculated control positions and the 3D renderer (≤ 1 pixel); shared walls and
+mirrored doors; wall length edits; room snapping; stable identifiers; scan import; mapping
+preservation; per-room device filtering; overlap spreading; YAML content and indentation; skipping
+invalid entities; export files and sizes; no device state baked into pictures; re-export in place
+with a new cache fingerprint; textures; adjustable furniture (shape settings change the parts, stay in
+range, survive save/reopen, and older files still open); door and window styles (standard sizes,
+mirroring across a shared wall, drawn once); editable dimensions (furniture gaps, door distances,
+wall lengths); turning a drawn outline into a room; and one end-to-end workflow test.
+
+### Mapper Scan update
+
+The updated app compiled and linked directly against the iOS SDK. The UI test type-checked.
+The simulator run recorded earlier covered the previous interface. The updated test exercises
+simulated review, both preview modes, alignment, sharing controls and deletion confirmation.
+Run the **MapperScan** scheme on an iPhone simulator with **⌘U**.
+
+### Review fixes checked December 18, 2026
+
+All 59 core tests and five of eleven rendering tests passed. The six tests that require
+Metal for snapshots or projection failed on both the original and changed code. The test
+environment reported no Metal device. The 2D export test wrote distinct images, cards and
+navigation paths for three colliding names. The SceneKit test checked door geometry in
+each room without taking a snapshot.
+
+Both apps compiled and linked directly against the macOS and iOS SDKs. Xcode package
+resolution stopped at a nested sandbox restriction. Run `zsh Tests/check-canvas.zsh` from the project root for the Mac checks. These use simulated
+events and an offscreen canvas to verify corner ownership, double-click completion,
+unchanged dimension text, rejected closes and non-overlapping labels. They also check that importing the
+sample three times kept three archives. Earlier storage checks exercised a failed write,
+retry, duplicate, rename, reopen, unreadable file and failed deletion.
+
+Additional regression tests cover a shared door dragged past the overlap and back,
+corner movement, furniture grazing a wall or approaching a partition end, near-duplicate
+corners, opening IDs in older projects, and a large textured floor at thumbnail size.
+The canvas uses the base floor color when a texture repeat would cover less than one pixel.
+
+On a LiDAR device, verify live counts and plan updates, save two adjoining rooms without
+leaving capture, then background the app during a third room. Confirm restarting leaves the
+first two rooms intact and prompts for alignment. Check pinch, orbit and tap measurements,
+reopen the scan, and compare its placement against the Mac import.
+
+Undo and redo were tried by hand in the Mac app (undo removed an imported room, redo restored it).
+
+## Added later and only partly checked by hand
+
+- **Adjustable furniture, door and window styles:** automated tests, plus test pictures of every
+  piece and style in 2D and 3D that were inspected by eye. The inspector controls were not clicked through.
+- **Draw Walls** — Start on an existing corner, then double-click the end of a partition.
+  Check for a single new wall. Switch room scope midway through another outline and
+  confirm the pending line disappears. Close a crossed outline and check that Delete
+  lets you correct it.
+- **Dimensions** — Click a measurement and tab to another field. Check that focus moves
+  normally and Undo stays unchanged. Try Return and Escape, then edit closely spaced
+  door labels at low zoom. Live window focus still needs a manual check.
+- **Scanning** — Finish a room, leave from review and check that camera tracking stops.
+  New scans can flag curved walls for review. Older files lack this information.
+- **Dashboard** — Zoom until a control reaches the image edge, then drag it back into
+  view and check that it stays at the drop point.
+
+## Known limitations
+
+- Drawing a wall across an existing room adds a partition but does not split it into two rooms.
+- Dimensions appear for the selected item only; there are no permanent dimension lines you place yourself.
+
+- Single floor only (the file format is ready for more).
+- Only light and switch entities; state icons only, no glow overlays.
+- Furniture can't be dragged from one room into another; delete and re-add instead.
+- No multi-select.
+- Walls shared for only part of their length are detected but the non-overlapping part may draw imperfectly.
+- Furniture is simple shapes. The catalogue is built so custom 3D models can be added, but there is no importer yet.
+- Undoing a scan import or texture import leaves the room/texture out of the project, and the unused file is dropped at the next save.
+- A manually nudged control keeps its offset from its device; after a big camera change you may want **Reset Nudged Positions**.
+- The dashboard picture doesn't scroll: a tall picture on a wide screen runs below the fold. Pick a size that matches the device.
+- With a free Apple ID the iPhone app must be reinstalled from Xcode every 7 days.

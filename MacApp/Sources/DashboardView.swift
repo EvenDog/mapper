@@ -1,0 +1,253 @@
+// DashboardView.swift
+// The "Dashboard" mode: choose a saved view, see the picture exactly as it will be exported,
+// and see where each Home Assistant control will sit on it. Controls can be dragged to nudge
+// them, and clicked to flip a SIMULATED state (clearly labelled — nothing here talks to real devices).
+
+import MapperCore
+import MapperRender
+import SwiftUI
+
+struct DashboardView: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var document: HouseDocument
+    @EnvironmentObject private var homeAssistant: HomeAssistantStore
+
+    @State private var image: CGImage?
+    /// While a control is being dragged: its id and how far it has moved, in fractions of the image.
+    @State private var nudging: (id: UUID, delta: CGSize)?
+
+    private var view: SavedView? {
+        if case .view(let id) = model.selection { return document.project.views.first { $0.id == id } }
+        return nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let view {
+                banner
+                GeometryReader { geo in
+                    // Fit the picture into the available space, keeping its shape.
+                    let aspect = CGFloat(view.imageWidth) / CGFloat(view.imageHeight)
+                    let width = min(geo.size.width - 32, (geo.size.height - 32) * aspect)
+                    let size = CGSize(width: max(50, width), height: max(50, width) / aspect)
+                    ZStack(alignment: .topLeading) {
+                        if let image {
+                            Image(decorative: image, scale: 1).resizable().frame(width: size.width, height: size.height)
+                        } else {
+                            Rectangle().fill(.quaternary).frame(width: size.width, height: size.height)
+                        }
+                        ForEach(document.project.controlPlacements(for: view), id: \.deviceID) { control in
+                            marker(control, in: view, size: size)
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .shadow(radius: 6)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                }
+                // Re-render whenever the house, the view's settings or the view itself changes.
+                // (`task(id:)` restarts its work each time the id value changes.)
+                .task(id: RenderKey(project: document.project, viewID: view.id)) { render(view) }
+            } else {
+                ContentUnavailableView {
+                    Label("Choose a dashboard view", systemImage: "rectangle.on.rectangle")
+                } description: {
+                    Text("Pick a view under “Dashboard Views” in the sidebar, or add one. Each view becomes one picture on your Home Assistant dashboard.")
+                } actions: {
+                    Button("Add Whole-House View") { model.addView(scope: .wholeHouse, mode: .dollhouse3D) }
+                }
+            }
+        }
+        .background(Color(nsColor: .underPageBackgroundColor))
+        .onAppear { if view == nil, let first = document.project.views.first { model.selection = .view(first.id) } }
+    }
+
+    private struct RenderKey: Equatable { var project: HouseProject; var viewID: UUID }
+
+    private func render(_ view: SavedView) {
+        // The preview is rendered at up to 1100 px wide: fast, and plenty for the screen.
+        let scale = min(1, 1100 / Double(view.imageWidth))
+        image = try? ViewRenderer.image(project: document.project, textures: document.textures, view: view,
+                                        width: Int(Double(view.imageWidth) * scale), height: Int(Double(view.imageHeight) * scale))
+    }
+
+    private var banner: some View {
+        HStack {
+            Toggle("Simulated states", isOn: $model.useSimulatedStates).toggleStyle(.switch).controlSize(.small)
+            Text(model.useSimulatedStates
+                 ? "SIMULATED — click a control to flip its pretend state (Option-click: unavailable). Drag to nudge."
+                 : (homeAssistant.isConnected ? "Showing states last fetched from Home Assistant. Drag a control to nudge it."
+                                              : "Not connected — states unknown. Drag a control to nudge it."))
+                .font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Export…") { model.exportDashboard(views: nil) }.buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(model.useSimulatedStates ? Color.yellow.opacity(0.18) : Color.clear)
+    }
+
+    /// The state to draw for a control: pretend, or the last one fetched from Home Assistant.
+    private func state(of control: ControlPlacement) -> SimulatedState? {
+        if model.useSimulatedStates { return model.simulated[control.entityID] ?? .off }
+        switch homeAssistant.status(of: control.entityID) {
+        case .ok(let s): return s == "on" ? .on : .off
+        case .unavailable: return .unavailable
+        case .missing, .notChecked: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func marker(_ control: ControlPlacement, in view: SavedView, size: CGSize) -> some View {
+        let state = state(of: control)
+        let isExportable = !control.entityID.isEmpty && (document.project.devices.first { $0.id == control.deviceID }?.hasValidEntityID ?? false)
+        // On screen the icon is drawn at the size it will have on a ~1000-pixel-wide dashboard.
+        let diameter = max(26, (view.iconSize + 18) * size.width / 1000)
+        let delta = nudging?.id == control.deviceID ? nudging!.delta : .zero
+        ZStack(alignment: .topTrailing) {
+            Circle()
+                .fill(state == .on ? Color(red: 1, green: 0.99, blue: 0.9) : Color.white.opacity(0.9))
+                .overlay(Circle().stroke(state == .on ? Color.yellow.opacity(0.7) : .clear, lineWidth: 3))
+                .shadow(radius: 2)
+            Image(systemName: control.kind.sfSymbol)
+                .font(.system(size: diameter * 0.5, weight: .medium))
+                .foregroundStyle(state == .on ? Color.orange : (state == .unavailable || state == nil ? Color.gray.opacity(0.6) : Color(red: 0.27, green: 0.45, blue: 0.62)))
+                .frame(width: diameter, height: diameter)
+            if state == .unavailable || state == nil || !isExportable {
+                Image(systemName: isExportable && state == .unavailable ? "exclamationmark.circle.fill" : "questionmark.circle.fill")
+                    .foregroundStyle(isExportable ? Color.red : Color.orange)
+                    .background(Circle().fill(.white))
+                    .offset(x: 4, y: -4)
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .overlay(alignment: .bottom) {
+            Text(control.name).font(.system(size: 10, weight: .semibold)).fixedSize()
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(Capsule().fill(.black.opacity(0.6))).foregroundStyle(.white)
+                .offset(y: 16)
+        }
+        .overlay { if model.selection == .device(control.deviceID) { Circle().stroke(Color.accentColor, lineWidth: 3) } }
+        .help(isExportable ? "\(control.name) — \(control.entityID)" : "\(control.name) has no usable entity ID and will be left out of the export")
+        .position(x: control.x * size.width + delta.width * size.width, y: control.y * size.height + delta.height * size.height)
+        .gesture(
+            DragGesture(minimumDistance: 3)
+                .onChanged { value in
+                    nudging = (control.deviceID, CGSize(width: value.translation.width / size.width, height: value.translation.height / size.height))
+                }
+                .onEnded { value in
+                    nudging = nil
+                    let dx = value.translation.width / size.width, dy = value.translation.height / size.height
+                    model.edit("Nudge Control") { p in
+                        p.moveControl(control.deviceID, in: view.id, to: Point2(control.x + dx, control.y + dy))
+                    }
+                }
+        )
+        .onTapGesture {
+            guard model.useSimulatedStates, !control.entityID.isEmpty else { return }
+            let current = model.simulated[control.entityID] ?? .off
+            model.simulated[control.entityID] = NSEvent.modifierFlags.contains(.option) ? .unavailable : (current == .on ? .off : .on)
+        }
+    }
+}
+
+/// The inspector for a saved dashboard view: what it shows, camera angle, framing, picture size.
+struct ViewInspector: View {
+    @ObservedObject var model: EditorModel
+    let view: SavedView
+
+    private func edit(_ name: String, _ change: @escaping (inout SavedView) -> Void) {
+        model.edit(name) { p in
+            guard let i = p.views.firstIndex(where: { $0.id == view.id }) else { return }
+            change(&p.views[i])
+        }
+    }
+
+    /// A slider that updates the preview while dragging but records one Undo step for the whole drag.
+    private func slider(_ label: String, _ value: Double, _ range: ClosedRange<Double>, _ name: String,
+                        _ set: @escaping (inout SavedView, Double) -> Void) -> some View {
+        LabeledContent(label) {
+            Slider(value: Binding(get: { value }, set: { new in
+                model.drag { p in
+                    guard let i = p.views.firstIndex(where: { $0.id == view.id }) else { return }
+                    set(&p.views[i], new)
+                }
+            }), in: range) { editing in
+                if editing { model.beginDrag() } else { model.endDrag(name) }
+            }
+        }
+    }
+
+    private static let sizes: [(label: String, w: Int, h: Int)] = [
+        ("Tablet landscape 16:10 — 1600 × 1000", 1600, 1000), ("Tablet 4:3 — 1600 × 1200", 1600, 1200),
+        ("Room / phone — 1280 × 1100", 1280, 1100), ("Phone portrait 3:4 — 1200 × 1600", 1200, 1600),
+        ("Square — 1400 × 1400", 1400, 1400), ("Small & fast — 1024 × 768", 1024, 768),
+    ]
+
+    var body: some View {
+        let project = model.project
+        Section("Dashboard view") {
+            NameField(label: "Name", value: view.name) { name in edit("Rename View") { $0.name = name } }
+            Picker("Shows", selection: Binding(get: { view.scope }, set: { new in edit("Change View Scope") { $0.scope = new; $0.controlOffsets = [:] } })) {
+                Text("Whole house").tag(ViewScope.wholeHouse)
+                ForEach(project.allRooms) { Text($0.name).tag(ViewScope.room($0.id)) }
+            }
+            Picker("Style", selection: Binding(get: { view.mode }, set: { new in edit("Change View Style") { $0.mode = new; $0.controlOffsets = [:] } })) {
+                ForEach(ViewMode.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+        }
+        Section("Camera & framing") {
+            if view.mode == .dollhouse3D {
+                slider("Turn", view.yawDegrees, -180...180, "Turn Camera") { $0.yawDegrees = $1 }
+                slider("Tilt", view.pitchDegrees, 15...89, "Tilt Camera") { $0.pitchDegrees = $1 }
+            }
+            slider("Zoom", view.zoom, 0.5...3, "Zoom View") { $0.zoom = $1 }
+            slider("Slide ↔", view.panX, -0.5...0.5, "Slide View") { $0.panX = $1 }
+            slider("Slide ↕", view.panY, -0.5...0.5, "Slide View") { $0.panY = $1 }
+            Button("Reset Framing") { edit("Reset Framing") { $0.zoom = 1; $0.panX = 0; $0.panY = 0 } }
+        }
+        Section("Walls & ceilings") {
+            if view.mode == .dollhouse3D {
+                Toggle("Lower walls that block the camera", isOn: Binding(get: { view.hideWallsFacingCamera }, set: { new in edit("Change Wall Visibility") { $0.hideWallsFacingCamera = new } }))
+                Toggle("Show ceilings", isOn: Binding(get: { view.showCeilings }, set: { new in edit("Change Ceilings") { $0.showCeilings = new } }))
+                // Per-wall choice for this view only.
+                let rooms: [Room] = { if case .room(let id) = view.scope { return project.room(id).map { [$0] } ?? [] }; return project.allRooms }()
+                DisclosureGroup("Hide individual walls (\(view.hiddenWallIDs.count))") {
+                    ForEach(rooms) { room in
+                        ForEach(Array(room.walls.enumerated()), id: \.element.id) { index, wall in
+                            Toggle("\(room.name) — wall \(index + 1) (\(LengthFormatter.string(wall.length, units: project.units)))",
+                                   isOn: Binding(get: { view.hiddenWallIDs.contains(wall.id) }, set: { hide in
+                                edit("Change Wall Visibility") { if hide { $0.hiddenWallIDs.insert(wall.id) } else { $0.hiddenWallIDs.remove(wall.id) } }
+                            }))
+                        }
+                    }
+                }
+            }
+            Toggle("Room names in the picture", isOn: Binding(get: { view.showRoomLabels }, set: { new in edit("Change Labels") { $0.showRoomLabels = new } }))
+        }
+        Section("Picture") {
+            Picker("Size", selection: Binding(get: { "\(view.imageWidth)x\(view.imageHeight)" }, set: { new in
+                if let s = Self.sizes.first(where: { "\($0.w)x\($0.h)" == new }) { edit("Change Picture Size") { $0.imageWidth = s.w; $0.imageHeight = s.h } }
+            })) {
+                ForEach(Self.sizes, id: \.label) { Text($0.label).tag("\($0.w)x\($0.h)") }
+                if !Self.sizes.contains(where: { $0.w == view.imageWidth && $0.h == view.imageHeight }) {
+                    Text("Custom — \(view.imageWidth) × \(view.imageHeight)").tag("\(view.imageWidth)x\(view.imageHeight)")
+                }
+            }
+            NumberField(label: "Width", value: Double(view.imageWidth), suffix: "px") { v in edit("Change Picture Size") { $0.imageWidth = Int(min(4096, max(320, v))) } }
+            NumberField(label: "Height", value: Double(view.imageHeight), suffix: "px") { v in edit("Change Picture Size") { $0.imageHeight = Int(min(4096, max(320, v))) } }
+        }
+        Section("Device controls") {
+            slider("Icon size", view.iconSize, 20...44, "Change Icon Size") { $0.iconSize = $1.rounded() }
+            LabeledContent("Controls in this view", value: "\(project.controlPlacements(for: view).count)")
+            Button("Reset Nudged Positions (\(view.controlOffsets.count))") { edit("Reset Control Positions") { $0.controlOffsets = [:] } }
+                .disabled(view.controlOffsets.isEmpty)
+            Text("Positions are calculated from the camera. Drag a control in the preview to nudge it clear of others; nudges are kept when you re-export.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            Button("Export This View…") { model.exportDashboard(views: [view]) }
+            Button("Export All Views…") { model.exportDashboard(views: nil) }
+            Button("Duplicate View") { model.duplicateSelection() }
+            Button("Delete View", role: .destructive) { model.deleteSelection() }
+        }
+    }
+}

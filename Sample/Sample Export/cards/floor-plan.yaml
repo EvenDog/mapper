@@ -1,0 +1,291 @@
+# Picture Elements card for “Floor Plan”. Paste into a Manual card.
+type: picture-elements
+image: /local/mapper/sample-house/floor-plan.jpg?v=ee711bef
+elements:
+  - type: icon
+    icon: mdi:arrow-expand-all
+    title: "Open Living Room"
+    tap_action:
+      action: navigate
+      navigation_path: /mapper-home/living-room
+    style:
+      left: 36.87%
+      top: 34.50%
+      --mdc-icon-size: 20px
+      padding: 8px
+      border-radius: 50%
+      color: "#37474f"
+      background: rgba(255, 255, 255, 0.72)
+  - type: icon
+    icon: mdi:arrow-expand-all
+    title: "Open Kitchen"
+    tap_action:
+      action: navigate
+      navigation_path: /mapper-home/kitchen
+    style:
+      left: 68.78%
+      top: 34.50%
+      --mdc-icon-size: 20px
+      padding: 8px
+      border-radius: 50%
+      color: "#37474f"
+      background: rgba(255, 255, 255, 0.72)
+  - type: icon
+    icon: mdi:arrow-expand-all
+    title: "Open Bedroom"
+    tap_action:
+      action: navigate
+      navigation_path: /mapper-home/bedroom
+    style:
+      left: 32.63%
+      top: 79.89%
+      --mdc-icon-size: 20px
+      padding: 8px
+      border-radius: 50%
+      color: "#37474f"
+      background: rgba(255, 255, 255, 0.72)
+  - type: state-icon
+    entity: light.living_room_ceiling
+    icon: mdi:ceiling-light
+    title: "Living Room Ceiling"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 38.99%
+      top: 29.00%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.living_room_ceiling
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Living Room Ceiling is unavailable"
+        style:
+          left: 38.99%
+          top: 29.00%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: light.living_room_floor_lamp
+    icon: mdi:floor-lamp
+    title: "Floor Lamp"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 20.62%
+      top: 48.79%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.living_room_floor_lamp
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Floor Lamp is unavailable"
+        style:
+          left: 20.62%
+          top: 48.79%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: switch.living_room_tv_plug
+    icon: mdi:power-socket-us
+    title: "TV Plug"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 53.17%
+      top: 7.30%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: switch.living_room_tv_plug
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "TV Plug is unavailable"
+        style:
+          left: 53.17%
+          top: 7.30%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: light.kitchen_ceiling
+    icon: mdi:ceiling-light
+    title: "Kitchen Ceiling"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 68.78%
+      top: 31.26%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.kitchen_ceiling
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Kitchen Ceiling is unavailable"
+        style:
+          left: 68.78%
+          top: 31.26%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: switch.kitchen_coffee_maker
+    icon: mdi:power-socket-us
+    title: "Coffee Maker"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 60.61%
+      top: 8.85%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: switch.kitchen_coffee_maker
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Coffee Maker is unavailable"
+        style:
+          left: 60.61%
+          top: 8.85%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: light.bedroom_ceiling
+    icon: mdi:ceiling-light
+    title: "Bedroom Ceiling"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 32.63%
+      top: 71.00%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.bedroom_ceiling
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Bedroom Ceiling is unavailable"
+        style:
+          left: 32.63%
+          top: 71.00%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: light.bedroom_bedside_lamp
+    icon: mdi:floor-lamp
+    title: "Bedside Lamp"
+    state_color: true
+    tap_action:
+      action: toggle
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 26.62%
+      top: 92.15%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.bedroom_bedside_lamp
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Bedside Lamp is unavailable"
+        style:
+          left: 26.62%
+          top: 92.15%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
