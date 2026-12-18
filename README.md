@@ -1,5 +1,11 @@
 # Mapper
 
+### [⬇︎ Download Mapper for Mac (.dmg)](https://github.com/EvenDog/mapper/releases/latest/download/Mapper.dmg)
+
+Open the downloaded file and drag **Mapper** to Applications. Needs macOS 14 or later. The app updates
+itself afterwards (**Mapper → Check for Updates…**). The iPhone app is built from source with Xcode; see
+[docs/SETUP.md](docs/SETUP.md).
+
 Scan your home with an iPhone, tidy it up on a Mac, and turn it into tappable Home Assistant
 dashboards for your iPad and iPhone.
 
@@ -9,12 +15,6 @@ iPhone (Mapper Scan)  ──.mapperscan──▶  Mac (Mapper)  ──export fol
 ```
 
 ![The exported sample dashboard running in a test Home Assistant](docs/images/home-assistant-test.jpg)
-
-## Download
-
-Get the Mac app from the [latest release](https://github.com/EvenDog/mapper/releases/latest): unzip it and
-drag **Mapper** to Applications. It updates itself (**Mapper → Check for Updates…**). The iPhone app is
-built from source with Xcode; see [docs/SETUP.md](docs/SETUP.md).
 
 ## What's in this folder
 
