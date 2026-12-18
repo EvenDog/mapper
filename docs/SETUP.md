@@ -83,4 +83,5 @@ To publish a new version: raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION
 each step. It needs the Developer ID certificate and the Sparkle signing key in the login Keychain of
 the Mac it runs on, so only the project owner can publish releases.
 
-The app icons are drawn by code: `swift Tools/make-icons.swift` rewrites both icon sets.
+The app icons are drawn by code: `swift Tools/make-icons.swift` rewrites both icon sets. The picture behind
+the icons in the download window is drawn by `Tools/make-dmg-background.swift`.

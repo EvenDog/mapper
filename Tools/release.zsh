@@ -8,7 +8,7 @@
 #      This uses the Apple account you are signed into in Xcode (Xcode → Settings → Accounts).
 #   3. Zips the notarized app and writes appcast.xml — the small file Sparkle (the in-app updater) reads
 #      to learn that a new version exists. The zip is signed with the Sparkle key in your login Keychain.
-#   4. Makes Mapper.dmg, the disk image people download from the README link (the app plus an Applications shortcut).
+#   4. Makes Mapper.dmg, the branded disk image people download from the README link (see Tools/make-dmg.zsh).
 #   5. Creates a GitHub release named after the version, with the dmg, the zip and appcast.xml attached.
 #
 # Before running: raise MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml, run
@@ -53,11 +53,7 @@ ditto -c -k --keepParent "$work/notarized/Mapper.app" "$work/updates/Mapper-$ver
 
 # 4. Disk image for people downloading by hand. It keeps the same file name in every release so the
 #    README's "latest/download/Mapper.dmg" link always points at the newest one.
-mkdir "$work/dmg"
-ditto "$work/notarized/Mapper.app" "$work/dmg/Mapper.app"
-ln -s /Applications "$work/dmg/Applications"
-hdiutil create -volname "Mapper" -srcfolder "$work/dmg" -ov -format UDZO "$work/Mapper.dmg"
-codesign --sign "Developer ID Application" --timestamp "$work/Mapper.dmg"
+zsh Tools/make-dmg.zsh "$work/notarized/Mapper.app" "$work/Mapper.dmg"      # the branded "drag to Applications" window
 
 # 5. Publish.
 gh release create "$tag" "$work/Mapper.dmg" "$work/updates/Mapper-$version.zip" "$work/updates/appcast.xml" \
