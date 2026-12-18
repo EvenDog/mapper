@@ -22,8 +22,21 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mapperscan._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Mapper Scan uses the camera and LiDAR sensor to measure your rooms.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Mapper Scan looks for your Mac on the local network so it can send scans to the Mapper app.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>

@@ -23,8 +23,29 @@ filename in Files. Area totals sum the rooms, including any overlap.
 The interactive model includes manual placement changes. The optional RoomPlan USDZ uses the
 original capture, so use the scan file when transferring corrected placements.
 
+### Marking lights, switches and plugs (optional)
+
+- **While scanning:** aim the white **+** at the device, tap **Mark Device** and pick its kind.
+  It lands on the wall, ceiling, floor or furniture RoomPlan has already outlined.
+- **Afterwards:** on a house, tap the lightbulb beside a room. Tap the plan to add a device,
+  tap a marker to change it, drag a marker to move it.
+- **Linking:** in a device's sheet, **Choose from Home Assistant** lists your real lights and
+  switches (it asks once for your Home Assistant address and a long-lived access token, kept in
+  the iPhone's Keychain). The bolt blinks the real device so you can tell which one it is.
+
+Marked devices travel inside the scan file and are placed in their rooms when the Mac imports it.
+
+Not yet tested on real hardware: marking while scanning, and a real Home Assistant. They were
+checked with automated tests, the simulator and a fake Home Assistant only.
+
 ## 2. Transfer to the Mac
 
+**Send to Mac:** with Mapper open on a Mac on the same Wi-Fi, tap **Send to Mac** on a house
+(or **Save & Send to Mac** when reviewing a room) and pick the Mac. The Mac asks before
+importing. The phone remembers the Mac for next time. The transfer is not encrypted and stays
+on your local network. Not yet tested from a real iPhone.
+
+Other ways:
 Use the share button on a house: **AirDrop** to the Mac, **Save to Files** (including iCloud
 Drive), or connect by cable and use Finder's Files tab. You get one `.mapperscan` file.
 No account or cloud service of ours is involved.

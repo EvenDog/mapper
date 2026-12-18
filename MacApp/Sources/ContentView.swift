@@ -10,6 +10,8 @@ struct ContentView: View {
     @ObservedObject var document: HouseDocument
     @StateObject private var model: EditorModel
     @Environment(\.undoManager) private var undoManager
+    /// Whether this window is the one in front (`.key`). Used to tell the scan inbox which house is active.
+    @Environment(\.controlActiveState) private var windowState
     @State private var showInspector = true
 
     init(document: HouseDocument) {
@@ -41,7 +43,13 @@ struct ContentView: View {
         }
         .toolbar { toolbar }
         .focusedSceneValue(\.editorModel, model)
-        .onAppear { model.undoManager = undoManager }
+        .onAppear {
+            model.undoManager = undoManager
+            ScanInbox.shared.editorAppeared(model)
+        }
+        .onChange(of: windowState) { _, new in
+            if new == .key { ScanInbox.shared.activeEditor = model }
+        }
         .onChange(of: undoManager) { _, new in model.undoManager = new }
         .alert(item: $model.alert) { info in
             Alert(title: Text(info.title), message: Text(info.message), dismissButton: .default(Text("OK")))

@@ -12,7 +12,10 @@ extension ScanBundle {
     /// The scan converted to editable rooms inside a throw-away project (for previewing and measuring).
     var previewProject: HouseProject {
         var project = HouseProject(name: name)
-        project.floors[0].rooms = ScanImporter.rooms(from: self).rooms
+        let converted = ScanImporter.rooms(from: self).rooms
+        project.floors[0].rooms = converted
+        // Devices marked on the phone, keeping their ids so a marker can be matched back to its device.
+        project.devices = zip(rooms, converted).flatMap { ScanImporter.devices(from: $0, placedIn: $1, preservingIDs: true) }
         return project
     }
 }
@@ -23,6 +26,8 @@ struct PlanPreview: View {
     var showWallLengths = true
     var highlights: Set<UUID> = []
     var viewport: PlanTransform?
+    var showDevices = false
+    var showRoomLabels = true
     @AppStorage("metric") private var metric = defaultMetric
 
     var body: some View {
@@ -33,7 +38,8 @@ struct PlanPreview: View {
                 var options = PlanOptions()
                 options.units = metric ? .metric : .imperial
                 options.showGrid = false
-                options.showDevices = false
+                options.showDevices = showDevices
+                options.showRoomLabels = showRoomLabels
                 options.showWallLengths = showWallLengths
                 options.selection = highlights
                 if let selectedRoomID { options.selection.insert(selectedRoomID) }

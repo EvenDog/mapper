@@ -20,6 +20,11 @@ struct HouseView: View {
     @State private var usdzURL: URL?
     @State private var message: String?
     @State private var exportingUSDZ = false
+    @State private var sendingToMac = false
+    /// The room whose "mark devices" screen is open.
+    @State private var markingDevices: UUID?
+    /// Set by "Save & Send to Mac"; the send sheet opens once the review screen has finished closing.
+    @State private var sendAfterSaving = false
 
     var body: some View {
         if let scan = store.scan(scanID) {
@@ -30,7 +35,7 @@ struct HouseView: View {
                             ScanInspector(project: scan.previewProject)
                         } label: {
                             VStack(alignment: .leading) {
-                                PlanPreview(project: scan.previewProject, showWallLengths: false)
+                                PlanPreview(project: scan.previewProject, showWallLengths: false, showDevices: true)
                                     .frame(height: 188).clipShape(RoundedRectangle(cornerRadius: 12))
                                 Label("Explore in 2D and 3D", systemImage: "cube")
                                     .font(.headline).foregroundStyle(Color.accentColor)
@@ -51,10 +56,14 @@ struct HouseView: View {
                                 Button(room.name) {
                                     inspected = room.id
                                 }.buttonStyle(.borderless)
-                                Text("\(room.surfaces.filter { $0.category == .wall }.count) walls, \(room.objects.count) objects")
+                                let deviceCount = room.devices?.count ?? 0
+                                Text("\(room.surfaces.filter { $0.category == .wall }.count) walls, \(room.objects.count) objects"
+                                     + (deviceCount == 0 ? "" : ", \(deviceCount) \(deviceCount == 1 ? "device" : "devices")"))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
+                            Button { markingDevices = room.id } label: { Image(systemName: "lightbulb") }
+                                .buttonStyle(.borderless).accessibilityLabel("Devices in \(room.name)")
                             Button("Rename") { renameText = room.name; renaming = room.id }.buttonStyle(.borderless)
                         }
                     }
@@ -68,6 +77,8 @@ struct HouseView: View {
                 }
                 if !scan.rooms.isEmpty {
                     Section("Send to Mac") {
+                        // The quick way: straight to the Mapper app on a Mac on the same Wi-Fi (see SendToMacView.swift).
+                        Button { sendingToMac = true } label: { Label("Send to Mac", systemImage: "laptopcomputer.and.arrow.down") }
                         // ShareLink opens the standard share sheet: AirDrop, Save to Files, iCloud Drive, and so on.
                         ShareLink(item: store.fileURL(for: scan)) { Label("Share Scan File (.mapperscan)", systemImage: "square.and.arrow.up") }
                         if RoomCaptureSession.isSupported {
@@ -79,7 +90,7 @@ struct HouseView: View {
                                 .disabled(exportingUSDZ)
                             if let usdzURL { ShareLink(item: usdzURL) { Label("Share 3D Model", systemImage: "square.and.arrow.up") } }
                         }
-                        Text("AirDrop the scan file to your Mac, then in Mapper choose File → Import Scan…. The file is also in the Files app under On My iPhone → Mapper Scan.")
+                        Text("Send to Mac needs Mapper open on a Mac on the same Wi-Fi. Otherwise AirDrop the scan file, then in Mapper choose File → Import Scan…. The file is also in the Files app under On My iPhone → Mapper Scan.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -89,6 +100,9 @@ struct HouseView: View {
                 if let room = scan.rooms.first(where: { $0.id == id }) {
                     ScanInspector(project: room.previewProject)
                 }
+            }
+            .navigationDestination(item: $markingDevices) { id in
+                RoomDevicesView(scanID: scanID, roomID: id)
             }
             .safeAreaInset(edge: .bottom) {
                 Button {
@@ -115,6 +129,9 @@ struct HouseView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Permanently remove \($0.name) from this scan?") }
+            .sheet(isPresented: $sendingToMac) {
+                SendToMacView(scanName: scan.name, fileURL: store.fileURL(for: scan))
+            }
             .sheet(isPresented: $preparing) {
                 NavigationStack {
                     List {
@@ -124,16 +141,17 @@ struct HouseView: View {
                     }.navigationTitle("Before you scan")
                 }
             }
-            .sheet(item: $simulated) { room in
-                ReviewSheet(room: room, suggestedName: room.name, simulated: true) { decision in
-                    if case .save(let saved, _) = decision {
+            .sheet(item: $simulated, onDismiss: sendIfAsked) { room in
+                ReviewSheet(room: room, suggestedName: room.name, existingNames: scan.rooms.map(\.name), simulated: true) { decision in
+                    if case .save(let saved, let next) = decision {
                         guard store.update(scanID, { $0.rooms.append(saved) }) else { return }
+                        sendAfterSaving = next == .sendToMac
                     }
                     simulated = nil
                 }
             }
-            .fullScreenCover(isPresented: $capturing) {
-                NavigationStack { CaptureScreen(scanID: scanID) }.environmentObject(store)
+            .fullScreenCover(isPresented: $capturing, onDismiss: sendIfAsked) {
+                NavigationStack { CaptureScreen(scanID: scanID) { sendAfterSaving = true } }.environmentObject(store)
             }
             .alert("Rename room", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Name", text: $renameText)
@@ -162,6 +180,14 @@ struct HouseView: View {
     /// True when a room after the first was not scanned in the same session and has not been placed by hand.
     private func needsAlignment(_ scan: ScanBundle) -> Bool {
         scan.rooms.dropFirst().contains { !$0.sharesCoordinatesWithPrevious && $0.alignOffset == .zero && $0.alignRotation == 0 }
+    }
+
+    /// Opens the Send to Mac sheet if the room was saved with "Save & Send to Mac".
+    /// It runs after the review screen has closed, because iOS won't open one sheet while another is still closing.
+    private func sendIfAsked() {
+        guard sendAfterSaving else { return }
+        sendAfterSaving = false
+        sendingToMac = true
     }
 
     private func startCapture() {

@@ -12,6 +12,11 @@ struct MapperMacApp: App {
     /// Checks GitHub for new versions (see Updater.swift). Created once and kept for the life of the app.
     private let updater = AppUpdater()
 
+    init() {
+        // Start listening for scans sent from the iPhone app (see ScanInbox.swift).
+        ScanInbox.shared.start()
+    }
+
     var body: some Scene {
         // The home screen. Being the first scene listed makes it the window shown at launch.
         Window("Welcome to Mapper", id: "welcome") {

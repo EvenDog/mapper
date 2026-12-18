@@ -7,8 +7,15 @@ import SwiftUI
 
 struct ReviewSheet: View {
     enum Decision {
-        case save(ScanRoom, scanAnother: Bool)
+        case save(ScanRoom, then: AfterSave)
         case discardAndRescan
+    }
+
+    /// What should happen once the room has been saved.
+    enum AfterSave {
+        case scanNextRoom
+        case finish
+        case sendToMac      // finish, then open the Send to Mac sheet straight away
     }
 
     @EnvironmentObject private var store: ScanStore
@@ -16,10 +23,15 @@ struct ReviewSheet: View {
     let simulated: Bool
     let room: ScanRoom
     let onDecision: (Decision) -> Void
+    /// Names already used in this house, so a tapped room type becomes "Bedroom 2" rather than a second "Bedroom".
+    let existingNames: Set<String>
+    /// The one-tap room names offered under the name field.
+    private static let roomTypes = ["Living Room", "Kitchen", "Bedroom", "Bathroom", "Dining Room", "Hallway", "Office", "Laundry", "Closet", "Garage"]
     @State private var confirming = false
     @State private var name: String
 
-    init(room: ScanRoom, suggestedName: String, simulated: Bool = false, onDecision: @escaping (Decision) -> Void) {
+    init(room: ScanRoom, suggestedName: String, existingNames: [String] = [], simulated: Bool = false, onDecision: @escaping (Decision) -> Void) {
+        self.existingNames = Set(existingNames)
         self.simulated = simulated
         self.room = room
         self.onDecision = onDecision
@@ -32,6 +44,7 @@ struct ReviewSheet: View {
         let converted = ScanImporter.room(from: room, report: &report)
         var project = HouseProject(name: room.name)
         project.floors[0].rooms = [converted]
+        project.devices = ScanImporter.devices(from: room, placedIn: converted, preservingIDs: true)
         return (converted, report, project)
     }
 
@@ -42,9 +55,17 @@ struct ReviewSheet: View {
             Form {
                 Section("Room name") {
                     TextField("Name", text: $name)
+                    // A sideways-scrolling row of room types: tap one instead of typing.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(Self.roomTypes, id: \.self) { type in
+                                Button(type) { name = uniqueName(type) }.buttonStyle(.bordered)
+                            }
+                        }
+                    }
                 }
                 Section("What was captured") {
-                    PlanPreview(project: result.project, highlights: result.report.lowConfidenceIDs)
+                    PlanPreview(project: result.project, highlights: result.report.lowConfidenceIDs, showDevices: true)
                         .frame(height: 240)
                         .listRowInsets(EdgeInsets())
                     if result.room.hasClosedPerimeter {
@@ -68,6 +89,9 @@ struct ReviewSheet: View {
                     LabeledContent("Windows", value: "\(count(.window))")
                     LabeledContent("Open doorways", value: "\(count(.opening))")
                     LabeledContent("Furniture & appliances", value: "\(room.objects.count)")
+                    if let devices = room.devices, !devices.isEmpty {
+                        LabeledContent("Devices marked", value: "\(devices.count)")
+                    }
                     LabeledContent("Floor area", value: LengthFormatter.area(result.room.area, units: units))
                 }
                 let lowConfidence = room.surfaces.filter { $0.confidence == .low }.count + room.objects.filter { $0.confidence == .low }.count
@@ -84,11 +108,13 @@ struct ReviewSheet: View {
             .safeAreaInset(edge: .bottom) {
                 VStack {
                     if !simulated {
-                        Button("Save & Scan Next Room") { save(scanAnother: true) }
+                        Button("Save & Scan Next Room") { save(then: .scanNextRoom) }
                             .buttonStyle(.borderedProminent).controlSize(.large)
                     }
+                    Button { save(then: .sendToMac) } label: { Label("Save & Send to Mac", systemImage: "laptopcomputer.and.arrow.down") }
+                        .buttonStyle(.bordered).controlSize(.large)
                     HStack {
-                        Button("Save & Finish") { save(scanAnother: false) }.buttonStyle(.bordered)
+                        Button("Save & Finish") { save(then: .finish) }.buttonStyle(.bordered)
                         Button(simulated ? "Discard" : "Rescan", role: .destructive) { confirming = true }
                     }
                 }.padding().frame(maxWidth: .infinity).background(.bar)
@@ -105,9 +131,26 @@ struct ReviewSheet: View {
 
     private func count(_ category: ScanSurfaceCategory) -> Int { room.surfaces.filter { $0.category == category }.count }
 
-    private func save(scanAnother: Bool) {
+    /// "Bedroom" → "Bedroom 2" if this house already has a Bedroom.
+    private func uniqueName(_ base: String) -> String {
+        guard existingNames.contains(base) else { return base }
+        var number = 2
+        while existingNames.contains("\(base) \(number)") { number += 1 }
+        return "\(base) \(number)"
+    }
+
+    private func save(then next: AfterSave) {
         var saved = room
         saved.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? "Room" : name.trimmingCharacters(in: .whitespaces)
-        onDecision(.save(saved, scanAnother: scanAnother))
+        // Devices marked while scanning only know their kind so far. Now the room has a name, call them
+        // "Kitchen Switch", numbering them ("Kitchen Switch 2") when there are several of one kind.
+        var countByKind: [DeviceKind: Int] = [:]
+        for i in (saved.devices ?? []).indices {
+            guard let kind = saved.devices?[i].kind, saved.devices?[i].name == kind.label else { continue }
+            countByKind[kind, default: 0] += 1
+            let number = countByKind[kind]!
+            saved.devices?[i].name = "\(saved.name) \(kind.label)" + (number == 1 ? "" : " \(number)")
+        }
+        onDecision(.save(saved, then: next))
     }
 }

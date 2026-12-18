@@ -26,7 +26,7 @@ public extension Point2 {
 }
 
 /// A point in the 3D house: x and z are the floor-plan position, y is height.
-public struct Point3: Hashable, Sendable {
+public struct Point3: Hashable, Codable, Sendable {
     public var x: Double, y: Double, z: Double
     public init(_ x: Double, _ y: Double, _ z: Double) { self.x = x; self.y = y; self.z = z }
 }

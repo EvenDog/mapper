@@ -296,6 +296,13 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Imports a scan that arrived over the network from the iPhone app (see ScanInbox.swift).
+    func importReceivedScan(_ bundle: ScanBundle, data: Data) {
+        // File names can't contain "/" or ":", so swap them out of the scan's name.
+        let safeName = bundle.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        importScan(bundle, data: data, fileName: "\(safeName).mapperscan")
+    }
+
     private func importScan(_ bundle: ScanBundle, data: Data, fileName: String) {
         // Keep the original file inside the project, under a name that can't collide with an earlier import.
         var stored = fileName

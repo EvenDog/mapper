@@ -52,6 +52,17 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
         if isScanning || isBeingDismissed || isMovingFromParent { stopTracking() }
     }
 
+    /// Where the phone's camera is and which way it is looking right now, in the same coordinates RoomPlan
+    /// measures the room in. Nil until the camera has produced its first picture.
+    func cameraRay() -> (origin: Point3, direction: Point3)? {
+        guard let camera = captureView?.captureSession.arSession.currentFrame?.camera else { return nil }
+        // `transform` is a 4×4 grid of numbers. Its last column is the camera's position;
+        // its third column points out of the BACK of the camera, so the view direction is the opposite.
+        let position = camera.transform.columns.3, backwards = camera.transform.columns.2
+        return (Point3(Double(position.x), Double(position.y), Double(position.z)),
+                Point3(Double(-backwards.x), Double(-backwards.y), Double(-backwards.z)))
+    }
+
     private func stopTracking() {
         guard let captureView else { return }
         if isScanning { captureView.captureSession.stop() }
@@ -134,6 +145,8 @@ private struct RoomCaptureRepresentable: UIViewControllerRepresentable {
 /// The full-screen scanning flow: scan → review & name → save → (scan the next room | finish).
 struct CaptureScreen: View {
     let scanID: UUID
+    /// Called when the user picked "Save & Send to Mac", just before this screen closes.
+    var onSaveAndSend: () -> Void = {}
     @EnvironmentObject private var store: ScanStore
     @Environment(\.dismiss) private var dismiss
 
@@ -146,6 +159,8 @@ struct CaptureScreen: View {
     @State private var phase: Phase = .scanning
     @State private var roomsSavedThisSession = 0
     @State private var errorMessage: String?
+    /// Devices marked by aiming the phone during the current room's scan.
+    @State private var marked: [ScanDevice] = []
 
     private enum Phase { case scanning, processing, failed, reviewing(ScanRoom, suggestedName: String) }
 
@@ -153,6 +168,11 @@ struct CaptureScreen: View {
         ZStack {
             RoomCaptureRepresentable(controller: controller)
                 .id(ObjectIdentifier(controller)).ignoresSafeArea()
+            if case .scanning = phase {
+                // The aiming mark for "Mark Device": whatever is under it is what gets marked.
+                Image(systemName: "plus").font(.title.weight(.light)).foregroundStyle(.white)
+                    .shadow(radius: 2).allowsHitTesting(false).accessibilityHidden(true)
+            }
             VStack {
                 Text(instruction)
                     .font(.headline).multilineTextAlignment(.center)
@@ -167,6 +187,7 @@ struct CaptureScreen: View {
                             Text("\(live.surfaces.filter { $0.category == .wall }.count) walls")
                             Text("\(live.surfaces.filter { $0.category == .door }.count) doors")
                             Text("\(live.surfaces.filter { $0.category == .window }.count) windows")
+                            if !marked.isEmpty { Text("\(marked.count) \(marked.count == 1 ? "device" : "devices")") }
                         }.font(.subheadline.monospacedDigit())
                     }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
@@ -180,6 +201,14 @@ struct CaptureScreen: View {
                         .buttonStyle(.bordered).tint(.white)
                     Spacer()
                     if case .scanning = phase {
+                        // A Menu is a button that opens a short list; choosing a kind marks whatever the + is aimed at.
+                        Menu {
+                            ForEach(DeviceKind.allCases, id: \.self) { kind in
+                                Button { mark(kind) } label: { Label(kind.label, systemImage: kind.sfSymbol) }
+                            }
+                        } label: { Label("Mark Device", systemImage: "lightbulb") }
+                            .buttonStyle(.bordered).tint(.white)
+                        Spacer()
                         Button("Finish Room") { phase = .processing; controller.finishRoom() }
                             .buttonStyle(.borderedProminent).controlSize(.large)
                     }
@@ -192,6 +221,7 @@ struct CaptureScreen: View {
         .onAppear { connect() }
         .interactiveDismissDisabled()
         .sensoryFeedback(.success, trigger: roomsSavedThisSession) { old, new in new > old }
+        .sensoryFeedback(.impact, trigger: marked.count) { old, new in new > old }
         .alert("Leave this scan?", isPresented: $confirmExit) {
             Button("Discard Current Room", role: .destructive) { controller.disconnect(); dismiss() }
             Button("Keep Scanning", role: .cancel) {}
@@ -205,7 +235,7 @@ struct CaptureScreen: View {
         }
         .sheet(isPresented: Binding(get: { if case .reviewing = phase { true } else { false } }, set: { _ in })) {
             if case .reviewing(let room, let suggested) = phase {
-                ReviewSheet(room: room, suggestedName: uniqueName(suggested)) { decision in
+                ReviewSheet(room: room, suggestedName: uniqueName(suggested), existingNames: store.scan(scanID)?.rooms.map(\.name) ?? []) { decision in
                     handle(decision)
                 }
                 .interactiveDismissDisabled()
@@ -230,7 +260,9 @@ struct CaptureScreen: View {
             case .success(let room):
                 let name = RoomPlanConverter.suggestedName(for: room) ?? "Room"
                 confirmExit = false
-                phase = .reviewing(RoomPlanConverter.scanRoom(from: room, name: name), suggestedName: name)
+                var scanned = RoomPlanConverter.scanRoom(from: room, name: name)
+                if !marked.isEmpty { scanned.devices = marked }
+                phase = .reviewing(scanned, suggestedName: name)
             case .failure(let error):
                 fail(error.localizedDescription)
             }
@@ -245,8 +277,21 @@ struct CaptureScreen: View {
         errorMessage = reason
     }
 
+    /// Marks a device at the spot the + in the middle of the screen is aimed at.
+    private func mark(_ kind: DeviceKind) {
+        guard let live, let ray = controller.cameraRay(),
+              let spot = DeviceAiming.hit(from: ray.origin, direction: ray.direction, in: live) else {
+            instruction = "Aim the + at a wall, ceiling or furniture that is already outlined, then mark again"
+            return
+        }
+        // Named properly ("Kitchen Switch") when the room is saved, once the room has its name.
+        marked.append(ScanDevice(name: kind.label, kind: kind, position: spot, positionWasMeasured: true))
+        instruction = "Marked a \(kind.label.lowercased()). Keep scanning, or aim at the next device."
+    }
+
     private func restart() {
         live = nil
+        marked = []
         instruction = "Point at a wall and sweep slowly around the room"
         phase = .scanning
         lostTracking = false
@@ -260,6 +305,7 @@ struct CaptureScreen: View {
             restart()
         } else {
             live = nil
+            marked = []
             phase = .scanning
             controller.startScanning()
         }
@@ -277,14 +323,15 @@ struct CaptureScreen: View {
 
     private func handle(_ decision: ReviewSheet.Decision) {
         switch decision {
-        case .save(var room, let scanAnother):
+        case .save(var room, let next):
             // Rooms after the first in one uninterrupted visit share RoomPlan's coordinates.
             room.sharesCoordinatesWithPrevious = roomsSavedThisSession > 0
             guard store.update(scanID, { $0.rooms.append(room) }) else { return }
             if scenePhase == .active && !lostTracking { roomsSavedThisSession += 1 }
-            if scanAnother {
+            if next == .scanNextRoom {
                 nextRoom("Walk to the next room, then start sweeping")
             } else {
+                if next == .sendToMac { onSaveAndSend() }
                 controller.disconnect()
                 dismiss()
             }

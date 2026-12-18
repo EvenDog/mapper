@@ -30,6 +30,8 @@ public struct ScanRoom: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var surfaces: [ScanSurface] = []
     public var objects: [ScanObject] = []
+    /// Smart-home devices marked on the phone. Optional because scan files made before this existed have no such entry.
+    public var devices: [ScanDevice]?
     /// A manual correction applied on the phone when rooms did not line up by themselves:
     /// the whole room is rotated by `alignRotation` (radians, about its own centre) and then shifted by `alignOffset`.
     public var alignOffset: Point2 = .zero
@@ -87,6 +89,25 @@ public struct ScanObject: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A smart-home device (light, switch, plug) that was marked on the phone while standing in the room.
+public struct ScanDevice: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var kind: DeviceKind
+    /// Home Assistant's name for the device, e.g. "light.kitchen_ceiling". Empty if it was not linked on the phone.
+    public var entityID: String
+    /// Where it is, in the same coordinates as the walls: x and z across the floor, y up.
+    public var position: Point3
+    /// True when the position came from pointing the phone at the real device, so its height is a measurement.
+    /// False when it was placed by tapping the flat plan, where the height is only the usual one for its kind.
+    public var positionWasMeasured: Bool
+    public init(id: UUID = UUID(), name: String, kind: DeviceKind, entityID: String = "", position: Point3,
+                positionWasMeasured: Bool = false) {
+        self.id = id; self.name = name; self.kind = kind; self.entityID = entityID
+        self.position = position; self.positionWasMeasured = positionWasMeasured
+    }
+}
+
 // MARK: - Reading a transform matrix
 
 /// The useful parts of a RoomPlan 4×4 matrix (16 numbers, column-major).
@@ -121,6 +142,7 @@ public struct ScanImportReport: Equatable, Sendable {
     public var wallsImported = 0
     public var openingsImported = 0
     public var furnitureImported = 0
+    public var devicesImported = 0
     /// Things worth checking by hand (low-confidence items, openings with no wall, and so on).
     public var notes: [String] = []
     public init() {}
@@ -163,12 +185,8 @@ public enum ScanImporter {
         var room = Room(name: scan.name)
         room.scanRoomID = scan.id
 
-        // The floor height is the lowest wall bottom; everything else is measured up from it.
         let wallSurfaces = scan.surfaces.filter { $0.category == .wall }
-        let floorY = wallSurfaces.compactMap { s -> Double? in
-            guard let pose = ScanPose(s.transform), s.dimensions.count >= 2 else { return nil }
-            return pose.center.y - s.dimensions[1] / 2
-        }.min() ?? 0
+        let floorY = floorHeight(of: scan)
 
         // 1. Walls.
         var wallIndexByScanID: [UUID: Int] = [:]
@@ -257,6 +275,39 @@ public enum ScanImporter {
     }
 
     /// Scanned wall ends that almost touch are pulled to the same point, so the room has clean corners.
+    /// The floor height of a scanned room: the lowest wall bottom. Everything else is measured up from it.
+    static func floorHeight(of scan: ScanRoom) -> Double {
+        scan.surfaces.filter { $0.category == .wall }.compactMap { s -> Double? in
+            guard let pose = ScanPose(s.transform), s.dimensions.count >= 2 else { return nil }
+            return pose.center.y - s.dimensions[1] / 2
+        }.min() ?? 0
+    }
+
+    /// Converts the devices marked in a scanned room into editor devices that belong to `room`,
+    /// which must be the room `room(from:)` made from the same scan.
+    /// `preservingIDs` keeps the phone's ids (for the phone's own preview); the editor asks for fresh ones,
+    /// so importing the same scan twice never produces two devices with one id.
+    public static func devices(from scan: ScanRoom, placedIn room: Room, preservingIDs: Bool = false) -> [Device] {
+        // `room(from:)` set the origin to the scanned room's centre plus the manual shift, so this recovers that centre.
+        let center = room.origin - scan.alignOffset
+        let floorY = floorHeight(of: scan)
+        return (scan.devices ?? []).map { marked in
+            var device = Device(name: marked.name, entityID: marked.entityID, kind: marked.kind, roomID: room.id,
+                                position: Point2(marked.position.x, marked.position.z) - center)
+            device.height = max(0, marked.position.y - floorY)
+            if preservingIDs { device.id = marked.id }
+            return device
+        }
+    }
+
+    /// The reverse of `devices(from:placedIn:)`: where a point on the drawn plan is in the scan's own coordinates.
+    /// `room` must be the room made from `scan`; `height` is metres above the floor.
+    public static func scanPosition(ofPlanPoint point: Point2, height: Double, in scan: ScanRoom, drawnAs room: Room) -> Point3 {
+        let center = room.origin - scan.alignOffset
+        let plan = room.toLocal(point) + center
+        return Point3(plan.x, floorHeight(of: scan) + height, plan.y)
+    }
+
     static func snapCorners(_ walls: inout [Wall], tolerance: Double = 0.08) {
         var points = walls.flatMap { [$0.start, $0.end] }
         var done = Array(repeating: false, count: points.count)
@@ -314,6 +365,10 @@ public extension HouseProject {
             for i in rooms.indices { rooms[i].origin = rooms[i].origin + shift }
             report.notes.append("New rooms were placed to the right of the existing house — drag them into position.")
         }
+        // Devices are stored relative to their room, so they follow it wherever the shift above put it.
+        let marked = zip(bundle.rooms, rooms).flatMap { ScanImporter.devices(from: $0, placedIn: $1) }
+        devices += marked
+        report.devicesImported = marked.count
         floors[0].rooms += rooms
         // Whole seconds only: the project file stores dates to the second, so this keeps "save then reopen" exact.
         let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))

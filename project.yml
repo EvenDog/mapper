@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.1"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "3"
 packages:
   MapperCore:
     path: Packages/MapperCore
@@ -56,6 +56,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.graphics-design
         NSHumanReadableCopyright: ""
+        # "Send to Mac": lets the iPhone app find this Mac on the local network (see ScanTransfer.swift).
+        NSLocalNetworkUsageDescription: Mapper listens on your local network so the Mapper Scan iPhone app can send scans to this Mac.
+        NSBonjourServices: [_mapperscan._tcp]
         # Sparkle: where to look for new versions, and the public half of the key that proves an update is genuine.
         SUFeedURL: https://github.com/EvenDog/mapper/releases/latest/download/appcast.xml
         SUPublicEDKey: Do+Sxh/56r3VsgQWDkyk7PSH/WBi40lVAiLOpePx9Cg=
@@ -110,6 +113,14 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         NSCameraUsageDescription: Mapper Scan uses the camera and LiDAR sensor to measure your rooms.
+        # "Send to Mac": iOS asks the user before an app may look for devices on the local network.
+        NSLocalNetworkUsageDescription: Mapper Scan looks for your Mac on the local network so it can send scans to the Mapper app.
+        NSBonjourServices: [_mapperscan._tcp]
+        # Home Assistant on a home network is normally plain http://, which iOS blocks unless the app says it is expected.
+        # (Same setting as the Mac app.)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
         # Make the app's Documents folder (where scans are saved) visible in the Files app.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

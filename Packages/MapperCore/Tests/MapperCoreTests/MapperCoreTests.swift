@@ -714,3 +714,249 @@ final class DimensionAndDrawingTests: XCTestCase {
     }
 }
 
+
+/// "Send to Mac": the receiver and sender talking to each other on this one machine.
+final class ScanTransferTests: XCTestCase {
+
+    func testAScanSentOverTheNetworkArrivesUnchangedAndIsAcknowledged() throws {
+        let scanBytes = try ScanImporter.encode(SampleHouse.makeScan())
+        let arrived = expectation(description: "the receiver was handed the scan")
+        let acknowledged = expectation(description: "the sender was told it arrived")
+        let received = LockedBox()
+
+        let receiver = ScanReceiver { data in received.value = data; arrived.fulfill() }
+        try receiver.start(name: "Mapper test \(UUID().uuidString.prefix(6))")
+        defer { receiver.stop() }
+        // The receiver needs a moment to open its port.
+        var port: UInt16?
+        for _ in 0..<100 where port == nil { port = receiver.port; if port == nil { Thread.sleep(forTimeInterval: 0.05) } }
+        let listeningPort = try XCTUnwrap(port, "the receiver never started listening")
+
+        // Connect straight to that port on this machine (the phone would find it by browsing instead).
+        ScanSender.send(scanBytes, to: .hostPort(host: "127.0.0.1", port: .init(rawValue: listeningPort)!)) { result in
+            if case .failure(let error) = result { XCTFail("send failed: \(error)") }
+            acknowledged.fulfill()
+        }
+        wait(for: [arrived, acknowledged], timeout: 10)
+        XCTAssertEqual(received.value, scanBytes)
+        XCTAssertEqual(try ScanImporter.decode(try XCTUnwrap(received.value)).rooms.count, SampleHouse.makeScan().rooms.count)
+    }
+
+    func testSendingToNobodyFailsInsteadOfHanging() {
+        let failed = expectation(description: "the sender reported a failure")
+        // Port 9 on this machine: nothing listens there.
+        ScanSender.send(Data([1, 2, 3]), to: .hostPort(host: "127.0.0.1", port: 9), timeout: 3) { result in
+            if case .success = result { XCTFail("sending to nobody should not succeed") }
+            failed.fulfill()
+        }
+        wait(for: [failed], timeout: 10)
+    }
+}
+
+/// A value two threads can safely share (the receiver hands the scan over on a background thread).
+private final class LockedBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Data?
+    var value: Data? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+// MARK: - Devices marked on the phone
+
+final class ScanDeviceTests: XCTestCase {
+
+    /// A plain 4 m × 3 m scanned room with its corner at (0, 0) and the floor at height 0.
+    private func rectangleRoom() -> ScanRoom {
+        var room = ScanRoom(name: "Office")
+        let walls: [(center: Point2, length: Double, angle: Double)] = [
+            (Point2(2, 0), 4, 0), (Point2(4, 1.5), 3, .pi / 2), (Point2(2, 3), 4, .pi), (Point2(0, 1.5), 3, -.pi / 2),
+        ]
+        room.surfaces = walls.map {
+            ScanSurface(category: .wall, dimensions: [$0.length, 2.4, 0.1],
+                        transform: scanTransform(planCenter: $0.center, centerHeight: 1.2, planAngle: $0.angle))
+        }
+        return room
+    }
+
+    func testADeviceMarkedOnThePhoneArrivesInTheRightRoomAtTheRightSpot() throws {
+        var scanRoom = rectangleRoom()
+        // Rotated and shifted by hand on the phone, to prove the device moves with its room.
+        scanRoom.alignRotation = .pi / 2
+        scanRoom.alignOffset = Point2(10, 0)
+        // A switch 1 m along and 0.5 m in from the corner, 1.2 m up the wall.
+        scanRoom.devices = [ScanDevice(name: "Desk Switch", kind: .wallSwitch, entityID: "switch.desk", position: Point3(1, 1.2, 0.5))]
+        var bundle = ScanBundle(name: "Test")
+        bundle.rooms = [scanRoom]
+
+        // The device must survive being written to a file and read back.
+        let reread = try ScanImporter.decode(ScanImporter.encode(bundle))
+        XCTAssertEqual(reread.rooms[0].devices, scanRoom.devices)
+
+        var project = HouseProject(name: "House")
+        let report = project.importScan(reread, originalFileName: "test.mapperscan")
+        XCTAssertEqual(report.devicesImported, 1)
+        let room = try XCTUnwrap(project.floors[0].rooms.first)
+        let device = try XCTUnwrap(project.devices.first)
+        XCTAssertEqual(device.name, "Desk Switch")
+        XCTAssertEqual(device.kind, .wallSwitch)
+        XCTAssertEqual(device.entityID, "switch.desk")
+        XCTAssertEqual(device.roomID, room.id)
+        XCTAssertEqual(device.height, 1.2, accuracy: 1e-9)
+        // The room's centre was (2, 1.5), so the device sits 1 m left of and 1 m above it in the room's own coordinates.
+        XCTAssertEqual(device.position.x, -1, accuracy: 1e-9)
+        XCTAssertEqual(device.position.y, -1, accuracy: 1e-9)
+        // It keeps its distance from a wall corner however the room was turned: 1 m and 0.5 m from the walls at the corner.
+        let corner = room.walls.flatMap { [$0.start, $0.end] }.min { ($0 - device.position).length < ($1 - device.position).length }!
+        XCTAssertEqual((corner - device.position).length, (1 * 1 + 0.5 * 0.5).squareRoot(), accuracy: 1e-6)
+    }
+
+    func testADevicePlacedByTappingThePlanLandsWhereItWasTapped() throws {
+        var scanRoom = rectangleRoom()
+        scanRoom.alignRotation = 0.7
+        scanRoom.alignOffset = Point2(3, -2)
+        var report = ScanImportReport()
+        let drawn = ScanImporter.room(from: scanRoom, report: &report)
+
+        // "Tap" a point on the drawn plan, 1.8 m above the floor.
+        let tapped = drawn.toWorld(Point2(0.6, -0.4))
+        let position = ScanImporter.scanPosition(ofPlanPoint: tapped, height: 1.8, in: scanRoom, drawnAs: drawn)
+        scanRoom.devices = [ScanDevice(name: "Lamp", kind: .lamp, position: position)]
+
+        var bundle = ScanBundle(name: "Test")
+        bundle.rooms = [scanRoom]
+        var project = HouseProject(name: "House")
+        project.importScan(bundle, originalFileName: "test.mapperscan")
+        let world = try XCTUnwrap(project.worldPosition(of: try XCTUnwrap(project.devices.first)))
+        XCTAssertEqual(world.x, tapped.x, accuracy: 1e-9)
+        XCTAssertEqual(world.z, tapped.y, accuracy: 1e-9)
+        XCTAssertEqual(world.y, 1.8, accuracy: 1e-9)
+    }
+
+    func testAimingThePhoneFindsTheWallCeilingFloorOrFurnitureItPointsAt() throws {
+        var room = rectangleRoom()      // 4 m × 3 m, walls 2.4 m high, floor at 0
+        let eye = Point3(2, 1.5, 1.5)   // standing in the middle, phone at 1.5 m
+
+        let wall = try XCTUnwrap(DeviceAiming.hit(from: eye, direction: Point3(1, 0, 0), in: room))
+        XCTAssertEqual(wall.x, 4, accuracy: 0.06)       // the wall is a thin box around x = 4
+        XCTAssertEqual(wall.y, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(wall.z, 1.5, accuracy: 1e-9)
+
+        let ceiling = try XCTUnwrap(DeviceAiming.hit(from: eye, direction: Point3(0, 1, 0), in: room))
+        XCTAssertEqual(ceiling.y, 2.4, accuracy: 1e-9)
+        let floor = try XCTUnwrap(DeviceAiming.hit(from: eye, direction: Point3(0, -3, 0), in: room))
+        XCTAssertEqual(floor.y, 0, accuracy: 1e-9)
+
+        // Aiming up at an angle towards a wall: the wall is reached before the ceiling.
+        let high = try XCTUnwrap(DeviceAiming.hit(from: eye, direction: Point3(2, 0.5, 0), in: room))
+        XCTAssertEqual(high.x, 4, accuracy: 0.06)
+        XCTAssertEqual(high.y, 2.0, accuracy: 0.02)
+
+        // A table (turned 45°) under the phone: looking down lands on the table top, not the floor.
+        room.objects = [ScanObject(category: "table", dimensions: [1.2, 0.75, 0.8],
+                                   transform: scanTransform(planCenter: Point2(2, 1.5), centerHeight: 0.375, planAngle: .pi / 4))]
+        let table = try XCTUnwrap(DeviceAiming.hit(from: eye, direction: Point3(0, -1, 0), in: room))
+        XCTAssertEqual(table.y, 0.75, accuracy: 1e-9)
+
+        // Nothing scanned yet: there is nothing to aim at.
+        XCTAssertNil(DeviceAiming.hit(from: eye, direction: Point3(1, 0, 0), in: ScanRoom(name: "Empty")))
+    }
+
+    func testAScanFileWithoutDevicesStillOpens() throws {
+        // Files written before devices existed have no "devices" entry at all.
+        var bundle = ScanBundle(name: "Old")
+        bundle.rooms = [rectangleRoom()]
+        let json = try XCTUnwrap(String(data: ScanImporter.encode(bundle), encoding: .utf8))
+        XCTAssertFalse(json.contains("\"devices\""))
+        var project = HouseProject(name: "House")
+        let report = project.importScan(try ScanImporter.decode(Data(json.utf8)), originalFileName: "old.mapperscan")
+        XCTAssertEqual(report.devicesImported, 0)
+        XCTAssertTrue(project.devices.isEmpty)
+    }
+}
+
+// MARK: - Home Assistant client
+
+/// A stand-in for the network: it answers requests from a script instead of a real Home Assistant,
+/// and remembers what was asked. (`URLProtocol` is Apple's hook for intercepting web requests.)
+final class FakeHomeAssistant: URLProtocol {
+    nonisolated(unsafe) static var reply: (status: Int, body: String) = (200, "[]")
+    nonisolated(unsafe) static var requests: [(url: String, method: String, authorization: String?, body: String)] = []
+
+    static func session() -> URLSession {
+        requests = []
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeHomeAssistant.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        // By the time a request gets here its body has been turned into a stream, so read it back out.
+        var body = Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                body.append(buffer, count: count)
+            }
+            stream.close()
+        }
+        Self.requests.append((request.url!.absoluteString, request.httpMethod ?? "", request.value(forHTTPHeaderField: "Authorization"),
+                              String(data: body, encoding: .utf8) ?? ""))
+        let response = HTTPURLResponse(url: request.url!, statusCode: Self.reply.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(Self.reply.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+final class HomeAssistantClientTests: XCTestCase {
+
+    func testListingEntitiesKeepsOnlyLightsAndSwitchesAndSendsTheToken() async throws {
+        FakeHomeAssistant.reply = (200, """
+        [{"entity_id":"sensor.temperature","state":"21","attributes":{"friendly_name":"Temperature"}},
+         {"entity_id":"switch.desk_plug","state":"off","attributes":{}},
+         {"entity_id":"light.kitchen_ceiling","state":"on","attributes":{"friendly_name":"Kitchen Ceiling"}}]
+        """)
+        // A trailing slash on the address must not produce "//api".
+        let client = HomeAssistantClient(baseURL: "http://ha.test:8123/", token: "secret", session: FakeHomeAssistant.session())
+        let entities = try await client.entities()
+        XCTAssertEqual(entities.map(\.entityID), ["light.kitchen_ceiling", "switch.desk_plug"])
+        XCTAssertEqual(entities.map(\.name), ["Kitchen Ceiling", "switch.desk_plug"])
+        XCTAssertEqual(entities[0].state, "on")
+        XCTAssertEqual(FakeHomeAssistant.requests.count, 1)
+        XCTAssertEqual(FakeHomeAssistant.requests[0].url, "http://ha.test:8123/api/states")
+        XCTAssertEqual(FakeHomeAssistant.requests[0].authorization, "Bearer secret")
+    }
+
+    func testBlinkTogglesTheDeviceTwice() async throws {
+        FakeHomeAssistant.reply = (200, "[]")
+        let client = HomeAssistantClient(baseURL: "http://ha.test:8123", token: "secret", session: FakeHomeAssistant.session())
+        try await client.blink("switch.desk_plug", pause: .milliseconds(10))
+        XCTAssertEqual(FakeHomeAssistant.requests.map(\.url), Array(repeating: "http://ha.test:8123/api/services/switch/toggle", count: 2))
+        XCTAssertEqual(FakeHomeAssistant.requests.map(\.method), ["POST", "POST"])
+        XCTAssertEqual(FakeHomeAssistant.requests[0].body, #"{"entity_id":"switch.desk_plug"}"#)
+    }
+
+    func testProblemsAreReportedClearlyAndNeverCallAnythingElse() async throws {
+        FakeHomeAssistant.reply = (401, "")
+        let client = HomeAssistantClient(baseURL: "http://ha.test:8123", token: "wrong", session: FakeHomeAssistant.session())
+        do { _ = try await client.entities(); XCTFail("a rejected token must be an error") }
+        catch { XCTAssertEqual(error as? HomeAssistantError, .rejectedToken) }
+
+        // Only lights and switches may be toggled; anything else is refused before any request is made.
+        let requestsSoFar = FakeHomeAssistant.requests.count
+        do { try await client.toggle("lock.front_door"); XCTFail("locks must not be toggled") } catch {}
+        XCTAssertEqual(FakeHomeAssistant.requests.count, requestsSoFar)
+
+        let broken = HomeAssistantClient(baseURL: "not an address", token: "x", session: FakeHomeAssistant.session())
+        do { _ = try await broken.entities(); XCTFail("a bad address must be an error") }
+        catch { XCTAssertEqual(error as? HomeAssistantError, .badAddress) }
+    }
+}
