@@ -36,6 +36,10 @@ struct DashboardView: View {
                         } else {
                             Rectangle().fill(.quaternary).frame(width: size.width, height: size.height)
                         }
+                        // Zones sit under the controls, as they do on the real dashboard.
+                        ForEach(document.project.zonePlacements(for: view), id: \.zoneID) { zone in
+                            zoneGlow(zone, size: size)
+                        }
                         ForEach(document.project.controlPlacements(for: view), id: \.deviceID) { control in
                             marker(control, in: view, size: size)
                         }
@@ -95,6 +99,38 @@ struct DashboardView: View {
         }
     }
 
+    /// A zone in the preview: glowing in its colour while its entity is on, a faint dashed outline otherwise.
+    /// With simulated states on, clicking it flips the pretend state of its entity.
+    @ViewBuilder
+    private func zoneGlow(_ zone: ZonePlacement, size: CGSize) -> some View {
+        let isOn: Bool = {
+            if model.useSimulatedStates { return model.simulated[zone.entityID] == .on }
+            if case .ok(let state) = homeAssistant.status(of: zone.entityID) { return state == "on" }
+            return false
+        }()
+        let shape = Path { path in
+            path.addLines(zone.outline.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
+            path.closeSubpath()
+        }
+        let color = Color(red: zone.color.r, green: zone.color.g, blue: zone.color.b)
+        ZStack {
+            shape.fill(color.opacity(isOn ? 0.38 : 0.001))      // never fully clear, so the whole area stays clickable
+            shape.stroke(color.opacity(isOn ? 0.85 : 0.6), style: StrokeStyle(lineWidth: isOn ? 2.5 : 1.2, dash: isOn ? [] : [5, 4]))
+        }
+        .contentShape(shape)
+        .help(zone.entityID.isEmpty ? "\(zone.name) has no entity yet and will be left out of the export" : "\(zone.name) — glows while \(zone.entityID) is on")
+        .onTapGesture {
+            guard model.useSimulatedStates, !zone.entityID.isEmpty else { return }
+            model.simulated[zone.entityID] = model.simulated[zone.entityID] == .on ? .off : .on
+        }
+    }
+
+    /// A pretend reading for the kinds the dashboard shows as text, or nil for kinds shown as an icon.
+    private func sampleReading(_ kind: DeviceKind) -> String? {
+        guard case .reading = kind.dashboardControl else { return nil }
+        return kind == .humiditySensor ? "45 %" : "21°"
+    }
+
     @ViewBuilder
     private func marker(_ control: ControlPlacement, in view: SavedView, size: CGSize) -> some View {
         let state = state(of: control)
@@ -108,7 +144,14 @@ struct DashboardView: View {
                 .overlay(Circle().stroke(state == .on ? Color.yellow.opacity(0.7) : .clear, lineWidth: 3))
                 .shadow(radius: 2)
             Image(systemName: control.kind.sfSymbol)
-                .font(.system(size: diameter * 0.5, weight: .medium))
+                .font(.system(size: diameter * (sampleReading(control.kind) == nil ? 0.5 : 0.3), weight: .medium))
+                .offset(y: sampleReading(control.kind) == nil ? 0 : -diameter * 0.17)
+                .overlay {
+                    // Temperature, humidity and thermostats are a text reading on the dashboard; show a sample value.
+                    if let reading = sampleReading(control.kind) {
+                        Text(reading).font(.system(size: diameter * 0.3, weight: .semibold)).foregroundStyle(.black).offset(y: diameter * 0.16)
+                    }
+                }
                 .foregroundStyle(state == .on ? Color.orange : (state == .unavailable || state == nil ? Color.gray.opacity(0.6) : Color(red: 0.27, green: 0.45, blue: 0.62)))
                 .frame(width: diameter, height: diameter)
             if state == .unavailable || state == nil || !isExportable {
@@ -187,8 +230,11 @@ struct ViewInspector: View {
         Section("Dashboard view") {
             NameField(label: "Name", value: view.name) { name in edit("Rename View") { $0.name = name } }
             Picker("Shows", selection: Binding(get: { view.scope }, set: { new in edit("Change View Scope") { $0.scope = new; $0.controlOffsets = [:] } })) {
-                Text("Whole house").tag(ViewScope.wholeHouse)
-                ForEach(project.allRooms) { Text($0.name).tag(ViewScope.room($0.id)) }
+                let hasFloors = project.floors.count > 1
+                ForEach(Array(project.floors.enumerated()), id: \.element.id) { index, floor in
+                    Text(hasFloors ? floor.name : "Whole house").tag(project.scope(forFloor: index))
+                    ForEach(floor.rooms) { Text(hasFloors ? "    \($0.name)" : $0.name).tag(ViewScope.room($0.id)) }
+                }
             }
             Picker("Style", selection: Binding(get: { view.mode }, set: { new in edit("Change View Style") { $0.mode = new; $0.controlOffsets = [:] } })) {
                 ForEach(ViewMode.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -209,7 +255,7 @@ struct ViewInspector: View {
                 Toggle("Lower walls that block the camera", isOn: Binding(get: { view.hideWallsFacingCamera }, set: { new in edit("Change Wall Visibility") { $0.hideWallsFacingCamera = new } }))
                 Toggle("Show ceilings", isOn: Binding(get: { view.showCeilings }, set: { new in edit("Change Ceilings") { $0.showCeilings = new } }))
                 // Per-wall choice for this view only.
-                let rooms: [Room] = { if case .room(let id) = view.scope { return project.room(id).map { [$0] } ?? [] }; return project.allRooms }()
+                let rooms = project.rooms(in: view.scope)
                 DisclosureGroup("Hide individual walls (\(view.hiddenWallIDs.count))") {
                     ForEach(rooms) { room in
                         ForEach(Array(room.walls.enumerated()), id: \.element.id) { index, wall in

@@ -158,24 +158,29 @@ private struct DeviceEditor: View {
         NavigationStack {
             Form {
                 Section("Kind") {
+                    // A drop-down rather than a long list: there are over twenty kinds, grouped by family.
                     Picker("Kind", selection: $device.kind) {
-                        ForEach(DeviceKind.allCases, id: \.self) { kind in
-                            Label(kind.label, systemImage: kind.sfSymbol).tag(kind)
+                        ForEach(DeviceGroup.allCases, id: \.self) { group in
+                            Section(group.rawValue) {
+                                ForEach(DeviceKind.allCases.filter { $0.group == group }, id: \.self) { kind in
+                                    Label(kind.label, systemImage: kind.sfSymbol).tag(kind)
+                                }
+                            }
                         }
                     }
-                    .pickerStyle(.inline).labelsHidden()
+                    .pickerStyle(.menu).accessibilityIdentifier("DeviceKind")
                 }
                 Section("Name") {
                     TextField("Name", text: $device.name)
                 }
                 Section {
                     NavigationLink {
-                        EntityPickerView(entityID: $device.entityID, alreadyUsed: entitiesAlreadyUsed) { entity in
+                        EntityPickerView(entityID: $device.entityID, kind: device.kind, alreadyUsed: entitiesAlreadyUsed) { entity in
                             // Take Home Assistant's name too, unless a name was typed by hand.
                             if device.name == Self.automaticName(device.kind, in: roomName) { device.name = entity.name }
                         }
                     } label: { Label("Choose from Home Assistant", systemImage: "list.bullet") }
-                    TextField("light.kitchen_ceiling", text: $device.entityID)
+                    TextField("\(device.kind.allowedDomains[0]).kitchen", text: $device.entityID)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
                 } header: {
                     Text("Home Assistant entity ID")

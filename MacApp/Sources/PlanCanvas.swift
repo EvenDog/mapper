@@ -2,7 +2,8 @@
 // The 2D floor-plan canvas. It is an AppKit view (NSView) rather than pure SwiftUI because it
 // needs precise mouse, scroll-wheel and trackpad-pinch handling. Drawing is done by the shared
 // PlanRenderer; this file adds the mouse tools on top: select, move, draw rooms and walls,
-// place doors, furniture and devices, and the clickable dimensions (measurements you can type into).
+// place doors, furniture and devices, outline zones, the tape measure, and the clickable dimensions
+// (measurements you can type into).
 
 import AppKit
 import MapperCore
@@ -23,6 +24,8 @@ struct PlanCanvas: NSViewRepresentable {
             view.cancelWallDrawing()
             view.drawingScope = model.scope
         }
+        if model.tool != .measure && model.tool != .setTraceScale && model.tool != .drawDimension { view.clearMeasurement() }
+        if model.tool != .drawZone { view.cancelZoneDrawing() }
         view.needsDisplay = true      // something changed: repaint
         view.window?.invalidateCursorRects(for: view)
     }
@@ -41,9 +44,30 @@ final class PlanCanvasView: NSView {
         case corner(roomID: UUID, at: Point2)
         case opening(UUID)
         case newRoom(start: Point2, current: Point2)
+        /// Moving several selected things together. `base` is the house as it was when the drag began.
+        case group(start: Point2, base: HouseProject, items: [ArrangeItem])
+        /// Dragging out a selection box. `base` is what was already selected (kept when Shift is held);
+        /// `clickedRoom` is the room under the first click, selected if the mouse never moves.
+        case marquee(start: Point2, current: Point2, base: Set<Selection>, additive: Bool, clickedRoom: UUID?)
+        /// Dragging a corner handle of a piece of furniture. `sx`/`sy` are -1 or 1: which corner, in the piece's own axes.
+        case resizeFurniture(UUID, sx: Double, sy: Double)
+        /// Dragging the round knob in front of a piece of furniture to turn it.
+        case rotateFurniture(UUID)
+        /// Moving a text label. `grabOffset` is where on the label the mouse took hold.
+        case label(UUID, grabOffset: Point2)
+        /// Dragging one measured end of a dimension line.
+        case dimensionEnd(UUID, isStart: Bool)
+        /// Dragging a dimension line sideways, nearer to or further from what it measures.
+        case dimensionOffset(UUID)
+        /// Sliding a whole zone. `lastWorld` is where the mouse was a moment ago.
+        case zone(UUID, lastWorld: Point2)
+        /// Dragging one corner of a zone; `index` says which corner.
+        case zoneCorner(UUID, index: Int)
     }
     private var drag: Drag?
     private var didMove = false
+    /// True while the Space bar is held: dragging then slides the plan instead of selecting.
+    private var spaceIsDown = false
 
     // --- Drawing walls corner to corner (the "Draw Walls" tool) ---
     /// The corners clicked so far, in house coordinates. Empty when no outline is being drawn.
@@ -58,6 +82,17 @@ final class PlanCanvasView: NSView {
     private var typedLength = ""
     /// A faint line shown when the next corner lines up with an existing one.
     private var alignmentGuide: (from: Point2, to: Point2)?
+
+    // --- Outlining a zone (the "Zone" tool) ---
+    /// The corners clicked so far, in house coordinates, and where the next one would go.
+    private var zoneOutline: [Point2] = []
+    private var zoneCursor: Point2?
+
+    // --- Tape measure (the "Measure" tool) ---
+    /// The two ends of the measurement, in house coordinates. The end follows the mouse until the second click.
+    private var measureStart: Point2?
+    private var measureEnd: Point2?
+    private var measureIsFinished = false
 
     // --- Clickable dimensions ---
     /// A measurement label currently on screen, and what typing into it would change.
@@ -76,6 +111,12 @@ final class PlanCanvasView: NSView {
     init(model: EditorModel) {
         self.model = model
         super.init(frame: .zero)
+        // Lets the tool rail's zoom buttons zoom around the middle of the canvas.
+        // ([weak self] stops this stored code from keeping the canvas alive after its window closes.)
+        model.zoomPlan = { [weak self] factor in
+            guard let self else { return }
+            self.zoom(by: factor, around: CGPoint(x: self.bounds.midX, y: self.bounds.midY))
+        }
     }
 
     @available(*, unavailable)
@@ -91,7 +132,10 @@ final class PlanCanvasView: NSView {
     /// The current pan/zoom; if none is set yet, one that fits the whole house in the view.
     private var transform: PlanTransform {
         if let t = model.planTransform { return t }
-        let bounds = (project.bounds(of: model.scope)?.bounds ?? project.floors[0].worldBounds
+        // Fit what is being shown; on a floor with no rooms yet, fit its tracing picture or the floor below.
+        let floor = project.floor(for: model.scope)
+        let below = model.floorIndex > 0 ? project.floors[model.floorIndex - 1].worldBounds : nil
+        let bounds = (project.bounds(of: model.scope)?.bounds ?? floor?.worldBounds ?? floor?.traceImage?.bounds ?? below
                       ?? Bounds2(min: Point2(-4, -3), max: Point2(4, 3))).expanded(by: 0.8)
         let scale = max(5, min(self.bounds.width / bounds.width, self.bounds.height / bounds.height))
         return PlanTransform(scale: scale, offset: CGPoint(x: self.bounds.midX - bounds.center.x * scale,
@@ -134,8 +178,19 @@ final class PlanCanvasView: NSView {
         options.units = project.units
         options.scope = model.scope
         options.ghostOtherRooms = true
+        options.showGrid = model.showGrid
+        // On an upper floor, the floor below shows through faintly as a guide for where walls go.
+        if !model.scope.isRoom, model.floorIndex > 0 { options.underlayFloor = model.floorIndex - 1 }
         options.selection = model.selectionIDs
         options.showWallLengths = false  // Lay out all clickable labels together below.
+        // The Layers menu: anything switched off there is not drawn.
+        let hidden = model.hiddenLayers
+        options.showFurniture = !hidden.contains(.furniture)
+        options.showDevices = !hidden.contains(.devices)
+        options.showZones = !hidden.contains(.zones)
+        options.showRoomLabels = !hidden.contains(.roomLabels)
+        options.showAnnotations = !hidden.contains(.annotations)
+        options.showTraceImage = !hidden.contains(.tracingPicture)
         PlanRenderer(project: project, textures: model.document.textures).draw(in: ctx, transform: t, options: options, visible: bounds)
 
         // Square handles on the ends of a selected wall: drag them to reshape the room.
@@ -149,6 +204,26 @@ final class PlanCanvasView: NSView {
             }
         }
         drawDimensions(ctx, t)
+        drawFurnitureHandles(ctx, t)
+        drawZoneHandles(ctx, t)
+        drawZoneInProgress(ctx, t)
+        // Square handles on the two measured ends of the selected dimension line: drag one to re-measure.
+        if let dimension = dimensionWithHandles {
+            for end in [dimension.start, dimension.end] {
+                let p = t.toView(end)
+                let rect = CGRect(x: p.x - 4.5, y: p.y - 4.5, width: 9, height: 9)
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(rect)
+                ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(2); ctx.stroke(rect)
+            }
+        }
+
+        // The selection box being dragged out.
+        if case .marquee(let a, let b, _, _, _) = drag, didMove {
+            let p = t.toView(a), q = t.toView(b)
+            let rect = CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: abs(p.x - q.x), height: abs(p.y - q.y))
+            ctx.setFillColor(PlanRenderer.highlight.copy(alpha: 0.08) ?? PlanRenderer.highlight); ctx.fill(rect)
+            ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(1); ctx.stroke(rect)
+        }
 
         // Rubber-band preview while dragging out a rectangular room.
         if case .newRoom(let a, let b) = drag {
@@ -161,6 +236,195 @@ final class PlanCanvasView: NSView {
             drawText(ctx, label, center: CGPoint(x: rect.midX, y: rect.midY), size: 12, color: PlanRenderer.highlight, bold: true, background: CGColor(gray: 1, alpha: 0.85))
         }
         drawOutlineInProgress(ctx, t)
+        drawMeasurement(ctx, t)
+    }
+
+    /// Draws the tape measure: a line with a tick at each end and the distance in the middle.
+    private func drawMeasurement(_ ctx: CGContext, _ t: PlanTransform) {
+        guard let start = measureStart, let end = measureEnd else { return }
+        let p = t.toView(start), q = t.toView(end)
+        let length = hypot(q.x - p.x, q.y - p.y)
+        ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(2)
+        // Dashed while the second end is still following the mouse, solid once it is fixed.
+        ctx.setLineDash(phase: 0, lengths: measureIsFinished ? [] : [6, 4])
+        ctx.move(to: p); ctx.addLine(to: q); ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+        if length > 1 {
+            let tick = CGPoint(x: -(q.y - p.y) / length * 6, y: (q.x - p.x) / length * 6)      // a short line at right angles
+            for end in [p, q] { ctx.move(to: CGPoint(x: end.x - tick.x, y: end.y - tick.y)); ctx.addLine(to: CGPoint(x: end.x + tick.x, y: end.y + tick.y)) }
+            ctx.strokePath()
+        }
+        drawText(ctx, LengthFormatter.string(start.distance(to: end), units: project.units),
+                 center: CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 - 14), size: 12,
+                 color: PlanRenderer.highlight, bold: true, background: CGColor(gray: 1, alpha: 0.9))
+    }
+
+    /// Where a tape-measure end goes for a mouse position: on a nearby corner, else on a nearby wall face,
+    /// else exactly under the mouse (or on the grid when Snap to Grid is on).
+    private func measurePoint(near world: Point2, scale: Double) -> Point2 {
+        let reach = 10 / scale                                    // 10 screen points, in metres
+        if let corner = cornersToSnapTo().min(by: { $0.distance(to: world) < $1.distance(to: world) }), corner.distance(to: world) < reach {
+            return corner
+        }
+        var best: (point: Point2, distance: Double)?
+        for room in rooms() {
+            let local = room.toLocal(world)
+            for wall in room.walls {
+                // The closest spot on the wall's room-side face: slide along the wall, but not past its ends.
+                let along = min(wall.length, max(0, (local - wall.start).dot(wall.direction)))
+                let onWall = wall.start + wall.direction * along
+                let d = onWall.distance(to: local)
+                if d < reach, d < (best?.distance ?? .infinity) { best = (room.toWorld(onWall), d) }
+            }
+        }
+        return best?.point ?? (model.snapToGrid ? snap(world) : world)
+    }
+
+    /// Removes the tape-measure line.
+    func clearMeasurement() {
+        guard measureStart != nil else { return }
+        measureStart = nil; measureEnd = nil; measureIsFinished = false
+        needsDisplay = true
+    }
+
+    // MARK: Labels and dimension lines
+
+    private var annotationsAreShown: Bool { !model.hiddenLayers.contains(.annotations) }
+
+    /// The dimension line that is selected on its own (its end handles are only shown then).
+    private var dimensionWithHandles: DimensionLine? {
+        guard model.tool == .select, annotationsAreShown, case .dimension(let id) = model.selection else { return nil }
+        return project.dimension(id)
+    }
+
+    // MARK: Zones
+
+    /// The zone that is selected on its own, with its room (corner handles are only shown for that).
+    private var zoneWithHandles: (room: Room, zone: Zone)? {
+        guard model.tool == .select, case .zone(let id) = model.selection,
+              let zone = project.zone(id), let room = project.zoneRoom(id) else { return nil }
+        return (room, zone)
+    }
+
+    /// A square handle on each corner of the selected zone: drag one to reshape the zone.
+    private func drawZoneHandles(_ ctx: CGContext, _ t: PlanTransform) {
+        guard let (room, zone) = zoneWithHandles else { return }
+        ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(1.5); ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        for corner in zone.points {
+            let p = t.toView(room.toWorld(corner))
+            let square = CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)
+            ctx.fill(square); ctx.stroke(square)
+        }
+    }
+
+    /// Draws the zone being outlined: the edges clicked so far and a dashed line to the mouse.
+    private func drawZoneInProgress(_ ctx: CGContext, _ t: PlanTransform) {
+        guard let first = zoneOutline.first else { return }
+        ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(2); ctx.setLineDash(phase: 0, lengths: [5, 4])
+        ctx.move(to: t.toView(first))
+        for corner in zoneOutline.dropFirst() { ctx.addLine(to: t.toView(corner)) }
+        if let cursor = zoneCursor { ctx.addLine(to: t.toView(cursor)) }
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+        // The first corner: clicking it again finishes the zone. It fills in when the mouse is on it.
+        let start = t.toView(first)
+        let closing = zoneOutline.count >= 3 && zoneCursor == first
+        let dot = CGRect(x: start.x - 6, y: start.y - 6, width: 12, height: 12)
+        ctx.setFillColor(closing ? PlanRenderer.highlight : CGColor(gray: 1, alpha: 1)); ctx.fillEllipse(in: dot)
+        ctx.strokeEllipse(in: dot)
+        if closing {
+            drawText(ctx, "Click to finish the zone", center: CGPoint(x: start.x, y: start.y + 20), size: 11,
+                     color: PlanRenderer.highlight, bold: true, background: CGColor(gray: 1, alpha: 0.9))
+        }
+    }
+
+    /// Where the next zone corner goes for a mouse position: on the first corner when close to it (to
+    /// finish the zone), otherwise under the mouse, tidied to the nearest inch/centimetre or grid line.
+    private func zonePoint(near world: Point2, scale: Double) -> Point2 {
+        if zoneOutline.count >= 3, world.distance(to: zoneOutline[0]) < 13 / scale { return zoneOutline[0] }
+        return snap(world)
+    }
+
+    /// Turns the corners clicked so far into a zone.
+    private func finishZone() {
+        let corners = zoneOutline
+        cancelZoneDrawing()
+        model.addZone(corners: corners)
+    }
+
+    /// Throws away a half-drawn zone.
+    func cancelZoneDrawing() {
+        guard !zoneOutline.isEmpty || zoneCursor != nil else { return }
+        zoneOutline = []; zoneCursor = nil
+        needsDisplay = true
+    }
+
+    /// Key presses while a zone is being outlined. Returns false if the key wasn't for the zone tool.
+    private func handleZoneKey(_ event: NSEvent) -> Bool {
+        guard model.tool == .drawZone, !zoneOutline.isEmpty else { return false }
+        switch event.keyCode {
+        case 36, 76: if zoneOutline.count >= 3 { finishZone() }                        // Return / Enter
+        case 51: zoneOutline.removeLast(); if zoneOutline.isEmpty { zoneCursor = nil }  // Delete: remove the last corner
+        case 53: cancelZoneDrawing()                                                    // Esc
+        default: return false
+        }
+        needsDisplay = true
+        return true
+    }
+
+    // MARK: Furniture handles
+
+    /// The one piece of furniture that is selected on its own, with its room (handles are only shown for that).
+    private var furnitureWithHandles: (room: Room, item: Furniture)? {
+        guard model.tool == .select, case .furniture(let id) = model.selection, let loc = project.furnitureLocation(id) else { return nil }
+        let room = project.floors[loc.path.floor].rooms[loc.path.room]
+        return (room, room.furniture[loc.index])
+    }
+
+    /// Where a piece of furniture's handles are on screen: its four corners (drag to resize) and a knob
+    /// just beyond its front edge (drag to turn).
+    private func handles(of item: Furniture, in room: Room, _ t: PlanTransform) -> (corners: [(sx: Double, sy: Double, at: CGPoint)], front: CGPoint, knob: CGPoint) {
+        // From the piece's own axes (centre at 0,0, front along +y) to the screen.
+        func view(_ p: Point2) -> CGPoint { t.toView(room.toWorld(item.position + p.rotated(by: item.rotation))) }
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map { sx, sy in
+            (sx: sx, sy: sy, at: view(Point2(sx * item.size.width / 2, sy * item.size.depth / 2)))
+        }
+        // The knob sits 26 screen points out (but never closer than 25 cm, when zoomed far in).
+        return (corners, view(Point2(0, item.size.depth / 2)), view(Point2(0, item.size.depth / 2 + max(0.25, 26 / t.scale))))
+    }
+
+    private func drawFurnitureHandles(_ ctx: CGContext, _ t: PlanTransform) {
+        guard let (room, item) = furnitureWithHandles else { return }
+        let h = handles(of: item, in: room, t)
+        ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(1.5)
+        ctx.move(to: h.front); ctx.addLine(to: h.knob); ctx.strokePath()
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        for corner in h.corners {
+            let square = CGRect(x: corner.at.x - 4, y: corner.at.y - 4, width: 8, height: 8)
+            ctx.fill(square); ctx.stroke(square)
+        }
+        let circle = CGRect(x: h.knob.x - 5, y: h.knob.y - 5, width: 10, height: 10)
+        ctx.fillEllipse(in: circle); ctx.strokeEllipse(in: circle)
+    }
+
+    /// The furniture and devices in view that a selection box (two opposite corners, in house coordinates) touches.
+    private func items(inBoxFrom a: Point2, to b: Point2) -> Set<Selection> {
+        let lo = Point2(min(a.x, b.x), min(a.y, b.y)), hi = Point2(max(a.x, b.x), max(a.y, b.y))
+        func touches(_ item: ArrangeItem) -> Bool {
+            guard let box = project.bounds(of: item) else { return false }
+            return box.min.x <= hi.x && box.max.x >= lo.x && box.min.y <= hi.y && box.max.y >= lo.y
+        }
+        let visibleRooms = rooms(), roomIDs = Set(visibleRooms.map(\.id))
+        // Hidden layers are skipped, so a box can't pick up things that aren't on screen.
+        var found: Set<Selection> = []
+        if !model.hiddenLayers.contains(.furniture) {
+            found = Set(visibleRooms.flatMap(\.furniture).filter { touches(.furniture($0.id)) }.map { Selection.furniture($0.id) })
+        }
+        for device in project.devices where !model.hiddenLayers.contains(.devices) && touches(.device(device.id))
+            && (project.deviceRoomID(device).map(roomIDs.contains) ?? false) {
+            found.insert(.device(device.id))
+        }
+        return found
     }
 
     /// Draws the walls clicked so far, the "rubber band" to the mouse, and the length of the wall being drawn.
@@ -261,7 +525,7 @@ final class PlanCanvasView: NSView {
 
         // Fit wall lengths around the selected dimensions.
         if model.showWallLengths {
-            let sharedIDs = Set(project.floors[0].sharedWalls().flatMap { [$0.a.wallID, $0.b.wallID] })
+            let sharedIDs = Set(project.floors[model.floorIndex].sharedWalls().flatMap { [$0.a.wallID, $0.b.wallID] })
             for room in rooms() {
                 for wall in room.walls where wall.length * t.scale > 60 {
                     let shared = sharedIDs.contains(wall.id)
@@ -304,28 +568,36 @@ final class PlanCanvasView: NSView {
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: model.tool == .select ? .arrow : .crosshair)
+        let hand = model.tool == .pan || (model.tool == .select && spaceIsDown)
+        addCursorRect(bounds, cursor: hand ? .openHand : model.tool == .select ? .arrow : .crosshair)
     }
 
     // MARK: Hit testing — what is under the mouse?
 
     /// Snaps a length to the nearest inch (imperial) or centimetre (metric) so dragged things land on tidy numbers.
+    /// With Snap to Grid on, it snaps to whole grid squares instead.
     private func snap(_ value: Double) -> Double {
-        let step = project.units == .imperial ? LengthFormatter.metresPerInch : 0.01
+        let step = model.snapToGrid ? PlanRenderer.gridStep(units: project.units)
+                 : project.units == .imperial ? LengthFormatter.metresPerInch : 0.01
         return (value / step).rounded() * step
     }
     private func snap(_ p: Point2) -> Point2 { Point2(snap(p.x), snap(p.y)) }
+    /// Snaps a point given in a room's own coordinates. The grid is drawn in house coordinates, so with
+    /// Snap to Grid on the point is converted to house coordinates, snapped there, and converted back.
+    private func snap(_ local: Point2, in room: Room) -> Point2 {
+        model.snapToGrid ? room.toLocal(snap(room.toWorld(local))) : snap(local)
+    }
 
     private func rooms() -> [Room] {
         // In single-room view only that room can be edited; the faint "ghost" rooms are just for context.
-        if case .room(let id) = model.scope { return project.room(id).map { [$0] } ?? [] }
-        return project.floors[0].rooms
+        return project.rooms(in: model.scope)
     }
 
     private func device(at world: Point2, tolerance: Double) -> Device? {
-        project.devices.last { d in
+        guard !model.hiddenLayers.contains(.devices) else { return nil }
+        // Only devices in the rooms being shown (this floor's, or the one room in single-room view).
+        return project.devices(in: model.scope).last { d in
             guard let p = project.worldPosition(of: d) else { return false }
-            if case .room(let id) = model.scope, project.deviceRoomID(d) != id { return false }
             return Point2(p.x, p.z).distance(to: world) < tolerance
         }
     }
@@ -345,6 +617,7 @@ final class PlanCanvasView: NSView {
     }
 
     private func furniture(at world: Point2) -> (room: Room, item: Furniture)? {
+        guard !model.hiddenLayers.contains(.furniture) else { return nil }
         var best: (Room, Furniture)?
         for room in rooms() {
             let local = room.toLocal(world)
@@ -404,15 +677,123 @@ final class PlanCanvasView: NSView {
             model.addFurniture(kind: kind, atWorld: snap(world))
         case .addDevice(let kind):
             model.addDevice(kind: kind, atWorld: world)
+        case .drawZone:
+            let corner = zonePoint(near: world, scale: t.scale)
+            if zoneOutline.isEmpty {
+                // A zone belongs to a room, so it has to start on a room's floor.
+                guard rooms().contains(where: { polygonContains($0.floorPolygon, $0.toLocal(corner)) }) else {
+                    model.alert = AlertInfo(title: "Zones go inside a room", message: "Start the zone with a click on a room's floor.")
+                    return
+                }
+                zoneOutline = [corner]
+            } else if zoneOutline.count >= 3, corner == zoneOutline[0] || event.clickCount >= 2 {
+                finishZone()        // clicking the first corner again, or a double-click, finishes
+                return
+            } else if corner != zoneOutline.last {
+                zoneOutline.append(corner)
+            }
+            zoneCursor = corner
+        case .addLabel:
+            model.promptForLabel(at: model.snapToGrid ? snap(world) : world)
+            return
+        case .drawDimension:
+            // Works like the tape measure, except the second click leaves a dimension line behind.
+            let end = measurePoint(near: world, scale: t.scale)
+            if measureStart == nil || measureIsFinished {
+                measureStart = end; measureEnd = end; measureIsFinished = false
+            } else {
+                let start = measureStart ?? end
+                clearMeasurement()
+                model.addDimension(from: start, to: end)
+            }
+        case .setTraceScale:
+            // Like the tape measure, but exactly under the mouse (the picture has no corners to catch on yet).
+            if measureStart == nil || measureIsFinished {
+                measureStart = world; measureEnd = world; measureIsFinished = false
+            } else {
+                let start = measureStart ?? world
+                clearMeasurement()
+                model.setTraceScale(from: start, to: world)      // asks for the real length
+                return
+            }
+        case .measure:
+            let end = measurePoint(near: world, scale: t.scale)
+            if measureStart == nil || measureIsFinished {
+                measureStart = end; measureEnd = end; measureIsFinished = false      // first click: start a new measurement
+            } else {
+                measureEnd = end; measureIsFinished = true                           // second click: fix the far end
+            }
+        case .pan:
+            drag = .pan(lastPoint: point)
         case .select:
-            beginSelectDrag(at: point, world: world, reach: reach)
+            if spaceIsDown { drag = .pan(lastPoint: point) }
+            // Double-clicking a text label changes its text.
+            else if event.clickCount == 2, annotationsAreShown, let id = project.labelID(at: world, onFloor: model.floorIndex) {
+                model.editLabelText(id)
+            }
+            // Double-clicking a plain stretch of wall puts a new corner there.
+            else if event.clickCount == 2, dimensionField == nil, !dimensionLabels.contains(where: { $0.rect.contains(point) }),
+                    device(at: world, tolerance: reach * 1.4) == nil, furniture(at: world) == nil,
+                    let hit = wall(at: world, tolerance: reach) {
+                let along = (hit.room.toLocal(world) - hit.wall.start).dot(hit.wall.direction)
+                // A double-click on a door or window is left alone; only bare wall gets a corner.
+                if !hit.wall.openings.contains(where: { abs(along - $0.offset) <= $0.width / 2 }) {
+                    model.splitWall(hit.wall.id, at: snap(along))
+                }
+            }
+            else { beginSelectDrag(at: point, world: world, reach: reach, shift: event.modifierFlags.contains(.shift)) }
         }
         needsDisplay = true
     }
 
     /// Works out what was clicked, selects it, and prepares to drag it. Things are tested from
     /// "smallest and on top" to "largest and underneath".
-    private func beginSelectDrag(at point: CGPoint, world: Point2, reach: Double) {
+    private func beginSelectDrag(at point: CGPoint, world: Point2, reach: Double, shift: Bool) {
+        // Shift-click adds a piece of furniture or a device to the selection (or takes it out). Clicking
+        // something that is already part of a group starts moving the whole group.
+        func handledAsGroup(_ item: Selection) -> Bool {
+            if shift { model.toggleSelection(item); return true }
+            guard model.selected.count > 1, model.selected.contains(item) else { return false }
+            model.beginDrag()
+            drag = .group(start: world, base: project, items: model.arrangeItems)
+            return true
+        }
+        // The handles of the selected piece of furniture: the knob turns it, a corner resizes it.
+        if let (room, item) = furnitureWithHandles {
+            let h = handles(of: item, in: room, transform)
+            if hypot(h.knob.x - point.x, h.knob.y - point.y) < 9 {
+                model.beginDrag(); drag = .rotateFurniture(item.id)
+                return
+            }
+            if let corner = h.corners.first(where: { hypot($0.at.x - point.x, $0.at.y - point.y) < 8 }) {
+                model.beginDrag(); drag = .resizeFurniture(item.id, sx: corner.sx, sy: corner.sy)
+                return
+            }
+        }
+        // A corner handle of the selected zone: drag it to reshape the zone.
+        if let (room, zone) = zoneWithHandles,
+           let index = zone.points.firstIndex(where: { room.toWorld($0).distance(to: world) < reach * 1.2 }) {
+            model.beginDrag(); drag = .zoneCorner(zone.id, index: index)
+            return
+        }
+        // An end handle of the selected dimension line: drag it to measure to somewhere else.
+        if let dimension = dimensionWithHandles {
+            for (end, isStart) in [(dimension.start, true), (dimension.end, false)] where end.distance(to: world) < reach * 1.2 {
+                model.beginDrag(); drag = .dimensionEnd(dimension.id, isStart: isStart)
+                return
+            }
+        }
+        // Text labels and dimension lines sit on top of the drawing, so they are checked before what is under them.
+        if annotationsAreShown, !shift {
+            if let id = project.labelID(at: world, onFloor: model.floorIndex), let label = project.label(id) {
+                model.select(.label(id)); model.beginDrag(); drag = .label(id, grabOffset: world - label.position)
+                return
+            }
+            if let id = project.dimensionID(at: world, onFloor: model.floorIndex, tolerance: reach) {
+                model.select(.dimension(id)); model.beginDrag(); drag = .dimensionOffset(id)
+                return
+            }
+        }
         // 0. A measurement label: start typing a new value.
         if let label = dimensionLabels.last(where: { $0.rect.contains(point) }) {
             beginEditing(label)
@@ -430,6 +811,7 @@ final class PlanCanvasView: NSView {
         }
         // 2. Device markers.
         if let device = device(at: world, tolerance: reach * 1.4) {
+            if handledAsGroup(.device(device.id)) { return }
             model.select(.device(device.id)); model.beginDrag(); drag = .device(device.id)
             return
         }
@@ -443,6 +825,7 @@ final class PlanCanvasView: NSView {
         }
         // 4. Furniture.
         if let hit = furniture(at: world) {
+            if handledAsGroup(.furniture(hit.item.id)) { return }
             model.select(.furniture(hit.item.id)); model.beginDrag()
             drag = .furniture(hit.item.id, grabOffset: hit.room.toLocal(world) - hit.item.position)
             return
@@ -452,18 +835,24 @@ final class PlanCanvasView: NSView {
             model.select(.wall(hit.wall.id)); model.beginDrag(); drag = .wall(hit.wall.id, lastWorld: world)
             return
         }
-        // 6. A room's floor: the first click selects the room; dragging an already-selected room moves it.
-        if let roomID = project.roomID(at: world), rooms().contains(where: { $0.id == roomID }), let room = project.room(roomID) {
-            if model.selection == .room(roomID) {
+        // 5b. A zone on the floor: select it, and drag to slide it. (Shift is left to the selection box.)
+        if !shift, !model.hiddenLayers.contains(.zones), let zoneID = project.zoneID(at: world, in: rooms()) {
+            model.select(.zone(zoneID)); model.beginDrag(); drag = .zone(zoneID, lastWorld: world)
+            return
+        }
+        // 6. A room's floor: dragging an already-selected room moves it. Otherwise a click selects the room
+        //    and a drag pulls out a selection box.
+        // 7. Empty space: a click deselects, a drag pulls out a selection box.
+        let kept: Set<Selection> = shift ? model.selected.filter { $0.arrangeItem != nil } : []
+        if let roomID = project.roomID(at: world, onFloor: model.floorIndex), rooms().contains(where: { $0.id == roomID }), let room = project.room(roomID) {
+            if model.selection == .room(roomID), !shift {
                 model.beginDrag(); drag = .room(roomID, grabOffset: world - room.origin)
             } else {
-                model.select(.room(roomID)); drag = .pan(lastPoint: point)
+                drag = .marquee(start: world, current: world, base: kept, additive: shift, clickedRoom: roomID)
             }
             return
         }
-        // 7. Empty space: deselect and pan.
-        model.select(nil)
-        drag = .pan(lastPoint: point)
+        drag = .marquee(start: world, current: world, base: kept, additive: shift, clickedRoom: nil)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -485,14 +874,14 @@ final class PlanCanvasView: NSView {
                 guard let loc = p.furnitureLocation(id) else { return }
                 let room = p.floors[loc.path.floor].rooms[loc.path.room]
                 let target = room.toLocal(world) - grabOffset
-                p.updateFurniture(id) { $0.position = self.snap(target) }
+                p.updateFurniture(id) { $0.position = self.snap(target, in: room) }
             }
 
         case .device(let id):
             model.drag { p in
                 guard let i = p.devices.firstIndex(where: { $0.id == id }) else { return }
                 // Dragging a device frees it from any furniture it was attached to and drops it in the room under the cursor.
-                if let roomID = p.roomID(at: world) ?? p.deviceRoomID(p.devices[i]), let room = p.room(roomID) {
+                if let roomID = p.roomID(at: world, onFloor: self.model.floorIndex) ?? p.deviceRoomID(p.devices[i]), let room = p.room(roomID) {
                     if p.devices[i].furnitureID != nil, let f = p.furniture(p.devices[i].furnitureID!) {
                         p.devices[i].height = f.elevation + f.size.height
                     }
@@ -523,7 +912,7 @@ final class PlanCanvasView: NSView {
 
         case .corner(let roomID, let at):
             guard let room = project.room(roomID) else { break }
-            var target = snap(room.toLocal(world))
+            var target = snap(room.toLocal(world), in: room)
             // Line the corner up with its neighbours when nearly square (within ~4 cm), so walls stay straight.
             for wall in room.walls {
                 for other in [wall.start, wall.end] where other.distance(to: at) > 0.02 && (wall.start.distance(to: at) < 0.02 || wall.end.distance(to: at) < 0.02) {
@@ -545,6 +934,75 @@ final class PlanCanvasView: NSView {
         case .newRoom(let start, _):
             drag = .newRoom(start: start, current: snap(world))
 
+        case .group(let start, let base, let items):
+            // Start again from the house as it was and slide every item by the distance dragged so far.
+            let delta = snap(world - start)
+            model.drag { p in
+                p = base
+                for item in items { p.move(item, byWorld: delta) }
+            }
+
+        case .marquee(let start, _, let base, let additive, let clickedRoom):
+            drag = .marquee(start: start, current: world, base: base, additive: additive, clickedRoom: clickedRoom)
+            model.selected = base.union(items(inBoxFrom: start, to: world))
+
+        case .resizeFurniture(let id, let sx, let sy):
+            model.drag { p in
+                guard let loc = p.furnitureLocation(id) else { return }
+                let room = p.floors[loc.path.floor].rooms[loc.path.room], f = room.furniture[loc.index]
+                // The corner opposite the one being dragged stays exactly where it is.
+                let anchor = f.position + Point2(-sx * f.size.width / 2, -sy * f.size.depth / 2).rotated(by: f.rotation)
+                // How far the mouse is from that fixed corner, measured along the piece's own width and depth.
+                let reach = (room.toLocal(world) - anchor).rotated(by: -f.rotation)
+                let width = max(0.1, self.snap(sx * reach.x)), depth = max(0.1, self.snap(sy * reach.y))
+                p.updateFurniture(id) {
+                    $0.size.width = width; $0.size.depth = depth
+                    $0.position = anchor + Point2(sx * width / 2, sy * depth / 2).rotated(by: f.rotation)
+                }
+            }
+
+        case .rotateFurniture(let id):
+            model.drag { p in
+                guard let loc = p.furnitureLocation(id) else { return }
+                let room = p.floors[loc.path.floor].rooms[loc.path.room]
+                let toMouse = room.toLocal(world) - room.furniture[loc.index].position
+                guard toMouse.length > 0.01 else { return }
+                // A piece's front points along its own +y, which is a quarter turn on from the angle atan2 measures.
+                var angle = atan2(toMouse.y, toMouse.x) - .pi / 2
+                // Turn in steps of 15° unless Option is held.
+                if !event.modifierFlags.contains(.option) { angle = (angle / (.pi / 12)).rounded() * (.pi / 12) }
+                p.updateFurniture(id) { $0.rotation = angle }
+            }
+
+        case .label(let id, let grabOffset):
+            let target = world - grabOffset
+            model.drag { p in p.updateLabel(id) { $0.position = self.model.snapToGrid ? self.snap(target) : target } }
+
+        case .dimensionEnd(let id, let isStart):
+            // Catches corners and walls, like the tape measure.
+            let target = measurePoint(near: world, scale: t.scale)
+            model.drag { p in p.updateDimension(id) { if isStart { $0.start = target } else { $0.end = target } } }
+
+        case .dimensionOffset(let id):
+            // How far the mouse is to the side of the measured points becomes the line's distance from them.
+            model.drag { p in p.updateDimension(id) { $0.offset = (world - $0.start).dot($0.normal) } }
+
+        case .zone(let id, let last):
+            model.drag { p in
+                guard let room = p.zoneRoom(id) else { return }
+                // The zone is stored in its room's own coordinates, so turn the mouse movement into those.
+                let delta = (world - last).rotated(by: -room.rotation)
+                p.updateZone(id) { zone in zone.points = zone.points.map { $0 + delta } }
+            }
+            drag = .zone(id, lastWorld: world)
+
+        case .zoneCorner(let id, let index):
+            model.drag { p in
+                guard let room = p.zoneRoom(id) else { return }
+                let target = self.snap(room.toLocal(world), in: room)
+                p.updateZone(id) { if $0.points.indices.contains(index) { $0.points[index] = target } }
+            }
+
         case nil: break
         }
         needsDisplay = true
@@ -562,6 +1020,17 @@ final class PlanCanvasView: NSView {
         case .wall: model.endDrag("Move Wall")
         case .corner: model.endDrag("Move Corner")
         case .opening: model.endDrag("Move Opening")
+        case .group(_, _, let items): model.endDrag("Move \(items.count) Items")
+        case .resizeFurniture: model.endDrag("Resize Furniture")
+        case .rotateFurniture: model.endDrag("Rotate Furniture")
+        case .zone: model.endDrag("Move Zone")
+        case .label: model.endDrag("Move Label")
+        case .dimensionEnd: model.endDrag("Change Dimension Line")
+        case .dimensionOffset: model.endDrag("Move Dimension Line")
+        case .zoneCorner: model.endDrag("Reshape Zone")
+        case .marquee(_, _, _, let additive, let clickedRoom):
+            // The mouse never moved, so this was a plain click: select the room under it, or nothing.
+            if !didMove, !additive { model.select(clickedRoom.map { .room($0) }) }
         case .newRoom(let a, let b):
             let width = abs(a.x - b.x), depth = abs(a.y - b.y)
             if width > 0.5, depth > 0.5 { model.addRoom(center: (a + b) * 0.5, width: width, depth: depth) }
@@ -571,10 +1040,26 @@ final class PlanCanvasView: NSView {
 
     // MARK: Drawing walls corner to corner
 
-    /// Mouse movement without a button held: keeps the rubber band following the mouse.
+    /// Mouse movement without a button held: keeps the rubber band (wall tool or tape measure) following the mouse.
     override func mouseMoved(with event: NSEvent) {
-        guard model.tool == .drawWall, !outline.isEmpty else { return }
         let t = transform
+        if model.tool == .measure, measureStart != nil, !measureIsFinished {
+            measureEnd = measurePoint(near: t.toWorld(convert(event.locationInWindow, from: nil)), scale: t.scale)
+            needsDisplay = true
+        }
+        if model.tool == .drawDimension, measureStart != nil, !measureIsFinished {
+            measureEnd = measurePoint(near: t.toWorld(convert(event.locationInWindow, from: nil)), scale: t.scale)
+            needsDisplay = true
+        }
+        if model.tool == .setTraceScale, measureStart != nil, !measureIsFinished {
+            measureEnd = t.toWorld(convert(event.locationInWindow, from: nil))
+            needsDisplay = true
+        }
+        if model.tool == .drawZone, !zoneOutline.isEmpty {
+            zoneCursor = zonePoint(near: t.toWorld(convert(event.locationInWindow, from: nil)), scale: t.scale)
+            needsDisplay = true
+        }
+        guard model.tool == .drawWall, !outline.isEmpty else { return }
         outlineCursor = outlinePoint(near: t.toWorld(convert(event.locationInWindow, from: nil)), scale: t.scale,
                                      anyAngle: event.modifierFlags.contains(.option))
         needsDisplay = true
@@ -695,7 +1180,7 @@ final class PlanCanvasView: NSView {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
-        if handleOutlineKey(event) { return }
+        if handleOutlineKey(event) || handleZoneKey(event) { return }
         let step = (event.modifierFlags.contains(.shift) ? 12 : 1) * (project.units == .imperial ? LengthFormatter.metresPerInch : 0.01)
         let nudge: Point2?
         switch event.keyCode {
@@ -704,9 +1189,18 @@ final class PlanCanvasView: NSView {
         case 125: nudge = Point2(0, step)
         case 126: nudge = Point2(0, -step)
         case 53: model.tool = .select; nudge = nil     // Esc cancels the current tool
+        case 49:                                       // Space: hold to pan by dragging
+            spaceIsDown = true
+            window?.invalidateCursorRects(for: self)
+            return
         default: super.keyDown(with: event); return
         }
         guard let nudge else { return }
+        if model.selected.count > 1 {
+            let items = model.arrangeItems
+            model.edit("Nudge \(items.count) Items") { p in for item in items { p.move(item, byWorld: nudge) } }
+            return
+        }
         switch model.selection {
         case .furniture(let id): model.edit("Nudge Furniture") { $0.updateFurniture(id) { $0.position = $0.position + nudge } }
         case .room(let id):
@@ -720,9 +1214,34 @@ final class PlanCanvasView: NSView {
                 guard let i = p.devices.firstIndex(where: { $0.id == id }) else { return }
                 p.devices[i].position = p.devices[i].position + nudge
             }
+        case .label(let id): model.edit("Nudge Label") { $0.updateLabel(id) { $0.position = $0.position + nudge } }
+        case .dimension(let id):
+            model.edit("Nudge Dimension Line") { $0.updateDimension(id) { $0.start = $0.start + nudge; $0.end = $0.end + nudge } }
+        case .zone(let id):
+            model.edit("Nudge Zone") { p in
+                guard let room = p.zoneRoom(id) else { return }
+                let delta = nudge.rotated(by: -room.rotation)
+                p.updateZone(id) { zone in zone.points = zone.points.map { $0 + delta } }
+            }
         default: break
         }
     }
+}
+
+// The Edit menu's Cut, Copy, Paste and Select All. macOS sends these to whichever view has the keyboard
+// focus, so they reach the canvas after a click on it, and still work normally inside text boxes.
+// (`@objc` makes a function visible to that older menu system, which finds it by name.)
+extension PlanCanvasView {
+    override func keyUp(with event: NSEvent) {
+        guard event.keyCode == 49 else { super.keyUp(with: event); return }
+        spaceIsDown = false
+        window?.invalidateCursorRects(for: self)
+    }
+
+    @objc func copy(_ sender: Any?) { model.copySelection() }
+    @objc func cut(_ sender: Any?) { model.copySelection(); model.deleteSelection() }
+    @objc func paste(_ sender: Any?) { model.pasteClipboard() }
+    override func selectAll(_ sender: Any?) { model.selectAllObjects() }
 }
 
 /// Handles the little text box used to type a dimension.

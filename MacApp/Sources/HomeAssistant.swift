@@ -21,6 +21,8 @@ struct HAEntity: Identifiable, Hashable, Decodable {
     var attributes: Attributes
     var id: String { entity_id }
     var name: String { attributes.friendly_name ?? entity_id }
+    /// The entity's type: the part before the dot ("light" in "light.kitchen").
+    var domain: String { entity_id.split(separator: ".").first.map(String.init) ?? "" }
 }
 
 /// Reads and writes the access token in the Keychain.
@@ -81,9 +83,9 @@ final class HomeAssistantStore: ObservableObject {
 
     var isConnected: Bool { lastFetched != nil }
 
-    /// Only lights and switches are supported in this version.
+    /// The entities of a type Mapper can place: lights, switches, sensors, locks, cameras and so on.
     var supportedEntities: [HAEntity] {
-        entities.filter { $0.entity_id.hasPrefix("light.") || $0.entity_id.hasPrefix("switch.") }
+        entities.filter { DeviceKind.allDomains.contains($0.domain) }
     }
 
     func status(of entityID: String) -> EntityStatus {
@@ -113,7 +115,7 @@ final class HomeAssistantStore: ObservableObject {
             }
             entities = try JSONDecoder().decode([HAEntity].self, from: data).sorted { $0.entity_id < $1.entity_id }
             lastFetched = Date()
-            statusMessage = "Connected — \(supportedEntities.count) lights and switches found."
+            statusMessage = "Connected — \(supportedEntities.count) usable entities found."
         } catch {
             // Only the error description is shown; the token is never included in messages.
             statusMessage = "Couldn’t reach Home Assistant: \(error.localizedDescription)"
@@ -157,21 +159,25 @@ struct HomeAssistantSettingsView: View {
     }
 }
 
-/// A searchable list of Home Assistant lights and switches; clicking one fills in the entity ID.
+/// A searchable list of Home Assistant entities; clicking one fills in the entity ID.
+/// Only entities of the given types are listed (a lock only offers `lock.*` entities).
 struct EntityPicker: View {
     @EnvironmentObject private var store: HomeAssistantStore
+    let domains: [String]
     let onPick: (HAEntity) -> Void
     @State private var search = ""
 
     private var matches: [HAEntity] {
         let q = search.lowercased()
-        return store.supportedEntities.filter { q.isEmpty || $0.entity_id.contains(q) || $0.name.lowercased().contains(q) }
+        return store.supportedEntities.filter {
+            domains.contains($0.domain) && (q.isEmpty || $0.entity_id.contains(q) || $0.name.lowercased().contains(q))
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if store.isConnected {
-                TextField("Search lights and switches", text: $search).textFieldStyle(.roundedBorder)
+                TextField("Search \(domains.joined(separator: ", "))", text: $search).textFieldStyle(.roundedBorder)
                 List(matches) { entity in
                     Button { onPick(entity) } label: {
                         VStack(alignment: .leading) {

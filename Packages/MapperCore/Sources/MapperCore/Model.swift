@@ -85,7 +85,54 @@ public struct Floor: Codable, Equatable, Identifiable, Sendable {
     /// Height of this floor's surface above the ground floor.
     public var elevation: Double = 0
     public var rooms: [Room] = []
+    /// A picture of an existing floor plan shown faintly under this floor, to draw over. Optional so
+    /// house files saved before this existed still open.
+    public var traceImage: TraceImage?
+    /// Notes written on the plan, and measurements drawn on it to stay (see Annotations.swift).
+    /// Optional, like `traceImage`, so older house files still open.
+    public var labels: [PlanLabel]?
+    public var dimensions: [DimensionLine]?
     public init(name: String) { self.name = name }
+
+    /// The labels and dimension lines as plain lists (empty when there are none).
+    public var labelList: [PlanLabel] { labels ?? [] }
+    public var dimensionList: [DimensionLine] { dimensions ?? [] }
+}
+
+/// A floor-plan picture to trace over. The picture file itself is kept with the project's other images.
+public struct TraceImage: Codable, Equatable, Sendable {
+    /// File name inside the project's `textures/` folder.
+    public var fileName: String
+    /// Where the picture's top-left corner sits, in house coordinates.
+    public var origin: Point2
+    /// The picture's size in pixels.
+    public var pixelWidth: Double
+    public var pixelHeight: Double
+    /// How many metres one pixel of the picture covers. "Set Scale" works this out from a known length.
+    public var metresPerPixel: Double
+    /// How strongly it shows, from 0 (invisible) to 1 (solid).
+    public var opacity = 0.5
+    public var isHidden = false
+
+    public init(fileName: String, origin: Point2, pixelWidth: Double, pixelHeight: Double, metresPerPixel: Double) {
+        self.fileName = fileName; self.origin = origin
+        self.pixelWidth = pixelWidth; self.pixelHeight = pixelHeight; self.metresPerPixel = metresPerPixel
+    }
+
+    /// The rectangle the picture covers on the plan.
+    public var bounds: Bounds2 {
+        Bounds2(min: origin, max: origin + Point2(pixelWidth * metresPerPixel, pixelHeight * metresPerPixel))
+    }
+
+    /// Rescales the picture so that the distance between two points on it (given in house coordinates as
+    /// they are now) becomes `realLength` metres. The first point stays exactly where it is.
+    public mutating func setScale(from a: Point2, to b: Point2, realLength: Double) {
+        let current = a.distance(to: b)
+        guard current > 1e-6, realLength > 1e-6 else { return }
+        let factor = realLength / current
+        origin = a + (origin - a) * factor
+        metresPerPixel *= factor
+    }
 }
 
 /// A room. Its walls and furniture are stored in the room's own "local" coordinates;
@@ -101,7 +148,16 @@ public struct Room: Codable, Equatable, Identifiable, Sendable {
     public var flooring = Flooring()
     /// Which imported scan room this came from (nil for hand-drawn rooms).
     public var scanRoomID: UUID?
+    /// Glow areas drawn on this room's floor. Optional so house files saved before zones existed still open;
+    /// use `zoneList` to read it as a plain list.
+    public var zones: [Zone]?
     public init(name: String) { self.name = name }
+
+    /// The room's zones as a plain list (empty when there are none).
+    public var zoneList: [Zone] {
+        get { zones ?? [] }
+        set { zones = newValue.isEmpty ? nil : newValue }
+    }
 }
 
 /// A straight wall. `start`→`end` is the wall's INTERIOR face (the side you see from inside
@@ -312,31 +368,155 @@ public struct ScanRecord: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - Home Assistant
 
+/// The five families of device, used to group the device gallery and to colour markers on the plan.
+public enum DeviceGroup: String, Sendable, CaseIterable {
+    case lighting = "Lights and Power"
+    case sensors = "Sensors"
+    case climate = "Climate and Comfort"
+    case security = "Security"
+    case media = "Media and Cleaning"
+
+    /// The colour of this family's markers on the 2D plan.
+    public var color: RGBA {
+        switch self {
+        case .lighting: RGBA(hex: 0xFFC208); case .sensors: RGBA(hex: 0x7BD389); case .climate: RGBA(hex: 0x7CC4F5)
+        case .security: RGBA(hex: 0xF29C8F); case .media: RGBA(hex: 0xC6A5F0)
+        }
+    }
+}
+
+/// How a device appears on the exported dashboard, and what tapping it does.
+public enum DashboardControl: Equatable, Sendable {
+    /// An icon; one tap switches it on or off.
+    case toggle
+    /// An icon; a tap opens Home Assistant's own pop-up for the device.
+    case details
+    /// An icon for something you would not want to trigger by accident (a lock, a garage door). A tap opens
+    /// the pop-up, unless the project's "one tap" setting is on (see `HASettings.locksToggleOnTap`).
+    case guarded
+    /// A small text label showing a reading, e.g. "21.5 °C". `attribute` names a value inside the entity to show
+    /// instead of its main state (a thermostat's main state is "heat"; its temperature is an attribute).
+    case reading(attribute: String?, suffix: String?)
+}
+
 public enum DeviceKind: String, Codable, Sendable, CaseIterable {
     case ceilingLight, lamp, light, plug, wallSwitch
+    case motionSensor, contactSensor, temperatureSensor, humiditySensor, leakSensor, smokeDetector
+    case thermostat, fan, blind
+    case camera, lock, garageDoor, doorbell
+    case tv, speaker, vacuum
+
     public var label: String {
         switch self {
         case .ceilingLight: "Ceiling Light"; case .lamp: "Lamp"; case .light: "Light"
         case .plug: "Smart Plug"; case .wallSwitch: "Switch"
+        case .motionSensor: "Motion Sensor"; case .contactSensor: "Door/Window Sensor"
+        case .temperatureSensor: "Temperature Sensor"; case .humiditySensor: "Humidity Sensor"
+        case .leakSensor: "Leak Sensor"; case .smokeDetector: "Smoke Detector"
+        case .thermostat: "Thermostat"; case .fan: "Fan"; case .blind: "Blind / Shade"
+        case .camera: "Camera"; case .lock: "Lock"; case .garageDoor: "Garage Door"; case .doorbell: "Doorbell"
+        case .tv: "TV"; case .speaker: "Speaker"; case .vacuum: "Robot Vacuum"
         }
     }
+
+    public var group: DeviceGroup {
+        switch self {
+        case .ceilingLight, .lamp, .light, .plug, .wallSwitch: .lighting
+        case .motionSensor, .contactSensor, .temperatureSensor, .humiditySensor, .leakSensor, .smokeDetector: .sensors
+        case .thermostat, .fan, .blind: .climate
+        case .camera, .lock, .garageDoor, .doorbell: .security
+        case .tv, .speaker, .vacuum: .media
+        }
+    }
+
+    /// The Home Assistant entity types this kind can be linked to. The type (Home Assistant calls it the
+    /// "domain") is the part of an entity ID before the dot: `binary_sensor` in `binary_sensor.hall_motion`.
+    public var allowedDomains: [String] {
+        switch self {
+        case .ceilingLight, .lamp, .light, .plug, .wallSwitch: ["light", "switch"]
+        case .motionSensor, .contactSensor, .leakSensor, .smokeDetector: ["binary_sensor"]
+        case .temperatureSensor, .humiditySensor: ["sensor"]
+        case .thermostat: ["climate"]
+        case .fan: ["fan", "switch"]
+        case .blind, .garageDoor: ["cover"]
+        case .camera: ["camera"]
+        case .lock: ["lock"]
+        case .doorbell: ["binary_sensor", "event"]
+        case .tv, .speaker: ["media_player"]
+        case .vacuum: ["vacuum"]
+        }
+    }
+
+    /// The allowed entity types written out for messages: "light.* or switch.*".
+    public var entityHint: String { allowedDomains.map { "\($0).*" }.joined(separator: " or ") }
+
+    /// Every entity type any device kind or zone can use (what the entity pickers list).
+    public static let allDomains: Set<String> = Set(allCases.flatMap(\.allowedDomains)).union(Zone.allowedDomains)
+
+    /// How this kind appears on the exported dashboard.
+    public var dashboardControl: DashboardControl {
+        switch self {
+        case .ceilingLight, .lamp, .light, .plug, .wallSwitch, .fan, .blind: .toggle
+        case .lock, .garageDoor: .guarded
+        case .temperatureSensor, .humiditySensor: .reading(attribute: nil, suffix: nil)
+        case .thermostat: .reading(attribute: "current_temperature", suffix: "°")
+        case .motionSensor, .contactSensor, .leakSensor, .smokeDetector, .camera, .doorbell, .tv, .speaker, .vacuum: .details
+        }
+    }
+
     /// The Material Design icon name Home Assistant shows for this device.
     public var mdiIcon: String {
         switch self {
         case .ceilingLight: "mdi:ceiling-light"; case .lamp: "mdi:floor-lamp"; case .light: "mdi:lightbulb"
         case .plug: "mdi:power-socket-us"; case .wallSwitch: "mdi:light-switch"
+        case .motionSensor: "mdi:motion-sensor"; case .contactSensor: "mdi:door"
+        case .temperatureSensor: "mdi:thermometer"; case .humiditySensor: "mdi:water-percent"
+        case .leakSensor: "mdi:water-alert"; case .smokeDetector: "mdi:smoke-detector"
+        case .thermostat: "mdi:thermostat"; case .fan: "mdi:fan"; case .blind: "mdi:blinds"
+        case .camera: "mdi:cctv"; case .lock: "mdi:lock"; case .garageDoor: "mdi:garage"; case .doorbell: "mdi:doorbell"
+        case .tv: "mdi:television"; case .speaker: "mdi:speaker"; case .vacuum: "mdi:robot-vacuum"
         }
     }
+
+    /// True for kinds whose Home Assistant icon changes with their state (a padlock that opens, a door that
+    /// opens). The export leaves the icon choice to Home Assistant for these instead of fixing `mdiIcon`.
+    public var usesHomeAssistantIcon: Bool {
+        switch self { case .lock, .garageDoor, .blind, .contactSensor: true; default: false }
+    }
+
     /// The SF Symbol (Apple's icon set) the Mac editor shows for this device.
     public var sfSymbol: String {
         switch self {
         case .ceilingLight: "light.recessed"; case .lamp: "lamp.floor"; case .light: "lightbulb"
         case .plug: "powerplug"; case .wallSwitch: "lightswitch.on"
+        case .motionSensor: "figure.walk.motion"; case .contactSensor: "door.left.hand.open"
+        case .temperatureSensor: "thermometer.medium"; case .humiditySensor: "humidity"
+        case .leakSensor: "drop.triangle"; case .smokeDetector: "smoke"
+        case .thermostat: "dial.medium"; case .fan: "fan"; case .blind: "blinds.horizontal.closed"
+        case .camera: "web.camera"; case .lock: "lock"; case .garageDoor: "door.garage.closed"; case .doorbell: "bell"
+        case .tv: "tv"; case .speaker: "hifispeaker"; case .vacuum: "robotic.vacuum"
         }
     }
+
+    /// One or two letters drawn on the device's marker on the 2D plan.
+    public var planLetter: String {
+        switch self {
+        case .ceilingLight: "C"; case .lamp, .light: "L"; case .plug: "P"; case .wallSwitch: "S"
+        case .motionSensor: "Mo"; case .contactSensor: "Dw"; case .temperatureSensor: "T°"; case .humiditySensor: "H%"
+        case .leakSensor: "Lk"; case .smokeDetector: "Sm"
+        case .thermostat: "Th"; case .fan: "Fn"; case .blind: "Bl"
+        case .camera: "Ca"; case .lock: "Lo"; case .garageDoor: "Ga"; case .doorbell: "Db"
+        case .tv: "TV"; case .speaker: "Sp"; case .vacuum: "Vc"
+        }
+    }
+
     public var defaultHeight: Double {
         switch self {
         case .ceilingLight: 2.4; case .lamp: 1.4; case .light: 1.8; case .plug: 0.4; case .wallSwitch: 1.2
+        case .motionSensor: 2.1; case .contactSensor: 1.0; case .temperatureSensor, .humiditySensor, .thermostat: 1.5
+        case .leakSensor: 0.05; case .smokeDetector, .fan: 2.4; case .blind: 1.8
+        case .camera: 2.2; case .lock, .garageDoor: 1.0; case .doorbell: 1.2
+        case .tv: 1.2; case .speaker: 1.0; case .vacuum: 0.1
         }
     }
 }
@@ -356,18 +536,43 @@ public struct Device: Codable, Equatable, Identifiable, Sendable {
     public var height: Double
     /// If set, the marker follows this piece of furniture (e.g. a lamp).
     public var furnitureID: UUID?
+    /// The device marked on the phone that this one came from, if any. It is how a scan that is sent
+    /// again finds the device it already delivered instead of adding a second copy.
+    public var scanDeviceID: UUID?
     public init(name: String, entityID: String, kind: DeviceKind, roomID: UUID?, position: Point2) {
         self.name = name; self.entityID = entityID; self.kind = kind
         self.roomID = roomID; self.position = position; self.height = kind.defaultHeight
     }
     /// The part before the dot in an entity ID ("light" in "light.kitchen").
     public var domain: String { entityID.split(separator: ".").first.map(String.init) ?? "" }
-    /// True when the entity ID has the right shape and is a type this app supports.
-    public var hasValidEntityID: Bool {
-        let parts = entityID.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 2, ["light", "switch"].contains(String(parts[0])), !parts[1].isEmpty else { return false }
-        return parts[1].allSatisfy { $0.isLowercase || $0.isNumber || $0 == "_" }
-    }
+    /// True when the entity ID has the right shape and is a type this kind of device can be linked to.
+    public var hasValidEntityID: Bool { entityIDIsValid(entityID, domains: kind.allowedDomains) }
+}
+
+/// True when `entityID` looks like `domain.name`, with one of the given domains and a name made of
+/// lowercase letters, numbers and underscores.
+func entityIDIsValid(_ entityID: String, domains: [String]) -> Bool {
+    let parts = entityID.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 2, domains.contains(String(parts[0])), !parts[1].isEmpty else { return false }
+    return parts[1].allSatisfy { $0.isLowercase || $0.isNumber || $0 == "_" }
+}
+
+/// An area drawn on a room's floor and linked to a Home Assistant entity. On the exported dashboard the
+/// area lights up while that entity is on: the pool of light under a lamp, or where a motion sensor looks.
+public struct Zone: Codable, Equatable, Identifiable, Sendable {
+    public var id = UUID()
+    public var name: String
+    /// The corners of the area, in the room's local coordinates.
+    public var points: [Point2]
+    public var entityID = ""
+    /// The colour of the glow.
+    public var color = RGBA(hex: 0xFFC53D)
+    public init(name: String, points: [Point2]) { self.name = name; self.points = points }
+
+    /// Entity types whose state is simply "on" or "off", which is what a zone follows.
+    public static let allowedDomains = ["light", "switch", "binary_sensor", "fan", "input_boolean"]
+    public static var entityHint: String { allowedDomains.map { "\($0).*" }.joined(separator: ", ") }
+    public var hasValidEntityID: Bool { entityIDIsValid(entityID, domains: Self.allowedDomains) }
 }
 
 /// Non-secret Home Assistant settings. The access token is NOT stored here; the Mac app keeps it in the Keychain.
@@ -376,14 +581,25 @@ public struct HASettings: Codable, Equatable, Sendable {
     public var dashboardPath = "mapper-home"
     /// Folder name under Home Assistant's `www/` folder where images are copied.
     public var assetFolder = "mapper"
+    /// When true, one tap on a lock or garage door on the dashboard operates it straight away. When false
+    /// or missing (the default), a tap opens Home Assistant's pop-up first, so a stray touch can't unlock a door.
+    public var locksToggleOnTap: Bool?
     public init() {}
 }
 
 // MARK: - Saved dashboard views
 
+/// What a view shows: a whole floor or a single room.
 public enum ViewScope: Codable, Equatable, Hashable, Sendable {
+    /// The whole of the FIRST floor. (The name dates from when a house had one floor; it is kept so
+    /// older house files still open.)
     case wholeHouse
     case room(UUID)
+    /// The whole of one of the other floors, by the floor's id.
+    case floor(UUID)
+
+    /// True for a single-room view, false for a whole-floor view.
+    public var isRoom: Bool { if case .room = self { true } else { false } }
 }
 
 public enum ViewMode: String, Codable, Sendable, CaseIterable {

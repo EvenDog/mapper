@@ -129,8 +129,8 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
 - Drawing a wall across an existing room adds a partition but does not split it into two rooms.
 - Dimensions appear for the selected item only; there are no permanent dimension lines you place yourself.
 
-- Single floor only (the file format is ready for more).
-- Only light and switch entities; state icons only, no glow overlays.
+- Each floor is drawn and exported on its own; there is no stacked 3D view of all floors together, and no stairs that link floors.
+- Zone glows and the non-light device kinds (locks, sensors, thermostats…) have not been tried in a real Home Assistant.
 - Furniture can't be dragged from one room into another; delete and re-add instead.
 - No multi-select.
 - Walls shared for only part of their length are detected but the non-overlapping part may draw imperfectly.

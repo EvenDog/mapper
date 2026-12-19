@@ -100,6 +100,21 @@ public enum SampleHouse {
         device("Coffee Maker", "switch.kitchen_coffee_maker", .plug, kitchen, -1.3, -1.8, height: 1.05)
         device("Bedroom Ceiling", "light.bedroom_ceiling", .ceilingLight, bedroom, 0, -0.3)
         device("Bedside Lamp", "light.bedroom_bedside_lamp", .lamp, bedroom, -0.85, 1.57, on: bedsideLamp)
+        device("Thermostat", "climate.living_room", .thermostat, living, -2.5, -1.4)
+        device("Front Door Lock", "lock.front_door", .lock, living, 1.8, -1.95)
+        device("Kitchen Motion", "binary_sensor.kitchen_motion", .motionSensor, kitchen, 1.6, 1.9)
+
+        // --- Zones: areas of floor that glow on the dashboard while their entity is on ---
+        func zone(_ name: String, _ entity: String, _ room: UUID, _ color: RGBA, _ corners: [Point2]) {
+            guard let path = p.roomPath(room) else { return }
+            var z = Zone(name: name, points: corners)
+            z.entityID = entity; z.color = color
+            p.floors[path.floor].rooms[path.room].zoneList.append(z)
+        }
+        zone("Lamp Glow", "light.living_room_floor_lamp", living, RGBA(hex: 0xFFC53D),
+             [Point2(-2.55, 0.75), Point2(-1.3, 0.75), Point2(-0.9, 1.35), Point2(-0.9, 2.05), Point2(-2.55, 2.05)])
+        zone("Kitchen Motion Area", "binary_sensor.kitchen_motion", kitchen, RGBA(hex: 0x5CC8FF),
+             [Point2(-1.7, -1.3), Point2(1.0, -1.3), Point2(1.0, 0.1), Point2(1.7, 0.1), Point2(1.7, 2.0), Point2(-1.7, 2.0)])
 
         // --- Saved dashboard views ---
         var house = SavedView(name: "Whole House", scope: .wholeHouse, mode: .dollhouse3D)

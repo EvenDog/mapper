@@ -42,6 +42,9 @@ public enum ViewRenderer {
             options.units = project.units
             options.scope = view.scope
             options.showDevices = false          // devices are live Home Assistant elements, never painted in
+            options.showZones = false            // zones too: each is a separate glow picture laid on top
+            options.showTraceImage = false
+            options.showAnnotations = false      // notes and measurements are for drawings, not the dashboard
             options.showRoomLabels = false       // labels are added below, the same way for 2D and 3D
             options.showWallLengths = false
             options.showGrid = false
@@ -75,7 +78,7 @@ public enum ViewRenderer {
         }
 
         if view.showRoomLabels {
-            if view.scope == .wholeHouse {
+            if !view.scope.isRoom {
                 // One label in the middle of each room.
                 for label in project.roomLabelPlacements(for: view) {
                     drawText(ctx, label.name, center: CGPoint(x: label.x * Double(w), y: label.y * Double(h)), size: 17 * k,
@@ -90,6 +93,34 @@ public enum ViewRenderer {
         }
         guard let image = ctx.makeImage() else { throw RenderError.cannotRender(view.name) }
         return image
+    }
+
+    /// Draws one zone's glow on a see-through background: the zone's shape, softly filled in its colour
+    /// with a brighter edge. The picture is cropped to just the zone, so it is returned with where it
+    /// belongs: its centre and width as fractions of the full view picture.
+    public static func zoneGlow(_ zone: ZonePlacement, imageWidth: Int, imageHeight: Int)
+        -> (image: CGImage, x: Double, y: Double, width: Double)? {
+        let points = zone.outline.map { CGPoint(x: $0.x * Double(imageWidth), y: $0.y * Double(imageHeight)) }
+        guard points.count >= 3 else { return nil }
+        let edge = max(2, CGFloat(imageWidth) / 400)                 // the bright outline's thickness
+        // The smallest rectangle around the shape, grown to leave room for the outline, kept inside the picture.
+        var box = points.dropFirst().reduce(CGRect(origin: points[0], size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+        box = box.insetBy(dx: -edge, dy: -edge).integral.intersection(CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
+        guard box.width >= 2, box.height >= 2,
+              let ctx = CGContext(data: nil, width: Int(box.width), height: Int(box.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // Flip so y points down, then shift so the box's corner is the picture's corner.
+        ctx.translateBy(x: 0, y: box.height); ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: -box.minX, y: -box.minY)
+        let color = zone.color
+        ctx.addLines(between: points); ctx.closePath()
+        ctx.setFillColor(CGColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: 0.38)); ctx.fillPath()
+        ctx.addLines(between: points); ctx.closePath()
+        ctx.setStrokeColor(CGColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: 0.85))
+        ctx.setLineWidth(edge); ctx.setLineJoin(.round); ctx.strokePath()
+        guard let image = ctx.makeImage() else { return nil }
+        return (image, box.midX / Double(imageWidth), box.midY / Double(imageHeight), box.width / Double(imageWidth))
     }
 
     /// Renders the chosen views and writes the whole export folder. Returns the manifest describing it.
@@ -108,9 +139,19 @@ public enum ViewRenderer {
             guard let data = jpegData(from: image) else { throw RenderError.cannotRender(view.name) }
             let fileName = stem + ".jpg"
             try data.write(to: imageDir.appendingPathComponent(fileName))
+            // One see-through glow picture per zone that has a usable entity.
+            var zones: [ExportedZone] = []
+            for placement in project.zonePlacements(for: view) where project.zone(placement.zoneID)?.hasValidEntityID == true {
+                guard let glow = zoneGlow(placement, imageWidth: view.imageWidth, imageHeight: view.imageHeight),
+                      let png = pngData(from: glow.image) else { continue }
+                let zoneFile = "\(stem)-zone-\(zones.count + 1).png"
+                try png.write(to: imageDir.appendingPathComponent(zoneFile))
+                zones.append(ExportedZone(name: placement.name, entityID: placement.entityID, imageFileName: zoneFile,
+                                          imageHash: shortHash(png), x: glow.x, y: glow.y, width: glow.width))
+            }
             exported.append(ExportedView(view: view, imageFileName: fileName, imageHash: shortHash(data),
                                          controls: project.controlPlacements(for: view),
-                                         roomLabels: project.roomLabelPlacements(for: view)))
+                                         roomLabels: project.roomLabelPlacements(for: view), zones: zones))
         }
         let files = HAExporter.files(project: project, views: exported, generatedAt: generatedAt)
         for (path, text) in files.textFiles {

@@ -1,7 +1,43 @@
 # Picture Elements card for “Floor Plan”. Paste into a Manual card.
 type: picture-elements
-image: /local/mapper/sample-house/floor-plan.jpg?v=ee711bef
+image: /local/mapper/sample-house/floor-plan.jpg?v=fd728418
 elements:
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.living_room_floor_lamp
+        state: "on"
+    elements:
+      - type: image
+        image: /local/mapper/sample-house/floor-plan-zone-1.png?v=6255c140
+        title: "Lamp Glow"
+        tap_action:
+          action: none
+        hold_action:
+          action: none
+        style:
+          left: 24.69%
+          top: 44.80%
+          width: 12.25%
+          pointer-events: none
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.kitchen_motion
+        state: "on"
+    elements:
+      - type: image
+        image: /local/mapper/sample-house/floor-plan-zone-2.png?v=5bc17ee7
+        title: "Kitchen Motion Area"
+        tap_action:
+          action: none
+        hold_action:
+          action: none
+        style:
+          left: 68.78%
+          top: 32.95%
+          width: 24.56%
+          pointer-events: none
   - type: icon
     icon: mdi:arrow-expand-all
     title: "Open Living Room"
@@ -126,8 +162,8 @@ elements:
     double_tap_action:
       action: more-info
     style:
-      left: 53.17%
-      top: 7.30%
+      left: 54.49%
+      top: 7.21%
       --mdc-icon-size: 30px
       padding: 9px
       border-radius: 50%
@@ -143,8 +179,8 @@ elements:
         icon: mdi:alert-circle
         title: "TV Plug is unavailable"
         style:
-          left: 53.17%
-          top: 7.30%
+          left: 54.49%
+          top: 7.21%
           transform: translate(30%, -150%)
           --mdc-icon-size: 18px
           color: "#d32f2f"
@@ -196,8 +232,8 @@ elements:
     double_tap_action:
       action: more-info
     style:
-      left: 60.61%
-      top: 8.85%
+      left: 61.89%
+      top: 9.18%
       --mdc-icon-size: 30px
       padding: 9px
       border-radius: 50%
@@ -213,8 +249,8 @@ elements:
         icon: mdi:alert-circle
         title: "Coffee Maker is unavailable"
         style:
-          left: 60.61%
-          top: 8.85%
+          left: 61.89%
+          top: 9.18%
           transform: translate(30%, -150%)
           --mdc-icon-size: 18px
           color: "#d32f2f"
@@ -285,6 +321,110 @@ elements:
         style:
           left: 26.62%
           top: 92.15%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-label
+    entity: climate.living_room
+    attribute: current_temperature
+    suffix: "°"
+    title: "Thermostat"
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+    style:
+      left: 19.20%
+      top: 13.16%
+      font-size: 15px
+      font-weight: 600
+      padding: 4px 9px
+      border-radius: 999px
+      color: "#1c2a33"
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: climate.living_room
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Thermostat is unavailable"
+        style:
+          left: 19.20%
+          top: 13.16%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: lock.front_door
+    title: "Front Door Lock"
+    state_color: true
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 47.00%
+      top: 6.70%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: lock.front_door
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Front Door Lock is unavailable"
+        style:
+          left: 47.00%
+          top: 6.70%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: binary_sensor.kitchen_motion
+    icon: mdi:motion-sensor
+    title: "Kitchen Motion"
+    state_color: true
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 80.09%
+      top: 50.49%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.kitchen_motion
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Kitchen Motion is unavailable"
+        style:
+          left: 80.09%
+          top: 50.49%
           transform: translate(30%, -150%)
           --mdc-icon-size: 18px
           color: "#d32f2f"

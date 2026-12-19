@@ -79,8 +79,8 @@ public extension HouseProject {
     /// The floor-plan rectangle a view should frame, plus the tallest wall in it.
     func bounds(of scope: ViewScope) -> (bounds: Bounds2, height: Double)? {
         switch scope {
-        case .wholeHouse:
-            guard let floor = floors.first, let b = floor.worldBounds else { return nil }
+        case .wholeHouse, .floor:
+            guard let floor = floor(for: scope), let b = floor.worldBounds else { return nil }
             let h = floor.rooms.flatMap(\.walls).map(\.height).max() ?? 2.44
             return (b, h)
         case .room(let id):
@@ -151,11 +151,7 @@ public extension HouseProject {
     /// they will be drawn (lowered walls are only a stub high), and the tops of the furniture.
     func framingPoints(for view: SavedView) -> [Point3] {
         let lowered = loweredWalls(for: view)
-        let rooms: [Room]
-        switch view.scope {
-        case .wholeHouse: rooms = floors.first?.rooms ?? []
-        case .room(let id): rooms = room(id).map { [$0] } ?? []
-        }
+        let rooms = rooms(in: view.scope)
         var points: [Point3] = []
         for room in rooms {
             for wall in room.walls {
@@ -181,11 +177,7 @@ public extension HouseProject {
         guard view.mode == .dollhouse3D, view.hideWallsFacingCamera, view.pitchDegrees < 80 else { return lowered }
         let yaw = view.yawDegrees * .pi / 180
         let toCamera = Point2(sin(yaw), cos(yaw))     // horizontal direction toward the camera (plan x, plan y)
-        let rooms: [Room]
-        switch view.scope {
-        case .wholeHouse: rooms = floors.first?.rooms ?? []
-        case .room(let id): rooms = room(id).map { [$0] } ?? []
-        }
+        let rooms = rooms(in: view.scope)
         for room in rooms {
             for wall in room.walls {
                 let outward = room.outwardNormal(of: wall).rotated(by: room.rotation)
@@ -193,7 +185,7 @@ public extension HouseProject {
             }
         }
         // A shared wall has two halves (one per room). Lowering one half is pointless unless the other goes too.
-        for pair in floors.first?.sharedWalls() ?? [] {
+        for pair in floor(for: view.scope)?.sharedWalls() ?? [] {
             if lowered.contains(pair.a.wallID) || lowered.contains(pair.b.wallID) {
                 lowered.insert(pair.a.wallID); lowered.insert(pair.b.wallID)
             }
@@ -251,7 +243,7 @@ public extension HouseProject {
         // room views are meant for phones (48 of ~390 points ≈ 0.13 of the width), the whole-house view for
         // tablets (48 of ~800 points ≈ 0.06; 0.075 leaves a little air).
         let aspect = proj.height / proj.width
-        let minimum = view.scope == .wholeHouse ? 0.075 : 0.13
+        let minimum = view.scope.isRoom ? 0.13 : 0.075
         var pinned = Set<UUID>()
         for i in placements.indices {
             if let nudge = view.controlOffsets[placements[i].deviceID] {
@@ -286,11 +278,7 @@ public extension HouseProject {
     /// Where each room's name belongs in a view (the middle of its floor).
     func roomLabelPlacements(for view: SavedView) -> [RoomLabelPlacement] {
         guard let proj = projection(for: view) else { return [] }
-        let rooms: [Room]
-        switch view.scope {
-        case .wholeHouse: rooms = floors.first?.rooms ?? []
-        case .room(let id): rooms = room(id).map { [$0] } ?? []
-        }
+        let rooms = rooms(in: view.scope)
         return rooms.compactMap { room in
             let poly = room.floorPolygon
             guard !poly.isEmpty else { return nil }

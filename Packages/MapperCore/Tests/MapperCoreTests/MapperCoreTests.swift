@@ -258,7 +258,7 @@ final class EditingTests: XCTestCase {
         XCTAssertEqual(project.floors[0].rooms[1].id, room.id)
         XCTAssertEqual(project.floors[0].rooms[1].walls.map(\.id), wallIDs)
         XCTAssertEqual(project.floors[0].rooms[1].furniture.map(\.id), furnitureIDs)
-        XCTAssertEqual(project.devices(in: .room(room.id)).count, 2, "devices follow their room")
+        XCTAssertEqual(project.devices(in: .room(room.id)).count, 3, "devices follow their room")
     }
 }
 
@@ -381,7 +381,7 @@ final class MappingAndExportTests: XCTestCase {
         let kitchen = project.floors[0].rooms[1]
         let view = try XCTUnwrap(project.views.first { $0.scope == .room(kitchen.id) })
         let ids = Set(project.controlPlacements(for: view).map(\.entityID))
-        XCTAssertEqual(ids, ["light.kitchen_ceiling", "switch.kitchen_coffee_maker"])
+        XCTAssertEqual(ids, ["light.kitchen_ceiling", "switch.kitchen_coffee_maker", "binary_sensor.kitchen_motion"])
         let house = try XCTUnwrap(project.views.first { $0.scope == .wholeHouse })
         XCTAssertEqual(project.controlPlacements(for: house).count, project.devices.count)
     }
@@ -812,6 +812,102 @@ final class ScanDeviceTests: XCTestCase {
         XCTAssertEqual((corner - device.position).length, (1 * 1 + 0.5 * 0.5).squareRoot(), accuracy: 1e-6)
     }
 
+    /// A house holding one scanned room with a linked switch, plus the scan it came from.
+    private func houseWithOneSwitch() -> (project: HouseProject, bundle: ScanBundle) {
+        var scanRoom = rectangleRoom()
+        scanRoom.devices = [ScanDevice(name: "Desk Switch", kind: .wallSwitch, entityID: "switch.desk", position: Point3(1, 1.2, 0.5))]
+        var bundle = ScanBundle(name: "Test")
+        bundle.rooms = [scanRoom]
+        var project = HouseProject(name: "House")
+        project.importScan(bundle, originalFileName: "test.mapperscan")
+        return (project, bundle)
+    }
+
+    func testSendingAScanAgainAddsOnlyTheNewDevice() throws {
+        var (project, first) = houseWithOneSwitch()
+        XCTAssertTrue(project.containsRooms(from: first))
+        // Edits made on the Mac in between: the room is moved and turned, the switch renamed and nudged.
+        project.floors[0].rooms[0].origin = Point2(20, 5)
+        project.floors[0].rooms[0].rotation = 1
+        project.devices[0].name = "Renamed on the Mac"
+        project.devices[0].position = Point2(0.25, 0.25)
+        let roomBefore = project.floors[0].rooms[0], switchBefore = project.devices[0]
+
+        var second = first
+        second.rooms[0].devices?.append(ScanDevice(name: "Ceiling", kind: .ceilingLight, position: Point3(2, 2.4, 1.5)))
+        let report = project.updateFromScan(second, previous: first, originalFileName: "2-test.mapperscan")
+
+        XCTAssertEqual(report.devicesAdded, 1)
+        XCTAssertEqual(report.devicesChanged + report.devicesRemoved + report.roomsAdded, 0)
+        XCTAssertEqual(project.floors[0].rooms, [roomBefore], "the room itself must be left exactly as it was")
+        XCTAssertEqual(project.devices.count, 2)
+        XCTAssertEqual(project.devices[0], switchBefore, "edits made on the Mac must survive")
+        // The new light is at the scanned room's centre (2, 1.5), so at the middle of the room wherever it now is.
+        let light = project.devices[1]
+        XCTAssertEqual(light.roomID, roomBefore.id)
+        XCTAssertEqual(light.position.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(light.position.y, 0, accuracy: 1e-9)
+        XCTAssertEqual(light.height, 2.4, accuracy: 1e-9)
+        XCTAssertEqual(project.scans.count, 2)
+
+        // Sending the very same scan once more changes nothing at all.
+        let unchanged = project
+        XCTAssertTrue(project.updateFromScan(second, previous: second, originalFileName: "3-test.mapperscan").nothingChanged)
+        XCTAssertEqual(project, unchanged)
+    }
+
+    func testOnlyWhatChangedOnThePhoneIsAppliedToAnExistingDevice() throws {
+        var (project, first) = houseWithOneSwitch()
+        project.devices[0].name = "Renamed on the Mac"
+        var second = first
+        second.rooms[0].devices?[0].position = Point3(3, 1.0, 2.5)       // moved on the phone
+        second.rooms[0].devices?[0].entityID = "switch.desk_new"          // re-linked on the phone
+        let report = project.updateFromScan(second, previous: first, originalFileName: "2-test.mapperscan")
+        XCTAssertEqual(report.devicesChanged, 1)
+        XCTAssertEqual(project.devices.count, 1)
+        XCTAssertEqual(project.devices[0].name, "Renamed on the Mac")
+        XCTAssertEqual(project.devices[0].entityID, "switch.desk_new")
+        XCTAssertEqual(project.devices[0].position.x, 1, accuracy: 1e-9)
+        XCTAssertEqual(project.devices[0].position.y, 1, accuracy: 1e-9)
+        XCTAssertEqual(project.devices[0].height, 1.0, accuracy: 1e-9)
+    }
+
+    func testDeletionsOnEitherSideAreRespected() throws {
+        var (project, first) = houseWithOneSwitch()
+        var second = first
+        second.rooms[0].devices?.append(ScanDevice(name: "Lamp", kind: .lamp, position: Point3(1, 1, 1)))
+        project.updateFromScan(second, previous: first, originalFileName: "2-test.mapperscan")
+        XCTAssertEqual(project.devices.count, 2)
+
+        // Deleted on the Mac: sending again must not bring the lamp back.
+        project.devices.removeLast()
+        XCTAssertTrue(project.updateFromScan(second, previous: second, originalFileName: "3-test.mapperscan").nothingChanged)
+        XCTAssertEqual(project.devices.map(\.name), ["Desk Switch"])
+
+        // Deleted on the phone: the switch goes from the Mac too.
+        var third = second
+        third.rooms[0].devices?.removeFirst()
+        let report = project.updateFromScan(third, previous: second, originalFileName: "4-test.mapperscan")
+        XCTAssertEqual(report.devicesRemoved, 1)
+        XCTAssertTrue(project.devices.isEmpty)
+    }
+
+    func testARoomAddedToTheScanArrivesAsANewRoom() throws {
+        var (project, first) = houseWithOneSwitch()
+        var second = first
+        var extra = rectangleRoom()
+        extra.id = UUID()
+        extra.name = "Hall"
+        extra.devices = [ScanDevice(name: "Hall Light", kind: .light, position: Point3(1, 2, 1))]
+        second.rooms.append(extra)
+        let report = project.updateFromScan(second, previous: first, originalFileName: "2-test.mapperscan")
+        XCTAssertEqual(report.roomsAdded, 1)
+        XCTAssertEqual(report.devicesAdded, 1)
+        XCTAssertEqual(project.allRooms.map(\.name).last, "Hall")
+        XCTAssertEqual(project.allRooms.count, 2)
+        XCTAssertEqual(project.devices.count, 2)
+    }
+
     func testADevicePlacedByTappingThePlanLandsWhereItWasTapped() throws {
         var scanRoom = rectangleRoom()
         scanRoom.alignRotation = 0.7
@@ -918,9 +1014,10 @@ final class FakeHomeAssistant: URLProtocol {
 
 final class HomeAssistantClientTests: XCTestCase {
 
-    func testListingEntitiesKeepsOnlyLightsAndSwitchesAndSendsTheToken() async throws {
+    func testListingEntitiesKeepsOnlyUsableTypesAndSendsTheToken() async throws {
+        // An automation is not something Mapper can place, so it is filtered out.
         FakeHomeAssistant.reply = (200, """
-        [{"entity_id":"sensor.temperature","state":"21","attributes":{"friendly_name":"Temperature"}},
+        [{"entity_id":"automation.morning","state":"on","attributes":{"friendly_name":"Morning"}},
          {"entity_id":"switch.desk_plug","state":"off","attributes":{}},
          {"entity_id":"light.kitchen_ceiling","state":"on","attributes":{"friendly_name":"Kitchen Ceiling"}}]
         """)
@@ -958,5 +1055,506 @@ final class HomeAssistantClientTests: XCTestCase {
         let broken = HomeAssistantClient(baseURL: "not an address", token: "x", session: FakeHomeAssistant.session())
         do { _ = try await broken.entities(); XCTFail("a bad address must be an error") }
         catch { XCTAssertEqual(error as? HomeAssistantError, .badAddress) }
+    }
+}
+
+final class ArrangeTests: XCTestCase {
+    /// A 6 × 4 m room centred on (10, 10) holding three pieces of furniture and a device, plus their ids.
+    private func furnishedRoom(rotation: Double = 0) -> (project: HouseProject, room: UUID, items: [ArrangeItem]) {
+        var project = HouseProject(name: "House")
+        let roomID = project.addRectangularRoom(name: "Room", center: Point2(10, 10), width: 6, depth: 4)
+        let path = project.roomPath(roomID)!
+        project.floors[path.floor].rooms[path.room].rotation = rotation
+        var items: [ArrangeItem] = []
+        for (kind, x, y) in [("sideTable", -2.0, -1.0), ("armchair", 0.0, 0.5), ("sideTable", 1.5, 1.0)] {
+            let piece = FurnitureCatalog.make(kind, at: Point2(x, y))
+            project.addFurniture(piece, toRoom: roomID)
+            items.append(.furniture(piece.id))
+        }
+        let lamp = Device(name: "Lamp", entityID: "light.lamp", kind: .lamp, roomID: roomID, position: Point2(2, -1.5))
+        project.devices.append(lamp)
+        items.append(.device(lamp.id))
+        return (project, roomID, items)
+    }
+
+    func testAligningLinesUpTheChosenEdgeAndLeavesTheOtherDirectionAlone() throws {
+        for rotation in [0, 0.6] {
+            var (project, _, items) = furnishedRoom(rotation: rotation)
+            let before = items.map { project.bounds(of: $0)! }
+            let left = project.bounds(of: items)!.min.x
+            project.align(items, to: .left)
+            for (item, old) in zip(items, before) {
+                let box = try XCTUnwrap(project.bounds(of: item))
+                XCTAssertEqual(box.min.x, left, accuracy: 1e-9)
+                XCTAssertEqual(box.center.y, old.center.y, accuracy: 1e-9)
+            }
+            let middle = project.bounds(of: items)!.center.y
+            project.align(items, to: .centerY)
+            for item in items { XCTAssertEqual(project.bounds(of: item)!.center.y, middle, accuracy: 1e-9) }
+        }
+    }
+
+    func testDistributingMakesTheGapsEqualAndKeepsTheEndsInPlace() throws {
+        var (project, _, items) = furnishedRoom()
+        let span = project.bounds(of: items)!
+        project.distribute(items, along: .horizontal)
+        let boxes = items.map { project.bounds(of: $0)! }.sorted { $0.center.x < $1.center.x }
+        XCTAssertEqual(boxes.first!.min.x, span.min.x, accuracy: 1e-9)
+        XCTAssertEqual(boxes.last!.max.x, span.max.x, accuracy: 1e-9)
+        let gaps = zip(boxes, boxes.dropFirst()).map { $1.min.x - $0.max.x }
+        for gap in gaps { XCTAssertEqual(gap, gaps[0], accuracy: 1e-9) }
+    }
+
+    func testFlippingTwiceRestoresEverythingAndSwapsASidedPiece() throws {
+        var (project, roomID, items) = furnishedRoom(rotation: 0.4)
+        var desk = FurnitureCatalog.make("lDesk", at: Point2(-1, 1))
+        desk.rotation = 0.3
+        project.addFurniture(desk, toRoom: roomID)
+        items.append(.furniture(desk.id))
+        let original = project
+        let box = project.bounds(of: items)!
+
+        project.flip(items, .horizontal)
+        // The group stays inside the same box, and each item lands on its mirror-image spot.
+        let flipped = project.bounds(of: items)!
+        XCTAssertEqual(flipped.min.x, box.min.x, accuracy: 1e-9)
+        XCTAssertEqual(flipped.max.x, box.max.x, accuracy: 1e-9)
+        let first = original.bounds(of: items[0])!.center, firstFlipped = project.bounds(of: items[0])!.center
+        XCTAssertEqual(firstFlipped.x, 2 * box.center.x - first.x, accuracy: 1e-9)
+        XCTAssertEqual(firstFlipped.y, first.y, accuracy: 1e-9)
+        XCTAssertEqual(project.furniture(desk.id)?.options?["side"], 0, "an L-shaped desk's return moves to the other side")
+
+        project.flip(items, .horizontal)
+        for item in items {
+            let a = original.bounds(of: item)!, b = project.bounds(of: item)!
+            XCTAssertEqual(a.min.x, b.min.x, accuracy: 1e-9); XCTAssertEqual(a.min.y, b.min.y, accuracy: 1e-9)
+            XCTAssertEqual(a.max.x, b.max.x, accuracy: 1e-9); XCTAssertEqual(a.max.y, b.max.y, accuracy: 1e-9)
+        }
+        XCTAssertEqual(project.furniture(desk.id)?.options?["side"], 1)
+
+        // Top-bottom: a chair facing down the plan ends up facing up it.
+        var chairHouse = furnishedRoom()
+        chairHouse.project.flip([chairHouse.items[1]], .vertical)
+        guard case .furniture(let chairID) = chairHouse.items[1] else { return XCTFail() }
+        XCTAssertEqual(cos(chairHouse.project.furniture(chairID)!.rotation), -1, accuracy: 1e-9)
+    }
+
+    func testPastingBesideTheOriginalsAndIntoAnotherRoom() throws {
+        var (project, roomID, items) = furnishedRoom()
+        let clip = project.clipboard(of: items)
+        XCTAssertFalse(clip.isEmpty)
+
+        // Same room: copies sit 0.3 m down and to the right, with new ids; the device copy loses its entity.
+        let beside = project.paste(clip, into: roomID)
+        XCTAssertEqual(beside.count, 4)
+        XCTAssertTrue(Set(beside).isDisjoint(with: items))
+        for (old, new) in zip(items, beside) {
+            XCTAssertEqual(project.bounds(of: new)!.center.x - project.bounds(of: old)!.center.x, 0.3, accuracy: 1e-9)
+        }
+        XCTAssertEqual(project.devices.last?.entityID, "")
+        XCTAssertEqual(project.devices.first?.entityID, "light.lamp")
+
+        // Another (turned) room: the group arrives centred in it with the same layout.
+        let otherID = project.addRectangularRoom(name: "Other", center: Point2(30, 10), width: 8, depth: 8)
+        let path = project.roomPath(otherID)!
+        project.floors[path.floor].rooms[path.room].rotation = 0.5
+        let moved = project.paste(clip, into: otherID)
+        XCTAssertEqual(project.room(otherID)?.furniture.count, 3)
+        XCTAssertEqual(project.devices.last?.roomID, otherID)
+        let group = project.bounds(of: moved)!, source = project.bounds(of: items)!
+        // The middle of the items' centre points lands on the middle of the room.
+        let centres = Bounds2(points: moved.map { project.bounds(of: $0)!.center })!
+        XCTAssertEqual(centres.center.x, 30, accuracy: 1e-9)
+        XCTAssertEqual(centres.center.y, 10, accuracy: 1e-9)
+        XCTAssertEqual(group.width, source.width, accuracy: 1e-9)
+        XCTAssertEqual(group.height, source.height, accuracy: 1e-9)
+
+        // Another house with no rooms has nowhere to put them.
+        var empty = HouseProject(name: "Empty")
+        XCTAssertTrue(empty.paste(clip, into: nil).isEmpty)
+    }
+}
+
+
+final class SmartHomeTests: XCTestCase {
+
+    /// A 4 m × 3 m room centred on (2, 1.5), so its floor runs from (0, 0) to (4, 3) in house coordinates.
+    private func oneRoomHouse() -> (project: HouseProject, roomID: UUID) {
+        var project = HouseProject(name: "Smart")
+        let roomID = project.addRectangularRoom(name: "Den", center: Point2(2, 1.5), width: 4, depth: 3)
+        return (project, roomID)
+    }
+
+    private func exported(_ project: HouseProject) -> [ExportedView] {
+        project.views.map {
+            ExportedView(view: $0, imageFileName: "\(slug($0.name)).jpg", imageHash: "abc",
+                         controls: project.controlPlacements(for: $0), roomLabels: project.roomLabelPlacements(for: $0))
+        }
+    }
+
+    func testEachKindAcceptsOnlyItsOwnEntityTypes() {
+        func device(_ kind: DeviceKind, _ entity: String) -> Device {
+            Device(name: "x", entityID: entity, kind: kind, roomID: nil, position: .zero)
+        }
+        XCTAssertTrue(device(.lock, "lock.front_door").hasValidEntityID)
+        XCTAssertFalse(device(.lock, "light.front_door").hasValidEntityID, "a lock can't be linked to a light")
+        XCTAssertTrue(device(.motionSensor, "binary_sensor.hall_motion").hasValidEntityID)
+        XCTAssertTrue(device(.temperatureSensor, "sensor.den_temperature").hasValidEntityID)
+        XCTAssertTrue(device(.thermostat, "climate.hallway").hasValidEntityID)
+        XCTAssertTrue(device(.speaker, "media_player.kitchen").hasValidEntityID)
+        XCTAssertFalse(device(.camera, "camera.Front Door").hasValidEntityID, "capitals and spaces are never valid")
+        // The original kinds keep accepting both lights and switches, as before.
+        XCTAssertTrue(device(.lamp, "switch.lamp_plug").hasValidEntityID)
+        XCTAssertTrue(device(.plug, "light.plugged_lamp").hasValidEntityID)
+        // Every kind belongs to a family and names at least one entity type.
+        for kind in DeviceKind.allCases { XCTAssertFalse(kind.allowedDomains.isEmpty, kind.label) }
+    }
+
+    func testHouseFilesSavedBeforeZonesStillOpen() throws {
+        // A file from before this feature has no "zones" or "locksToggleOnTap" entries at all.
+        var project = SampleHouse.make()
+        for i in project.floors[0].rooms.indices { project.floors[0].rooms[i].zones = nil }
+        let data = try JSONEncoder().encode(project)
+        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertFalse(text.contains("\"zones\""))
+        XCTAssertFalse(text.contains("locksToggleOnTap"))
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: data)
+        XCTAssertEqual(reopened, project)
+        XCTAssertTrue(reopened.allRooms.allSatisfy { $0.zoneList.isEmpty })
+    }
+
+    func testZoneJoinsTheRoomUnderItAndMovesWithIt() throws {
+        var (project, roomID) = oneRoomHouse()
+        let corners = [Point2(0.5, 0.5), Point2(2, 0.5), Point2(2, 2), Point2(0.5, 2)]
+        let zoneID = try XCTUnwrap(project.addZone(corners: corners))
+        XCTAssertEqual(project.zoneRoom(zoneID)?.id, roomID)
+        XCTAssertEqual(project.zone(zoneID)?.name, "Den Zone 1")
+        XCTAssertEqual(project.zoneID(at: Point2(1, 1), in: project.allRooms), zoneID)
+        XCTAssertNil(project.zoneID(at: Point2(3.5, 2.5), in: project.allRooms), "inside the room but outside the zone")
+
+        // Moving and turning the room carries the zone along: it is stored in the room's own coordinates.
+        let path = try XCTUnwrap(project.roomPath(roomID))
+        let before = try XCTUnwrap(project.zone(zoneID)).points
+        project.floors[path.floor].rooms[path.room].origin = project.floors[path.floor].rooms[path.room].origin + Point2(10, 0)
+        XCTAssertEqual(try XCTUnwrap(project.zone(zoneID)).points, before)
+        XCTAssertEqual(project.zoneID(at: Point2(11, 1), in: project.allRooms), zoneID)
+
+        // Too few corners, or no room underneath, adds nothing.
+        XCTAssertNil(project.addZone(corners: [Point2(11, 1), Point2(12, 1)]))
+        XCTAssertNil(project.addZone(corners: [Point2(50, 50), Point2(51, 50), Point2(51, 51)]))
+
+        // A duplicated room gets its own copy of the zone, not linked to anything.
+        project.updateZone(zoneID) { $0.entityID = "light.den" }
+        let copyID = try XCTUnwrap(project.duplicateRoom(roomID))
+        let copied = try XCTUnwrap(project.room(copyID)?.zoneList.first)
+        XCTAssertNotEqual(copied.id, zoneID)
+        XCTAssertEqual(copied.entityID, "")
+
+        project.deleteZone(zoneID)
+        XCTAssertNil(project.zone(zoneID))
+        XCTAssertNil(project.room(roomID)?.zones, "an empty list is stored as nothing at all")
+    }
+
+    func testZoneOutlineInAPlanViewMatchesThePicture() throws {
+        var (project, roomID) = oneRoomHouse()
+        let zoneID = try XCTUnwrap(project.addZone(corners: [Point2(1, 1), Point2(3, 1), Point2(3, 2)]))
+        let view = SavedView(name: "Den", scope: .room(roomID), mode: .plan2D)
+        project.views = [view]
+        let placement = try XCTUnwrap(project.zonePlacements(for: view).first)
+        XCTAssertEqual(placement.zoneID, zoneID)
+        let proj = try XCTUnwrap(project.projection(for: view))
+        let expected = try XCTUnwrap(proj.normalized(for: Point3(3, 0, 2)))
+        XCTAssertEqual(placement.outline[2].x, expected.x, accuracy: 1e-9)
+        XCTAssertEqual(placement.outline[2].y, expected.y, accuracy: 1e-9)
+        // A 3D view places the same three corners, all inside the picture.
+        let angled = SavedView(name: "Den 3D", scope: .room(roomID), mode: .dollhouse3D)
+        let outline = try XCTUnwrap(project.zonePlacements(for: angled).first).outline
+        XCTAssertEqual(outline.count, 3)
+        XCTAssertTrue(outline.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+    }
+
+    func testDashboardControlsDependOnTheKindOfDevice() throws {
+        var (project, roomID) = oneRoomHouse()
+        func add(_ kind: DeviceKind, _ entity: String, _ x: Double) {
+            project.devices.append(Device(name: kind.label, entityID: entity, kind: kind, roomID: roomID, position: Point2(x, 0)))
+        }
+        add(.lock, "lock.front_door", -1.5)
+        add(.temperatureSensor, "sensor.den_temperature", -0.5)
+        add(.thermostat, "climate.den", 0.5)
+        add(.motionSensor, "binary_sensor.den_motion", 1.5)
+        project.views = [SavedView(name: "Den", scope: .room(roomID), mode: .plan2D)]
+
+        /// The lines of the YAML that describe one entity's main element.
+        func element(_ entity: String, in yaml: String) -> String {
+            let blocks = yaml.components(separatedBy: "  - type: ")
+            return blocks.first { $0.contains("entity: \(entity)\n") && !$0.hasPrefix("conditional") } ?? ""
+        }
+        var yaml = try XCTUnwrap(HAExporter.files(project: project, views: exported(project)).textFiles["cards/den.yaml"])
+        XCTAssertTrue(element("lock.front_door", in: yaml).hasPrefix("state-icon"))
+        XCTAssertTrue(element("lock.front_door", in: yaml).contains("tap_action:\n      action: more-info"), "a lock opens the pop-up by default")
+        XCTAssertFalse(element("lock.front_door", in: yaml).contains("icon: mdi:"), "Home Assistant picks the open/closed padlock")
+        XCTAssertTrue(element("binary_sensor.den_motion", in: yaml).contains("tap_action:\n      action: more-info"))
+        XCTAssertTrue(element("binary_sensor.den_motion", in: yaml).contains("icon: mdi:motion-sensor"))
+        XCTAssertTrue(element("sensor.den_temperature", in: yaml).hasPrefix("state-label"))
+        XCTAssertFalse(element("sensor.den_temperature", in: yaml).contains("attribute:"))
+        XCTAssertTrue(element("climate.den", in: yaml).contains("attribute: current_temperature"))
+        XCTAssertFalse(yaml.contains("action: toggle"), "nothing in this room toggles on a tap")
+
+        // With the project setting switched on, the lock (and only the lock) toggles on one tap.
+        project.homeAssistant.locksToggleOnTap = true
+        let files = HAExporter.files(project: project, views: exported(project))
+        yaml = try XCTUnwrap(files.textFiles["cards/den.yaml"])
+        XCTAssertTrue(element("lock.front_door", in: yaml).contains("tap_action:\n      action: toggle"))
+        XCTAssertTrue(element("binary_sensor.den_motion", in: yaml).contains("tap_action:\n      action: more-info"))
+        XCTAssertTrue(try XCTUnwrap(files.textFiles["README.md"]).contains("ONE TAP"))
+        XCTAssertTrue(files.manifest.skippedDevices.isEmpty)
+
+        // The same indentation rules as the rest of the dashboard.
+        var previousIndent = 0
+        for line in yaml.split(separator: "\n") where !line.hasPrefix("#") {
+            let indent = line.prefix { $0 == " " }.count
+            XCTAssertEqual(indent % 2, 0, "odd indentation: \(line)")
+            XCTAssertLessThanOrEqual(indent, previousIndent + 4, "indentation jumps too far: \(line)")
+            previousIndent = indent
+        }
+    }
+
+    func testZonesAreWrittenBeneathTheControlsAndUnlinkedOnesAreReported() throws {
+        var (project, roomID) = oneRoomHouse()
+        project.devices.append(Device(name: "Lamp", entityID: "light.den_lamp", kind: .lamp, roomID: roomID, position: .zero))
+        let linked = try XCTUnwrap(project.addZone(corners: [Point2(1, 1), Point2(3, 1), Point2(3, 2)]))
+        project.updateZone(linked) { $0.entityID = "light.den_lamp"; $0.name = "Lamp Glow" }
+        project.addZone(corners: [Point2(0.2, 0.2), Point2(0.8, 0.2), Point2(0.8, 0.8)])      // never linked
+        let view = SavedView(name: "Den", scope: .room(roomID), mode: .plan2D)
+        project.views = [view]
+        var exportedView = exported(project)[0]
+        exportedView.zones = [ExportedZone(name: "Lamp Glow", entityID: "light.den_lamp", imageFileName: "den-zone-1.png",
+                                           imageHash: "zz", x: 0.5, y: 0.4, width: 0.25)]
+        let files = HAExporter.files(project: project, views: [exportedView])
+        let yaml = try XCTUnwrap(files.textFiles["cards/den.yaml"])
+        XCTAssertTrue(yaml.contains("image: /local/mapper/smart/den-zone-1.png?v=zz"))
+        XCTAssertTrue(yaml.contains("state: \"on\""))
+        XCTAssertTrue(yaml.contains("width: 25.00%"))
+        let glow = try XCTUnwrap(yaml.range(of: "den-zone-1.png")), control = try XCTUnwrap(yaml.range(of: "type: state-icon"))
+        XCTAssertLessThan(glow.lowerBound, control.lowerBound, "the glow is listed first, so it is drawn underneath")
+        XCTAssertEqual(files.manifest.skippedDevices.count, 1)
+        XCTAssertTrue(files.manifest.skippedDevices[0].hasPrefix("Zone Den Zone 2"))
+        XCTAssertTrue(project.deviceWarnings().contains { $0.hasPrefix("Zone Den Zone 2") })
+        XCTAssertTrue(try XCTUnwrap(files.textFiles["preview.html"]).contains("den-zone-1.png"))
+    }
+}
+
+final class StructureTests: XCTestCase {
+
+    func testSplittingAWallKeepsTheRoomClosedAndSharesOutItsOpenings() throws {
+        var project = HouseProject(name: "Split")
+        let roomID = project.addRectangularRoom(name: "Den", center: .zero, width: 6, depth: 4)
+        let north = try XCTUnwrap(project.room(roomID)?.walls[0])
+        project.addOpening(Opening(kind: .window, offset: 1.0, width: 1.0), toWall: north.id)
+        project.addOpening(Opening(kind: .door, offset: 5.0, width: 0.8), toWall: north.id)
+        let areaBefore = try XCTUnwrap(project.room(roomID)).area
+
+        XCTAssertNil(project.splitWall(north.id, at: 1.2), "inside the window")
+        XCTAssertNil(project.splitWall(north.id, at: 0.05), "too close to the end")
+        let secondID = try XCTUnwrap(project.splitWall(north.id, at: 3.0))
+
+        let room = try XCTUnwrap(project.room(roomID))
+        XCTAssertEqual(room.walls.count, 5)
+        XCTAssertTrue(room.hasClosedPerimeter)
+        XCTAssertEqual(room.area, areaBefore, accuracy: 1e-9)
+        let first = try XCTUnwrap(project.wall(north.id)), second = try XCTUnwrap(project.wall(secondID))
+        XCTAssertEqual(first.length, 3, accuracy: 1e-9)
+        XCTAssertEqual(second.length, 3, accuracy: 1e-9)
+        XCTAssertEqual(first.end, second.start)
+        XCTAssertEqual(first.openings.map(\.kind), [.window])
+        XCTAssertEqual(second.openings.map(\.kind), [.door])
+        XCTAssertEqual(second.openings[0].offset, 2.0, accuracy: 1e-9, "now measured from the new corner")
+
+        // Pulling the new corner outwards makes a five-sided room that is bigger than before.
+        project.moveCorner(inRoom: roomID, from: first.end, to: first.end + Point2(0, -1))
+        let reshaped = try XCTUnwrap(project.room(roomID))
+        XCTAssertTrue(reshaped.hasClosedPerimeter)
+        XCTAssertEqual(reshaped.floorPolygon.count, 5)
+        XCTAssertGreaterThan(reshaped.area, areaBefore + 2.9)
+    }
+
+    func testFloorsKeepTheirOwnRoomsDevicesAndViews() throws {
+        var project = SampleHouse.make()
+        let groundRooms = project.floors[0].rooms.count, groundDevices = project.devices.count
+        let upstairs = project.addFloor(name: "Upstairs", copyingLayoutOf: 0)
+        XCTAssertEqual(upstairs, 1)
+        XCTAssertEqual(project.floors[1].rooms.count, groundRooms)
+        XCTAssertTrue(project.floors[1].rooms.allSatisfy { $0.furniture.isEmpty && $0.zoneList.isEmpty && $0.walls.allSatisfy { $0.openings.isEmpty } })
+        XCTAssertTrue(Set(project.floors[1].rooms.map(\.id)).isDisjoint(with: project.floors[0].rooms.map(\.id)), "copies get their own ids")
+        XCTAssertGreaterThan(project.floors[1].elevation, 2.4)
+
+        let scope = project.scope(forFloor: 1)
+        XCTAssertEqual(scope, .floor(project.floors[1].id))
+        XCTAssertEqual(project.scope(forFloor: 0), .wholeHouse)
+        XCTAssertEqual(project.rooms(in: scope).map(\.id), project.floors[1].rooms.map(\.id))
+        XCTAssertEqual(project.name(of: scope), "Upstairs")
+
+        // The same spot on the plan is a different room on each floor.
+        let below = try XCTUnwrap(project.roomID(at: Point2(0, 0), onFloor: 0))
+        let above = try XCTUnwrap(project.roomID(at: Point2(0, 0), onFloor: 1))
+        XCTAssertNotEqual(below, above)
+        XCTAssertEqual(project.floorIndex(for: .room(above)), 1)
+
+        // A device upstairs belongs to the upstairs view only.
+        project.devices.append(Device(name: "Landing Light", entityID: "light.landing", kind: .ceilingLight, roomID: above, position: .zero))
+        XCTAssertEqual(project.devices(in: scope).map(\.entityID), ["light.landing"])
+        XCTAssertEqual(project.devices(in: .wholeHouse).count, groundDevices)
+        var view = SavedView(name: "Upstairs", scope: scope, mode: .plan2D)
+        view.showRoomLabels = true
+        project.views.append(view)
+        XCTAssertEqual(project.controlPlacements(for: view).map(\.entityID), ["light.landing"])
+        XCTAssertEqual(Set(project.roomLabelPlacements(for: view).map(\.roomID)), Set(project.floors[1].rooms.map(\.id)))
+        XCTAssertNotNil(project.projection(for: view))
+
+        // An empty new floor, and a house file with two floors, both survive saving and reopening.
+        project.addFloor(name: "Attic")
+        XCTAssertTrue(project.floors[2].rooms.isEmpty)
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(reopened, project)
+
+        // Deleting the upstairs floor takes its rooms, device and view with it and leaves the ground floor alone.
+        let viewsBefore = project.views.count
+        project.deleteFloor(1)
+        XCTAssertEqual(project.floors.map(\.name), ["Ground Floor", "Attic"])
+        XCTAssertEqual(project.devices.count, groundDevices)
+        XCTAssertEqual(project.views.count, viewsBefore - 1)
+        XCTAssertEqual(project.floors[0].rooms.count, groundRooms)
+        // The last floor can never be deleted.
+        project.deleteFloor(1); project.deleteFloor(0)
+        XCTAssertEqual(project.floors.count, 1)
+    }
+
+    func testDeletingTheFirstFloorPromotesTheNextOne() throws {
+        var project = SampleHouse.make()
+        project.addFloor(name: "Upstairs", copyingLayoutOf: 0)
+        let upstairsID = project.floors[1].id
+        project.views.append(SavedView(name: "Up", scope: .floor(upstairsID), mode: .plan2D))
+        project.deleteFloor(0)
+        XCTAssertEqual(project.floors.map(\.id), [upstairsID])
+        XCTAssertEqual(project.views.map(\.name), ["Up"], "every ground-floor view went with its floor")
+        XCTAssertEqual(project.views[0].scope, .wholeHouse, "the remaining floor is now the first, so its view says so")
+        XCTAssertTrue(project.devices.isEmpty)
+    }
+
+    func testRoomViewsGoHomeToTheirOwnFloorOnTheDashboard() throws {
+        var project = HouseProject(name: "Two Floors")
+        let hall = project.addRectangularRoom(name: "Hall", center: .zero, width: 4, depth: 3)
+        project.addFloor(name: "Upstairs")
+        let bedroom = project.addRectangularRoom(name: "Bedroom", center: .zero, width: 4, depth: 3, floor: 1)
+        project.views = [SavedView(name: "Ground", scope: .wholeHouse, mode: .plan2D),
+                         SavedView(name: "Upstairs", scope: project.scope(forFloor: 1), mode: .plan2D),
+                         SavedView(name: "Hall", scope: .room(hall), mode: .plan2D),
+                         SavedView(name: "Bedroom", scope: .room(bedroom), mode: .plan2D)]
+        let exported = project.views.map {
+            ExportedView(view: $0, imageFileName: "\(slug($0.name)).jpg", imageHash: "h",
+                         controls: project.controlPlacements(for: $0), roomLabels: project.roomLabelPlacements(for: $0))
+        }
+        let files = HAExporter.files(project: project, views: exported).textFiles
+        XCTAssertTrue(try XCTUnwrap(files["cards/bedroom.yaml"]).contains("navigation_path: /mapper-home/upstairs"))
+        XCTAssertTrue(try XCTUnwrap(files["cards/hall.yaml"]).contains("navigation_path: /mapper-home/ground"))
+        XCTAssertTrue(try XCTUnwrap(files["cards/upstairs.yaml"]).contains("navigation_path: /mapper-home/bedroom"))
+        XCTAssertFalse(try XCTUnwrap(files["cards/upstairs.yaml"]).contains("/mapper-home/hall"))
+    }
+
+    func testTracingPictureScaleKeepsTheFirstPointFixed() {
+        // A 1000 × 500 pixel picture, starting at 1 cm per pixel: 10 m × 5 m.
+        var trace = TraceImage(fileName: "plan.png", origin: Point2(2, 3), pixelWidth: 1000, pixelHeight: 500, metresPerPixel: 0.01)
+        XCTAssertEqual(trace.bounds.max.x, 12, accuracy: 1e-9)
+        // Two points on it that are 4 m apart on the plan are really 8 m apart.
+        trace.setScale(from: Point2(4, 4), to: Point2(8, 4), realLength: 8)
+        XCTAssertEqual(trace.metresPerPixel, 0.02, accuracy: 1e-12)
+        XCTAssertEqual(trace.origin.x, 0, accuracy: 1e-9, "the picture grew away from the first point, which stayed at x = 4")
+        XCTAssertEqual(trace.origin.y, 2, accuracy: 1e-9)
+        XCTAssertEqual(trace.bounds.max.x, 20, accuracy: 1e-9)
+        // Nonsense input changes nothing.
+        let before = trace
+        trace.setScale(from: Point2(1, 1), to: Point2(1, 1), realLength: 3)
+        XCTAssertEqual(trace, before)
+    }
+}
+
+final class AnnotationTests: XCTestCase {
+
+    func testLabelsCanBeAddedFoundChangedCopiedAndDeleted() throws {
+        var project = SampleHouse.make()
+        project.addFloor(name: "Upstairs")
+        let id = try XCTUnwrap(project.addLabel("Fuse box", at: Point2(1, 1)))
+        let upstairs = try XCTUnwrap(project.addLabel("Loft hatch", at: Point2(1, 1), onFloor: 1))
+        XCTAssertNil(project.addLabel("Nowhere", at: .zero, onFloor: 7))
+
+        // The same spot holds a different label on each floor.
+        XCTAssertEqual(project.labelID(at: Point2(1.2, 1.05), onFloor: 0), id)
+        XCTAssertEqual(project.labelID(at: Point2(1.2, 1.05), onFloor: 1), upstairs)
+        XCTAssertNil(project.labelID(at: Point2(1, 2), onFloor: 0), "below the text")
+
+        project.updateLabel(id) { $0.text = "Fuse box (main)"; $0.textHeight = 0.5 }
+        XCTAssertEqual(project.label(id)?.text, "Fuse box (main)")
+        XCTAssertNotNil(project.labelID(at: Point2(1, 1.3), onFloor: 0), "bigger text covers more of the plan")
+
+        let copy = try XCTUnwrap(project.duplicateLabel(id))
+        XCTAssertNotEqual(copy, id)
+        XCTAssertEqual(project.floors[0].labelList.count, 2)
+        XCTAssertGreaterThan(try XCTUnwrap(project.label(copy)).position.y, 1)
+
+        // Labels survive saving and reopening, and deleting one leaves the others.
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(reopened, project)
+        project.deleteLabel(id)
+        XCTAssertNil(project.label(id))
+        XCTAssertEqual(project.floors[0].labelList.map(\.id), [copy])
+        XCTAssertEqual(project.floors[1].labelList.count, 1)
+    }
+
+    func testADimensionLineMeasuresAndSitsOutsideTheRoom() throws {
+        var project = HouseProject(name: "Dims")
+        project.addRectangularRoom(name: "Den", center: .zero, width: 6, depth: 4)      // x -3...3, y -2...2
+        // Along the top wall, in either direction, the line is set off above the room (y < -2), not inside it.
+        for (start, end) in [(Point2(-3, -2), Point2(3, -2)), (Point2(3, -2), Point2(-3, -2))] {
+            let id = try XCTUnwrap(project.addDimension(from: start, to: end))
+            let dimension = try XCTUnwrap(project.dimension(id))
+            XCTAssertEqual(dimension.length, 6, accuracy: 1e-9)
+            XCTAssertEqual(dimension.lineStart.y, -2.75, accuracy: 1e-9)
+            XCTAssertEqual(dimension.lineStart.x, start.x, accuracy: 1e-9)
+        }
+        XCTAssertNil(project.addDimension(from: Point2(1, 1), to: Point2(1.01, 1)), "too short to be a measurement")
+
+        // Clicking finds the drawn line, not the wall it measures.
+        let id = try XCTUnwrap(project.floors[0].dimensionList.first?.id)
+        XCTAssertNotNil(project.dimensionID(at: Point2(0, -2.8), onFloor: 0, tolerance: 0.1))
+        XCTAssertNil(project.dimensionID(at: Point2(0, -2), onFloor: 0, tolerance: 0.1))
+        XCTAssertNil(project.dimensionID(at: Point2(4, -2.75), onFloor: 0, tolerance: 0.1), "past the end of the line")
+
+        // Moving an end changes the length; changing the offset moves the line but not the length.
+        project.updateDimension(id) { $0.end = Point2(1, -2); $0.offset = 1 }
+        let changed = try XCTUnwrap(project.dimension(id))
+        XCTAssertEqual(changed.length, 4, accuracy: 1e-9)
+        XCTAssertEqual(abs(changed.lineStart.y - changed.start.y), 1, accuracy: 1e-9)
+
+        // A printed plan has to make room for annotations that stick out past the walls.
+        let plain = try XCTUnwrap(project.drawingBounds(of: .wholeHouse, includingAnnotations: false))
+        let with = try XCTUnwrap(project.drawingBounds(of: .wholeHouse, includingAnnotations: true))
+        XCTAssertLessThan(with.min.y, plain.min.y - 0.3)
+
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(reopened, project)
+        project.deleteDimension(id)
+        XCTAssertEqual(project.floors[0].dimensionList.count, 1)
+    }
+
+    func testHouseFilesFromBeforeAnnotationsStillOpen() throws {
+        // A saved floor with no "labels" or "dimensions" entries at all.
+        let project = SampleHouse.make()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as? [String: Any])
+        var floors = try XCTUnwrap(json["floors"] as? [[String: Any]])
+        floors[0].removeValue(forKey: "labels"); floors[0].removeValue(forKey: "dimensions"); floors[0].removeValue(forKey: "traceImage")
+        json["floors"] = floors
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(reopened.floors[0].labelList.isEmpty && reopened.floors[0].dimensionList.isEmpty)
+        XCTAssertEqual(reopened.floors[0].rooms.count, project.floors[0].rooms.count)
     }
 }

@@ -46,7 +46,8 @@ final class HouseDocument: ReferenceFileDocument {
     /// A frozen copy of everything, taken on the main thread; saving then happens in the background.
     func snapshot(contentType: UTType) throws -> ProjectPackage {
         // Only keep files the project still refers to (e.g. not a scan whose import was undone).
-        let textureNames = Set(project.textures.map(\.fileName)), scanNames = Set(project.scans.map(\.fileName))
+        let textureNames = Set(project.textures.map(\.fileName)).union(project.floors.compactMap(\.traceImage?.fileName))
+        let scanNames = Set(project.scans.map(\.fileName))
         return ProjectPackage(project: project,
                               textures: textures.filter { textureNames.contains($0.key) },
                               scans: scans.filter { scanNames.contains($0.key) })

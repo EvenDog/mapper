@@ -135,6 +135,18 @@ public func scanTransform(planCenter: Point2, centerHeight: Double, planAngle: D
 
 // MARK: - Converting a scan into rooms
 
+/// What changed in a house when a scan it already contains was sent again (see `updateFromScan`).
+public struct ScanUpdateReport: Equatable, Sendable {
+    public var devicesAdded = 0
+    public var devicesChanged = 0
+    public var devicesRemoved = 0
+    public var roomsAdded = 0
+    /// Notes from importing any brand-new rooms.
+    public var notes: [String] = []
+    public var nothingChanged: Bool { devicesAdded + devicesChanged + devicesRemoved + roomsAdded == 0 }
+    public init() {}
+}
+
 public struct ScanImportReport: Equatable, Sendable {
     /// Preview identifiers for highlighting uncertain measurements in the captured room.
     public var lowConfidenceIDs: Set<UUID> = []
@@ -295,6 +307,7 @@ public enum ScanImporter {
             var device = Device(name: marked.name, entityID: marked.entityID, kind: marked.kind, roomID: room.id,
                                 position: Point2(marked.position.x, marked.position.z) - center)
             device.height = max(0, marked.position.y - floorY)
+            device.scanDeviceID = marked.id
             if preservingIDs { device.id = marked.id }
             return device
         }
@@ -353,13 +366,13 @@ public enum ScanImporter {
 }
 
 public extension HouseProject {
-    /// Adds a scan's rooms to the ground floor and records the scan. Rooms scanned in one
+    /// Adds a scan's rooms to a floor (the first, unless `floor` says otherwise) and records the scan. Rooms scanned in one
     /// continuous session keep their relative positions; the whole batch is shifted so it
     /// lands beside any rooms that are already in the project instead of on top of them.
     @discardableResult
-    mutating func importScan(_ bundle: ScanBundle, originalFileName: String) -> ScanImportReport {
+    mutating func importScan(_ bundle: ScanBundle, originalFileName: String, floor: Int = 0) -> ScanImportReport {
         var (rooms, report) = ScanImporter.rooms(from: bundle, preservingOpeningIDs: false)
-        if let existing = floors[0].worldBounds,
+        if let existing = floors[floor].worldBounds,
            let incoming = rooms.compactMap(\.worldBounds).reduce(nil, { acc, b in acc?.union(b) ?? b }) as Bounds2? {
             let shift = Point2(existing.max.x - incoming.min.x + 1.0, existing.min.y - incoming.min.y)
             for i in rooms.indices { rooms[i].origin = rooms[i].origin + shift }
@@ -369,11 +382,117 @@ public extension HouseProject {
         let marked = zip(bundle.rooms, rooms).flatMap { ScanImporter.devices(from: $0, placedIn: $1) }
         devices += marked
         report.devicesImported = marked.count
-        floors[0].rooms += rooms
+        floors[floor].rooms += rooms
         // Whole seconds only: the project file stores dates to the second, so this keeps "save then reopen" exact.
         let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
         let recordID = scans.contains { $0.id == bundle.id } ? UUID() : bundle.id
         scans.append(ScanRecord(id: recordID, name: bundle.name, importedAt: now, fileName: originalFileName))
+        return report
+    }
+}
+
+// MARK: - Updating a house from a scan it already contains
+
+public extension HouseProject {
+    /// True when at least one room in the house came from this scan, so sending the scan again
+    /// should update those rooms rather than add them a second time.
+    func containsRooms(from bundle: ScanBundle) -> Bool {
+        let scanRoomIDs = Set(bundle.rooms.map(\.id))
+        return allRooms.contains { $0.scanRoomID.map(scanRoomIDs.contains) ?? false }
+    }
+
+    /// Brings in what changed on the phone since a scan was last imported, without touching the
+    /// rooms the house already has (their walls, furniture and position stay as edited on the Mac).
+    ///
+    /// `previous` is the same scan as it was the last time it was imported. Comparing the two shows
+    /// what was done on the phone in between, and only those changes are applied:
+    ///  - a device added on the phone is added here;
+    ///  - a device renamed, moved, re-typed or linked on the phone gets just that change, so an edit
+    ///    made on the Mac to anything else about it is kept;
+    ///  - a device deleted on the phone is deleted here;
+    ///  - a device or room deleted on the Mac is not brought back;
+    ///  - a room added to the scan on the phone is imported as a new room.
+    @discardableResult
+    mutating func updateFromScan(_ bundle: ScanBundle, previous: ScanBundle?, originalFileName: String) -> ScanUpdateReport {
+        var report = ScanUpdateReport()
+        var earlierRooms: [UUID: ScanRoom] = [:]
+        for room in previous?.rooms ?? [] { earlierRooms[room.id] = room }
+        var newRooms: [ScanRoom] = []
+
+        for scanRoom in bundle.rooms {
+            guard let room = allRooms.first(where: { $0.scanRoomID == scanRoom.id }) else {
+                // Not in the house. If it was in the earlier scan it was deleted on the Mac, so leave it out.
+                if earlierRooms[scanRoom.id] == nil { newRooms.append(scanRoom) }
+                continue
+            }
+            var earlierDevices: [UUID: ScanDevice] = [:]
+            for device in earlierRooms[scanRoom.id]?.devices ?? [] { earlierDevices[device.id] = device }
+
+            // Device positions are stored relative to their room, so converting the scanned room afresh gives
+            // positions that are still right however the room has been moved or turned on the Mac since.
+            var unused = ScanImportReport()
+            let converted = ScanImporter.devices(from: scanRoom, placedIn: ScanImporter.room(from: scanRoom, report: &unused))
+
+            for (marked, incoming) in zip(scanRoom.devices ?? [], converted) {
+                let earlier = earlierDevices[marked.id]
+                // Find the device this one became. Houses saved before devices remembered where they came from
+                // fall back to "same room, same kind, same name".
+                let index = devices.firstIndex { $0.scanDeviceID == marked.id }
+                    ?? devices.firstIndex { $0.scanDeviceID == nil && $0.roomID == room.id && $0.kind == marked.kind && $0.name == marked.name }
+                guard let index else {
+                    // No match. If the earlier scan had it, it was deleted on the Mac; otherwise it is new.
+                    if earlier == nil {
+                        var device = incoming
+                        device.roomID = room.id
+                        devices.append(device)
+                        report.devicesAdded += 1
+                    }
+                    continue
+                }
+                let before = devices[index]
+                devices[index].scanDeviceID = marked.id
+                if let earlier {
+                    // Apply only what changed on the phone.
+                    if earlier.name != marked.name { devices[index].name = marked.name }
+                    if earlier.kind != marked.kind { devices[index].kind = marked.kind }
+                    if earlier.entityID != marked.entityID { devices[index].entityID = marked.entityID }
+                    if earlier.position != marked.position {
+                        devices[index].position = incoming.position
+                        devices[index].height = incoming.height
+                        devices[index].roomID = room.id
+                        devices[index].furnitureID = nil
+                    }
+                } else if devices[index].entityID.isEmpty {
+                    // Nothing to compare with: the only safe change is filling in a missing Home Assistant link.
+                    devices[index].entityID = marked.entityID
+                }
+                var comparable = devices[index]
+                comparable.scanDeviceID = before.scanDeviceID
+                if comparable != before { report.devicesChanged += 1 }
+            }
+
+            // Devices that were in the earlier scan but are gone now were deleted on the phone.
+            let stillMarked = Set((scanRoom.devices ?? []).map(\.id))
+            for gone in earlierDevices.keys where !stillMarked.contains(gone) {
+                let count = devices.count
+                devices.removeAll { $0.scanDeviceID == gone }
+                report.devicesRemoved += count - devices.count
+            }
+        }
+
+        if !newRooms.isEmpty {
+            // Import just the new rooms the usual way (it places them beside the house and records the scan).
+            var additions = bundle
+            additions.rooms = newRooms
+            let imported = importScan(additions, originalFileName: originalFileName)
+            report.roomsAdded = imported.roomsImported
+            report.devicesAdded += imported.devicesImported
+            report.notes = imported.notes
+        } else if !report.nothingChanged {
+            // Record this version of the scan: it is what the next update will be compared against.
+            let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+            scans.append(ScanRecord(id: UUID(), name: bundle.name, importedAt: now, fileName: originalFileName))
+        }
         return report
     }
 }

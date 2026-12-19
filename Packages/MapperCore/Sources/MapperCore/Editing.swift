@@ -125,13 +125,20 @@ public extension HouseProject {
             }
         }
         for f in copy.furniture.indices { copy.furniture[f].id = UUID() }
+        // The copy's zones follow nothing until they are linked again, like duplicated devices.
+        copy.zoneList = copy.zoneList.map { var zone = $0; zone.id = UUID(); zone.entityID = ""; return zone }
         floors[p.floor].rooms.append(copy)
         return copy.id
     }
 
-    /// The room whose floor contains a point (house coordinates), if any.
-    func roomID(at world: Point2) -> UUID? {
-        allRooms.last { polygonContains($0.floorPolygon, $0.toLocal(world)) }?.id
+    /// The room on the first floor whose floor contains a point (house coordinates), if any.
+    func roomID(at world: Point2) -> UUID? { roomID(at: world, onFloor: 0) }
+
+    /// The room on one floor whose floor contains a point. Rooms on different floors sit above each
+    /// other on the plan, so the floor has to be named.
+    func roomID(at world: Point2, onFloor floor: Int) -> UUID? {
+        guard floors.indices.contains(floor) else { return nil }
+        return floors[floor].rooms.last { polygonContains($0.floorPolygon, $0.toLocal(world)) }?.id
     }
 
     /// How far to nudge a room so that it sits flush against a neighbour: when one of its walls is
@@ -536,10 +543,9 @@ public extension HouseProject {
 
     /// The devices that belong in a view: everything for the whole house, or one room's devices.
     func devices(in scope: ViewScope) -> [Device] {
-        switch scope {
-        case .wholeHouse: return devices.filter { worldPosition(of: $0) != nil }
-        case .room(let id): return devices.filter { deviceRoomID($0) == id }
-        }
+        // Devices belong to rooms, so "the devices in a view" are those in the rooms it shows.
+        let roomIDs = Set(rooms(in: scope).map(\.id))
+        return devices.filter { deviceRoomID($0).map(roomIDs.contains) ?? false }
     }
 
     /// The room a device is in (through its furniture if it is attached to some).
@@ -558,11 +564,17 @@ public extension HouseProject {
         var seen: [String: Int] = [:]
         for d in devices {
             if d.entityID.isEmpty { out.append("\(d.name): no entity ID yet") }
-            else if !d.hasValidEntityID { out.append("\(d.name): “\(d.entityID)” is not a valid light.* or switch.* entity ID") }
+            else if !d.hasValidEntityID { out.append("\(d.name): “\(d.entityID)” is not a valid \(d.kind.entityHint) entity ID") }
             if worldPosition(of: d) == nil { out.append("\(d.name): not assigned to a room") }
             seen[d.entityID, default: 0] += 1
         }
         for (id, n) in seen where n > 1 && !id.isEmpty { out.append("\(id) is mapped \(n) times") }
+        for room in allRooms {
+            for zone in room.zoneList {
+                if zone.entityID.isEmpty { out.append("Zone \(zone.name): no entity ID yet") }
+                else if !zone.hasValidEntityID { out.append("Zone \(zone.name): “\(zone.entityID)” is not an on/off entity (\(Zone.entityHint))") }
+            }
+        }
         return out.sorted()
     }
 }

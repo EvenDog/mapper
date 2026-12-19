@@ -34,6 +34,15 @@ public struct PlanOptions: Sendable {
     public var showDevices = true
     public var showRoomLabels = true
     public var showGrid = true
+    /// Draw the floor's tracing picture (a floor plan to draw over) underneath everything. Off for exported pictures.
+    public var showTraceImage = true
+    /// Another floor to draw very faintly underneath (the editor shows the floor below as a guide), by its index.
+    public var underlayFloor: Int?
+    /// Draw the zones (glow areas) as tinted shapes with their names. Off for exported pictures.
+    public var showZones = true
+    public var showFurniture = true
+    /// Draw the text labels and dimension lines added to the plan. Off for dashboard pictures.
+    public var showAnnotations = true
     /// Rooms outside the scope are drawn faintly instead of being left out (used by the editor's single-room view).
     public var ghostOtherRooms = false
     public init() {}
@@ -52,8 +61,19 @@ public struct PlanRenderer {
 
     /// Draws the plan. `visible` is the part of the drawing surface that needs painting (used for the grid).
     public func draw(in ctx: CGContext, transform t: PlanTransform, options: PlanOptions, visible: CGRect) {
-        guard let floor = project.floors.first else { return }
+        guard let floor = project.floor(for: options.scope) else { return }
+        if options.showTraceImage, let trace = floor.traceImage, !trace.isHidden { drawTraceImage(ctx, t, trace) }
         if options.showGrid { drawGrid(ctx, t, options, visible) }
+        // The floor below, as a pale outline to line walls up with.
+        if let index = options.underlayFloor, project.floors.indices.contains(index) {
+            ctx.saveGState()
+            ctx.setAlpha(0.16)
+            var plain = options; plain.selection = []; plain.showWallLengths = false
+            for room in project.floors[index].rooms {
+                for wall in room.walls { drawWall(ctx, t, room, wall, sharedGap: nil, options: plain) }
+            }
+            ctx.restoreGState()
+        }
 
         let shared = floor.sharedWalls()
         var sharedGap: [UUID: Double] = [:]      // wall id → distance to its partner
@@ -69,7 +89,10 @@ public struct PlanRenderer {
             ctx.saveGState()
             if !inScope(room) { ctx.setAlpha(0.25) }
             drawFloor(ctx, t, room)
-            for item in room.furniture.sorted(by: { $0.elevation + $0.size.height < $1.elevation + $1.size.height }) {
+            if options.showZones {
+                for zone in room.zoneList { drawZone(ctx, t, room, zone, selected: options.selection.contains(zone.id)) }
+            }
+            for item in room.furniture.sorted(by: { $0.elevation + $0.size.height < $1.elevation + $1.size.height }) where options.showFurniture {
                 drawFurniture(ctx, t, room, item, selected: options.selection.contains(item.id))
             }
             ctx.restoreGState()
@@ -90,20 +113,78 @@ public struct PlanRenderer {
             for room in rooms where inScope(room) { drawRoomLabel(ctx, t, room, options) }
         }
         if options.showDevices {
-            for device in project.devices {
+            // Only devices in the rooms being shown: this floor's, or the one room in a single-room view.
+            for device in project.devices(in: options.scope) {
                 guard let world = project.worldPosition(of: device) else { continue }
-                if case .room(let id) = options.scope, project.deviceRoomID(device) != id { continue }
                 drawDevice(ctx, at: t.toView(Point2(world.x, world.z)), device: device,
                            selected: options.selection.contains(device.id))
             }
         }
+        // Notes and measurements go on top of everything. They belong to the floor, so a single-room view shows them too.
+        if options.showAnnotations {
+            for dimension in floor.dimensionList {
+                drawDimensionLine(ctx, t, dimension, units: options.units, selected: options.selection.contains(dimension.id))
+            }
+            for label in floor.labelList { drawLabel(ctx, t, label, selected: options.selection.contains(label.id)) }
+        }
+    }
+
+    /// Draws a text label. Its size is in metres, so it grows and shrinks with the plan and prints to scale.
+    private func drawLabel(_ ctx: CGContext, _ t: PlanTransform, _ label: PlanLabel, selected: Bool) {
+        let size = max(4, CGFloat(label.textHeight * t.scale))
+        let center = t.toView(label.position)
+        drawText(ctx, label.text.isEmpty ? " " : label.text, center: center, size: size, color: label.color.cgColor, bold: label.isBold,
+                 background: label.hasBackground ? CGColor(gray: 1, alpha: 0.85) : nil)
+        if selected {
+            let half = label.halfSize
+            let rect = CGRect(x: center.x - half.x * t.scale, y: center.y - half.y * t.scale, width: half.x * 2 * t.scale, height: half.y * 2 * t.scale)
+            ctx.setStrokeColor(Self.highlight); ctx.setLineWidth(1.5); ctx.setLineDash(phase: 0, lengths: [4, 3])
+            ctx.stroke(rect); ctx.setLineDash(phase: 0, lengths: [])
+        }
+    }
+
+    /// Draws a dimension line the way a builder's drawing does: two thin "witness" lines out from the
+    /// measured points, a line between them with a slash at each end, and the length in the middle.
+    private func drawDimensionLine(_ ctx: CGContext, _ t: PlanTransform, _ dimension: DimensionLine, units: UnitSystem, selected: Bool) {
+        let color = selected ? Self.highlight : CGColor(srgbRed: 0.16, green: 0.18, blue: 0.22, alpha: 1)
+        let a = t.toView(dimension.start), b = t.toView(dimension.end)
+        let p = t.toView(dimension.lineStart), q = t.toView(dimension.lineEnd)
+        let length = hypot(q.x - p.x, q.y - p.y)
+        guard length > 0.5 else { return }
+        let along = CGPoint(x: (q.x - p.x) / length, y: (q.y - p.y) / length)
+        // Which way the witness lines run (from the measured point towards the dimension line).
+        let side: CGFloat = dimension.offset < 0 ? -1 : 1
+        let out = CGPoint(x: -along.y * side, y: along.x * side)
+        ctx.setStrokeColor(color); ctx.setLineWidth(selected ? 1.5 : 1)
+        // Witness lines stop a little short of the measured point and run a little past the dimension line.
+        for (from, to) in [(a, p), (b, q)] {
+            ctx.move(to: CGPoint(x: from.x + out.x * 3, y: from.y + out.y * 3))
+            ctx.addLine(to: CGPoint(x: to.x + out.x * 5, y: to.y + out.y * 5))
+        }
+        ctx.move(to: p); ctx.addLine(to: q)
+        ctx.strokePath()
+        // The slashes at each end (at 45° to the line).
+        ctx.setLineWidth(selected ? 2.5 : 2)
+        let slash = CGPoint(x: (along.x + out.x) * 4.5, y: (along.y + out.y) * 4.5)
+        for end in [p, q] {
+            ctx.move(to: CGPoint(x: end.x - slash.x, y: end.y - slash.y)); ctx.addLine(to: CGPoint(x: end.x + slash.x, y: end.y + slash.y))
+        }
+        ctx.strokePath()
+        drawText(ctx, LengthFormatter.string(dimension.length, units: units), center: CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2),
+                 size: 11, color: color, bold: true, background: CGColor(gray: 1, alpha: 0.92))
     }
 
     // MARK: Pieces
 
+    /// The size of one grid square in metres: 1 foot (imperial) or 0.5 m (metric).
+    /// The editor's "Snap to Grid" uses the same number, so things land exactly on the drawn lines.
+    public static func gridStep(units: UnitSystem) -> Double {
+        units == .imperial ? LengthFormatter.metresPerFoot : 0.5
+    }
+
     private func drawGrid(_ ctx: CGContext, _ t: PlanTransform, _ options: PlanOptions, _ visible: CGRect) {
-        // One grid square = 1 foot (imperial) or 0.5 m (metric); every 5th/2nd line is a little darker.
-        let step = options.units == .imperial ? LengthFormatter.metresPerFoot : 0.5
+        // Every 5th line (imperial) or 2nd line (metric) is a little darker.
+        let step = Self.gridStep(units: options.units)
         let major = options.units == .imperial ? 5 : 2
         guard step * t.scale > 6 else { return }      // too zoomed out: lines would be a grey smear
         let a = t.toWorld(CGPoint(x: visible.minX, y: visible.minY)), b = t.toWorld(CGPoint(x: visible.maxX, y: visible.maxY))
@@ -166,8 +247,9 @@ public struct PlanRenderer {
         }
     }
 
-    private func drawFurniture(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ item: Furniture, selected: Bool) {
-        let m = roomTransform(t, room).translatedBy(x: item.position.x, y: item.position.y).rotated(by: item.rotation)
+    /// Draws a piece of furniture as seen from above. `m` converts the piece's own metres (centre at 0,0)
+    /// into drawing coordinates. Shared by the plan and by the picture gallery in the Mac editor's tool rail.
+    public static func drawFurnitureParts(_ ctx: CGContext, _ item: Furniture, transform m: CGAffineTransform) {
         let catalog = FurnitureCatalog.item(item.kind)
         // Draw low parts first so taller parts (cushions, lamp shades) end up on top, as seen from above.
         for part in catalog.parts(for: item).sorted(by: { $0.center.y + $0.size.y / 2 < $1.center.y + $1.size.y / 2 }) {
@@ -180,6 +262,11 @@ public struct PlanRenderer {
             ctx.addPath(path); ctx.setFillColor(color.cgColor); ctx.fillPath()
             ctx.addPath(path); ctx.setStrokeColor(color.adjusted(-0.25).cgColor); ctx.setLineWidth(0.8); ctx.strokePath()
         }
+    }
+
+    private func drawFurniture(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ item: Furniture, selected: Bool) {
+        let m = roomTransform(t, room).translatedBy(x: item.position.x, y: item.position.y).rotated(by: item.rotation)
+        Self.drawFurnitureParts(ctx, item, transform: m)
         if selected {
             let outline = CGMutablePath()
             outline.addRect(CGRect(x: -item.size.width / 2, y: -item.size.depth / 2, width: item.size.width, height: item.size.depth), transform: m)
@@ -213,7 +300,7 @@ public struct PlanRenderer {
 
         // A shared wall is two halves. When the neighbour's half is on the picture too, a door that opens
         // away from this room hangs on the neighbour's face: the far side of BOTH halves, not of this one.
-        let neighbourIsDrawn = options.scope == .wholeHouse || options.ghostOtherRooms
+        let neighbourIsDrawn = !options.scope.isRoom || options.ghostOtherRooms
         let farFace = neighbourIsDrawn ? max(thickness, sharedGap ?? thickness) : thickness
         for opening in wall.openings {
             // Keep both wall cutouts, but give the active room the swing symbol.
@@ -228,7 +315,9 @@ public struct PlanRenderer {
 
         if options.showWallLengths, wall.length * t.scale > 60 {
             // Length label: outside the room where there is space, inside for a wall shared with a neighbour.
-            let mid = view(wall.midpoint + out * (sharedGap == nil ? thickness + 0.26 : -0.26))
+            // (On a small-scale print 0.26 m is only a few points, so a shared wall's two labels are kept at least
+            // 26 points off the wall to stop them printing on top of each other.)
+            let mid = view(wall.midpoint + out * (sharedGap == nil ? thickness + 0.26 : -max(0.26, 26 / t.scale)))
             drawText(ctx, LengthFormatter.string(wall.length, units: options.units), center: mid, size: 10.5,
                      color: selected ? Self.highlight : CGColor(gray: 0.25, alpha: 1), bold: selected,
                      background: CGColor(gray: 1, alpha: 0.75))
@@ -347,19 +436,42 @@ public struct PlanRenderer {
                  color: CGColor(gray: 0.3, alpha: 1), bold: false, background: CGColor(gray: 1, alpha: 0.7))
     }
 
+    /// The tracing picture, stretched over the rectangle it covers on the plan and faded by its opacity.
+    private func drawTraceImage(_ ctx: CGContext, _ t: PlanTransform, _ trace: TraceImage) {
+        guard let data = textures[trace.fileName], let image = TextureFactory.image(from: data, cacheKey: trace.fileName) else { return }
+        let a = t.toView(trace.bounds.min), b = t.toView(trace.bounds.max)
+        let rect = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+        ctx.saveGState()
+        ctx.setAlpha(trace.opacity)
+        // The drawing surface has y pointing down, which would draw a picture upside-down, so flip it back within its own rectangle.
+        ctx.translateBy(x: rect.minX, y: rect.maxY); ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
+        ctx.restoreGState()
+    }
+
+    /// A zone on the plan: its shape tinted in its colour with a dashed edge, and its name in the middle.
+    private func drawZone(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ zone: Zone, selected: Bool) {
+        let points = zone.points.map { t.toView(room.toWorld($0)) }
+        guard points.count >= 3 else { return }
+        var tint = zone.color; tint.a = 0.28
+        fillPolygon(ctx, points, tint.cgColor)
+        strokePolygon(ctx, points, selected ? Self.highlight : zone.color.adjusted(-0.25).cgColor, width: selected ? 2.5 : 1.5, dash: [5, 4])
+        let middle = points.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        drawText(ctx, zone.name, center: CGPoint(x: middle.x / CGFloat(points.count), y: middle.y / CGFloat(points.count)), size: 10,
+                 color: selected ? Self.highlight : CGColor(gray: 0.2, alpha: 1), bold: selected, background: CGColor(gray: 1, alpha: 0.6))
+    }
+
     private func drawDevice(_ ctx: CGContext, at p: CGPoint, device: Device, selected: Bool) {
         let r: CGFloat = 9
         let circle = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-        ctx.setFillColor(CGColor(srgbRed: 1, green: 0.76, blue: 0.03, alpha: 1))
+        ctx.setFillColor(device.kind.group.color.cgColor)       // each family of device has its own colour
         ctx.fillEllipse(in: circle)
         ctx.setStrokeColor(selected ? Self.highlight : CGColor(gray: 0.15, alpha: 1))
         ctx.setLineWidth(selected ? 3 : 1.2)
         ctx.strokeEllipse(in: circle)
-        // A one-letter hint of the device type: C(eiling), L(amp/light), P(lug), S(witch).
-        let letter: String = switch device.kind {
-        case .ceilingLight: "C"; case .lamp, .light: "L"; case .plug: "P"; case .wallSwitch: "S"
-        }
-        drawText(ctx, letter, center: p, size: 10, color: CGColor(gray: 0.1, alpha: 1), bold: true, background: nil)
+        // A short hint of the device type: C(eiling), L(amp/light), P(lug), S(witch), Mo(tion), Lo(ck)…
+        let letters = device.kind.planLetter
+        drawText(ctx, letters, center: p, size: letters.count > 1 ? 8 : 10, color: CGColor(gray: 0.1, alpha: 1), bold: true, background: nil)
     }
 
     // MARK: Drawing helpers

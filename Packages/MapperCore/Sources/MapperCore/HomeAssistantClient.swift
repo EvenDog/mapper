@@ -1,12 +1,12 @@
 // HomeAssistantClient.swift
-// Talks to Home Assistant's web API: lists your lights and switches, and can flip one on or off
+// Talks to Home Assistant's web API: lists the entities Mapper can use, and can flip a light or switch on or off
 // (used by the phone's "blink to identify"). It needs your Home Assistant address and a
 // long-lived access token; the apps keep the token in the Keychain and pass it in here.
 // The token is only ever sent to the address you entered, and never appears in error messages.
 
 import Foundation
 
-/// One light or switch as Home Assistant reports it.
+/// One entity (a light, sensor, lock…) as Home Assistant reports it.
 public struct HomeAssistantEntity: Identifiable, Hashable, Sendable, Decodable {
     /// Home Assistant's own name for it, e.g. "light.kitchen_ceiling".
     public var entityID: String
@@ -19,6 +19,11 @@ public struct HomeAssistantEntity: Identifiable, Hashable, Sendable, Decodable {
     public init(entityID: String, state: String, name: String) {
         self.entityID = entityID; self.state = state; self.name = name
     }
+
+    /// The entity's type: the part before the dot ("light" in "light.kitchen").
+    public var domain: String { entityID.split(separator: ".").first.map(String.init) ?? "" }
+    /// Only lights and switches may be blinked: flipping a lock or a garage door to identify it would be a bad idea.
+    public var canBlink: Bool { ["light", "switch"].contains(domain) }
 
     // Home Assistant's JSON uses different field names and nests the display name, so we read it by hand.
     private enum Keys: String, CodingKey { case entity_id, state, attributes }
@@ -55,11 +60,11 @@ public struct HomeAssistantClient: Sendable {
         self.baseURL = baseURL; self.token = token; self.session = session
     }
 
-    /// Your lights and switches (smart plugs are switches in Home Assistant), sorted by name.
+    /// Every entity of a type Mapper can place (lights, switches, sensors, locks, cameras…), sorted by name.
     public func entities() async throws -> [HomeAssistantEntity] {
         let data = try await send(path: "/api/states", body: nil)
         return try JSONDecoder().decode([HomeAssistantEntity].self, from: data)
-            .filter { $0.entityID.hasPrefix("light.") || $0.entityID.hasPrefix("switch.") }
+            .filter { DeviceKind.allDomains.contains($0.domain) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 

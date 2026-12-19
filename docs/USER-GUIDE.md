@@ -23,15 +23,17 @@ filename in Files. Area totals sum the rooms, including any overlap.
 The interactive model includes manual placement changes. The optional RoomPlan USDZ uses the
 original capture, so use the scan file when transferring corrected placements.
 
-### Marking lights, switches and plugs (optional)
+### Marking devices (optional)
 
-- **While scanning:** aim the white **+** at the device, tap **Mark Device** and pick its kind.
+- **While scanning:** aim the white **+** at the device, tap **Mark Device**, pick a family
+  (Lights and Power, Sensors, Climate and Comfort, Security, Media and Cleaning) and then its kind.
   It lands on the wall, ceiling, floor or furniture RoomPlan has already outlined.
 - **Afterwards:** on a house, tap the lightbulb beside a room. Tap the plan to add a device,
   tap a marker to change it, drag a marker to move it.
-- **Linking:** in a device's sheet, **Choose from Home Assistant** lists your real lights and
-  switches (it asks once for your Home Assistant address and a long-lived access token, kept in
-  the iPhone's Keychain). The bolt blinks the real device so you can tell which one it is.
+- **Linking:** in a device's sheet, **Choose from Home Assistant** lists the real entities
+  that suit that kind of device: a lock only offers locks (it asks once for your Home Assistant address
+  and a long-lived access token, kept in the iPhone's Keychain). For lights and switches, the bolt
+  blinks the real device so you can tell which one it is. Nothing else can be blinked.
 
 Marked devices travel inside the scan file and are placed in their rooms when the Mac imports it.
 
@@ -44,6 +46,15 @@ checked with automated tests, the simulator and a fake Home Assistant only.
 (or **Save & Send to Mac** when reviewing a room) and pick the Mac. The Mac asks before
 importing. The phone remembers the Mac for next time. The transfer is not encrypted and stays
 on your local network. Not yet tested from a real iPhone.
+
+**Adding a device later:** you don't rescan the room. On the phone, open the house, tap the
+lightbulb beside the room, tap the plan where the new device is, then **Send to Mac** again. When
+the Mac's house already has rooms from that scan, the prompt's button reads **Update** instead of
+**Add to**, and only what changed on the phone comes across: new devices are added, ones you
+moved, renamed or linked on the phone are updated, ones you deleted on the phone are removed, and
+any newly scanned rooms are added. Rooms you already had keep their walls, furniture and position
+exactly as you edited them on the Mac, and anything you deleted on the Mac stays deleted. One Undo
+(⌘Z) reverses the whole update. The same happens with **File → Import Scan…**.
 
 Other ways:
 Use the share button on a house: **AirDrop** to the Mac, **Save to Files** (including iCloud
@@ -61,7 +72,15 @@ The window has three parts: the **list** of rooms, devices and dashboard views o
 The switch at the top chooses **2D Plan**, **3D Model** or **Dashboard**; the menu beside it
 chooses the whole house or one room. 2D and 3D show the same house — change one and the other follows.
 
-- **Drawing walls** — choose **Build → Draw Walls**, then click each corner of the room in turn.
+The **toolbar** above the canvas holds the tools as icons; rest the mouse on one to see its name.
+From left to right: Undo and Redo; the drawing tools (Select, Hand, Draw Walls, Draw Rectangular Room,
+Door, Window, Plain Opening, Zone, Tape Measure); Furniture and Device; Duplicate, Rotate, Delete and
+Arrange for whatever is selected; view options (Grid, Snap to Grid and Measurements in 2D; Move, Cutaway,
+Ceilings and Save as Dashboard View in 3D); Zoom Out, Zoom In and Zoom to Fit; Import Scan and
+Export Dashboard. Buttons that don't apply right now are dimmed. To put the toolbar down the left
+side instead, choose **Mapper → Settings… → General → Toolbar → Left**.
+
+- **Drawing walls** — choose the **Draw Walls** tool, then click each corner of the room in turn.
   - The line snaps to existing corners, to 45° and 90° angles, and into line with other corners
     (a dotted guide shows when). Hold **Option** to draw at any angle.
   - For an exact wall, point the mouse the way the wall should go, type its length
@@ -72,23 +91,45 @@ chooses the whole house or one room. 2D and 3D show the same house — change on
   - **Delete** removes the last corner; **Esc** cancels.
   - To make a new room share a wall with its neighbour, snap its corners to the *outer* corners of
     the neighbour's wall.
-  - **Build → Draw Rectangular Room** still drags out a simple box.
+  - The **Draw Rectangular Room** tool still drags out a simple box.
 - **Dimensions** — measurements on the plan are clickable: click the number, type a new one,
   press Return.
   - A wall's length label resizes the wall.
   - Select a piece of **furniture** to see its gap to the wall on each side; typing a gap slides
     the furniture to that distance.
   - Select a **door or window** to see its distance from each end of the wall and its width.
+- **Selecting several things** — furniture and devices can be selected together. Drag a box
+  across them, or **Shift-click** to add or remove one; **⌘A** selects everything in view.
+  - Drag any one of them to move the whole group; the arrow keys nudge it.
+  - **Arrange** on the toolbar lines the group up (left, right, top, bottom or centres), spaces
+    three or more evenly, or flips it left-to-right or top-to-bottom. Flipping also swaps the side
+    of an L-shaped desk or sectional sofa.
+  - **⌘C / ⌘V** copy and paste. Pasting puts the copies beside the originals; click another room
+    first and they go into the middle of that room instead. It works between house windows too.
+    A copied device is not linked to Home Assistant, so two devices never share one entity.
+  - Duplicate, Rotate 90° and Delete act on the whole group.
+- **Handles** — a piece of furniture selected on its own shows four square corner handles and a
+  round knob in front of it. Drag a corner to resize (the opposite corner stays put); drag the knob
+  to turn it in 15° steps, or hold **Option** for any angle.
+- **Moving around the plan** — two-finger scroll, or hold **Space** and drag, or use the **Hand**
+  tool. (Dragging empty space with Select now draws a selection box instead of sliding the plan.)
+- **Tape measure** — choose the **Tape Measure** tool, click where to measure from, then where to
+  measure to. The ends catch corners and wall faces, so wall-to-wall distances are exact. It only
+  reads a distance; it never changes the house. Click again to measure something else; **Esc** finishes.
+- **Grid and snapping** — **Grid** shows or hides the grid lines (1 ft squares, or 0.5 m in metric).
+  With **Snap to Grid** on, rooms, corners and furniture you draw or drag land on the grid lines;
+  off, they land on the nearest inch or centimetre.
 - **Rooms and walls** — select and drag in the plan, or type exact numbers in the inspector:
   wall length, height, thickness. Dragging a room near another snaps them together; walls that
   end up back-to-back become one *shared* wall, and a door placed in it appears in both rooms.
-- **Doors and windows** — pick a type from **Build → Door** or **Build → Window**, then click the
+- **Doors and windows** — click the **Door** or **Window** tool, pick a type, then click the
   wall. Doors: hinged, double (French), sliding glass, pocket, bifold, barn, garage. Windows: fixed
   (picture), single/double-hung, casement, sliding. In the inspector you can change the style,
   flip the hinge side, make a door swing out of the room, set width, height, sill height and
   position, or reset to that style's standard size. Each style has its own plan symbol and 3D shape.
-- **Furniture** — add from the library (sofas, chairs, tables, desks, beds, dressers, cabinets,
-  shelving, appliances, lamps), then move, rotate, resize by number, recolour, duplicate or delete.
+- **Furniture** — click the **Furniture** tool to open a picture gallery with a search box (sofas,
+  chairs, tables, desks, beds, dressers, cabinets, shelving, appliances, lamps), click a piece,
+  then click where it goes. Afterwards you can move, rotate, resize by number, recolour, duplicate or delete.
   Some pieces are *adjustable*: select one and use the **Shape** section of the inspector. An
   L-shaped desk or sectional sofa lets you choose which side the return/chaise is on and how deep
   each part is; sofas, beds, shelving, dressers, cabinets, wardrobes and kitchen counters let you
@@ -102,19 +143,126 @@ chooses the whole house or one room. 2D and 3D show the same house — change on
 - **Units** — feet and inches or metric; type either (`12' 6"`, `3.8m`).
 - **Undo / redo** — ⌘Z / ⇧⌘Z. **Saving** is automatic, like other Mac document apps.
 
+### Floors
+
+A new house has one floor. To add another, choose **Add → Floor…** at the bottom of the list on the
+left (or **Add Floor…** in the panel on the right when nothing is selected). You are asked how it
+should start:
+
+- **Copy Layout** gives it the same rooms as the floor below as bare walls (no doors, windows,
+  furniture or devices), ready to rearrange.
+- **Start Empty** gives a blank floor. The floor below shows through faintly so you can line walls up.
+
+Switch floors with the **Showing** menu in the title bar, which lists each floor with its rooms
+beneath it. The list on the left, the plan and the 3D model all show the chosen floor. Rename or
+delete floors in the right-hand panel when nothing is selected; deleting a floor also deletes its
+rooms, devices and dashboard views (Undo brings them back). A scan you import joins the floor
+being shown. Each floor gets its own dashboard views; a room view's home button goes back to the
+view of its own floor.
+
+### Adding a corner to a wall
+
+To put a jog, bay or angled section into a room, **double-click the wall** where the corner
+should go (or select the wall and click **Add a Corner in the Middle**). The wall becomes two
+walls; drag the square handle on the new corner to reshape the room. Doors and windows stay on
+their half. A corner can't go inside a door or window.
+
+### Tracing over an existing floor plan
+
+If you have a picture of a floor plan (a scan, photo or screenshot), you can draw over it:
+
+1. Click empty space so nothing is selected, then **Import Floor-Plan Picture…** in the panel on the right.
+2. Mapper switches to **Set Scale**: click the two ends of something whose real length you know
+   (a long wall is best), then type that length. The picture is resized so the plan is true to size.
+3. Draw walls over it with **Draw Walls**. Adjust **Strength** to fade the picture, or untick **Show**.
+
+Each floor has its own picture. It is saved with the house and never appears in exports.
+
+### Labels, dimension lines and layers
+
+- **Label** (the *Aa* button in the tool rail): click where the text should go and type it.
+  Drag a label to move it, double-click it to retype it, and use the panel on the right for its
+  size, colour, bold and backing. Text size is a real height on the plan, so it zooms and prints
+  with the drawing.
+- **Dimension Line** (next to the tape measure): click the two ends of what you want measured.
+  Unlike the tape measure, the measurement stays on the plan. It catches corners and walls.
+  Drag the line to move it nearer or further away, drag a square end handle to measure to a
+  different point, or use **Flip to the Other Side**.
+- **Layers** (the stacked-squares button): untick furniture, devices, zones, room names, labels
+  and dimension lines, or the tracing picture to hide them while you work. Hidden things can't be
+  clicked or selected, but they are still saved and exported. The button stays lit while
+  anything is hidden.
+
+Labels and dimension lines belong to a floor and are fixed to the spot where you put them: if you
+move a room, move its labels too. They never appear on the Home Assistant dashboard.
+
+### Printing a plan to scale (PDF or PNG)
+
+Choose **File → Export Plan as PDF or PNG…** (⇧⌘P), or the printer button in the tool rail.
+The sheet shows the page as it will come out. Choose:
+
+- **Show**: a whole floor or one room.
+- **Paper** and **Direction** (Automatic turns the page whichever way fits best).
+- **Scale**:
+  - *Best fit, one page* picks the largest scale found on an architect's ruler that fits
+    (such as 1/4" = 1', or 1:50 in metric).
+  - *Fill the page* makes the plan as big as the page allows, at whatever scale that is.
+  - *An exact scale* from the list keeps that scale and spreads the plan over as many pages as
+    it needs, to tape together. Each page says which row and column it is.
+- **Include**: furniture, wall lengths, room names, labels and dimension lines, device markers,
+  zones, grid.
+- **Title strip**: the house and floor name, the scale and a scale bar along the bottom.
+
+**Save PDF…** is best for printing: print it at 100% ("Actual size", not "Fit to page") and a
+ruler on the paper reads true. **Save PNG…** makes one picture of the whole plan.
+
 ### Home Assistant devices
 
-1. Optional: **Mapper → Settings…**, enter your Home Assistant address and a *long-lived access
+1. Optional: **Mapper → Settings… → Home Assistant**, enter your Home Assistant address and a *long-lived access
    token* (create one in Home Assistant under your profile → Security). The token is kept in the
    Mac's Keychain and never written into projects or exports.
 2. Add a device, choose its room, and pick its entity — search the live list when connected, or
-   type an ID such as `light.kitchen_ceiling` when offline. Only `light.` and `switch.` entities
-   are supported in this version.
+   type an ID such as `light.kitchen_ceiling` when offline. The Device button opens a gallery of
+   kinds in five families, and each kind accepts its own entity types:
+
+   | Family | Kinds | Entity types | On the dashboard |
+   |---|---|---|---|
+   | Lights and Power | ceiling light, lamp, light, plug, switch | `light.` `switch.` | tap switches it |
+   | Sensors | motion, door/window, leak, smoke | `binary_sensor.` | icon; tap opens details |
+   | Sensors | temperature, humidity | `sensor.` | shows the reading as text |
+   | Climate and Comfort | thermostat | `climate.` | shows the current temperature |
+   | Climate and Comfort | fan, blind/shade | `fan.` `switch.` / `cover.` | tap switches it |
+   | Security | lock, garage door | `lock.` / `cover.` | tap opens details (see below) |
+   | Security | camera, doorbell | `camera.` / `binary_sensor.` `event.` | tap opens details (live picture for a camera) |
+   | Media and Cleaning | TV, speaker, robot vacuum | `media_player.` / `vacuum.` | tap opens details |
+
+   Markers on the plan are coloured by family and carry a short letter code (Lo = lock, Mo = motion…).
 3. Drag the device's marker to where the control should appear; it's independent of furniture
    unless you attach it to a lamp.
 
 The device list flags entity IDs that are empty, malformed, duplicated, or (when connected)
 missing or unavailable in Home Assistant.
+
+**Locks and garage doors.** By default a tap on one opens Home Assistant's pop-up, where you press
+Lock/Unlock or Open/Close, so a stray touch on a wall tablet can't unlock your door. To make one tap
+operate them straight away, click empty space so nothing is selected and switch on **One tap operates
+locks and garage doors** in the panel on the right. The choice is saved with the house.
+
+### Zones (areas that light up)
+
+A zone is an area of floor linked to an on/off entity. On the dashboard the area glows while the
+entity is on: the pool of light under a lamp, or the area a motion sensor watches.
+
+1. Choose the **Zone** tool on the toolbar and click each corner of the area, starting inside a
+   room. Click the first corner again (or press Return, or double-click) to finish. Delete removes
+   the last corner; Esc cancels.
+2. In the panel on the right, name it, pick the **entity** it follows (`light.`, `switch.`,
+   `binary_sensor.`, `fan.` or `input_boolean.`) and a glow colour.
+3. Click a zone to select it; drag it to move it, or drag a square corner handle to reshape it.
+   Zones also appear under their room in the list on the left, which is the easy way to select a
+   room when a zone covers its whole floor.
+
+A zone belongs to its room and moves with it. A zone with no entity is left out of the export.
 
 ## 4. Dashboard views and export
 
@@ -127,6 +275,8 @@ icon size. The preview shows exactly the picture that will be exported with the 
   remembered and survives re-exports.
 - **Simulated states** lets you click controls to see on / off / unavailable styling. This is a
   preview only; nothing is sent to Home Assistant.
+- **Zones** show as dashed outlines and glow when their entity is on; with simulated states, click a
+  zone (or its device) to light it. In the export each zone is a separate see-through picture.
 
 **File → Export Home Assistant Dashboard…** (or the buttons in the view inspector for one view)
 writes a folder named `<House> Dashboard Export`. What to do with it: [HOME-ASSISTANT.md](HOME-ASSISTANT.md).

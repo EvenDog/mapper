@@ -4,7 +4,7 @@
 
 - One person, one home, one Mac; no accounts, no server of ours, no subscription.
 - A single floor for now. The model already stores a *list* of floors so more can be added later.
-- Only `light.` and `switch.` entities for now.
+- Lights, switches, sensors, climate, covers, locks, cameras, media players and vacuums; zone glows follow on/off entities.
 - Dashboards use state icons. Glow effects are a later addition and would not change the format.
 
 ## The pieces

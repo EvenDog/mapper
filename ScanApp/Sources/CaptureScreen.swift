@@ -203,8 +203,13 @@ struct CaptureScreen: View {
                     if case .scanning = phase {
                         // A Menu is a button that opens a short list; choosing a kind marks whatever the + is aimed at.
                         Menu {
-                            ForEach(DeviceKind.allCases, id: \.self) { kind in
-                                Button { mark(kind) } label: { Label(kind.label, systemImage: kind.sfSymbol) }
+                            // One sub-menu per family of device, so the list stays short enough to use one-handed.
+                            ForEach(DeviceGroup.allCases, id: \.self) { group in
+                                Menu(group.rawValue) {
+                                    ForEach(DeviceKind.allCases.filter { $0.group == group }, id: \.self) { kind in
+                                        Button { mark(kind) } label: { Label(kind.label, systemImage: kind.sfSymbol) }
+                                    }
+                                }
                             }
                         } label: { Label("Mark Device", systemImage: "lightbulb") }
                             .buttonStyle(.bordered).tint(.white)

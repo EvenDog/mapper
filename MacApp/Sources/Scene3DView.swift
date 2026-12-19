@@ -180,7 +180,7 @@ struct Scene3DView: NSViewRepresentable {
                         let room = p.floors[loc.path.floor].rooms[loc.path.room]
                         p.updateFurniture(dragging.id) { $0.position = room.toLocal(world) - dragging.grabOffset }
                     } else if let i = p.devices.firstIndex(where: { $0.id == dragging.id }),
-                              let roomID = p.roomID(at: world) ?? p.devices[i].roomID, let room = p.room(roomID) {
+                              let roomID = p.roomID(at: world, onFloor: self.model.floorIndex) ?? p.devices[i].roomID, let room = p.room(roomID) {
                         p.devices[i].furnitureID = nil
                         p.devices[i].roomID = roomID
                         p.devices[i].position = room.toLocal(world)

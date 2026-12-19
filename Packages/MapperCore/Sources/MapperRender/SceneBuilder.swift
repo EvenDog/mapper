@@ -39,7 +39,7 @@ public enum SceneBuilder {
         let scene = SCNScene()
         scene.background.contents = CGColor(srgbRed: 0.93, green: 0.94, blue: 0.95, alpha: 1)
         addLights(to: scene)
-        guard let floor = project.floors.first else { return scene }
+        guard let floor = project.floor(for: options.scope) else { return scene }
 
         var sharedGap: [UUID: Double] = [:]
         let shared = floor.sharedWalls()
@@ -49,7 +49,8 @@ public enum SceneBuilder {
             if case .room(let id) = options.scope, room.id != id { continue }
             let roomNode = SCNNode()
             roomNode.name = "room:\(room.id.uuidString)"
-            roomNode.position = SCNVector3(room.origin.x, floor.elevation, room.origin.y)
+            // Each floor is drawn on its own, standing on the ground, so its height in the house is not used.
+            roomNode.position = SCNVector3(room.origin.x, 0, room.origin.y)
             roomNode.eulerAngles.y = SCNFloat(-room.rotation)      // plan angles turn the opposite way to SceneKit's Y rotation
             scene.rootNode.addChildNode(roomNode)
 

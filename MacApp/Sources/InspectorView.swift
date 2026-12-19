@@ -24,10 +24,23 @@ struct InspectorView: View {
             case .furniture(let id): if let item = project.furniture(id) { furnitureSection(item) }
             case .device(let id): if let device = project.devices.first(where: { $0.id == id }) { deviceSection(device) }
             case .view(let id): if let view = project.views.first(where: { $0.id == id }) { ViewInspector(model: model, view: view) }
-            case nil: projectSection
+            case .zone(let id): if let zone = project.zone(id) { zoneSection(zone) }
+            case .label(let id): if let label = project.label(id) { labelSection(label) }
+            case .dimension(let id): if let dimension = project.dimension(id) { dimensionSection(dimension) }
+            case nil:
+                if model.selected.count > 1 { groupSection } else { projectSection }
             }
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: Several things selected
+
+    @ViewBuilder private var groupSection: some View {
+        Section("\(model.selected.count) items selected") {
+            Text("Drag any of them to move them together, or use the arrow keys. The Arrange button on the toolbar lines them up, spaces them evenly or flips them. Duplicate, Rotate and Delete act on all of them.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: Project
@@ -42,6 +55,27 @@ struct InspectorView: View {
             LabeledContent("Rooms", value: "\(project.allRooms.count)")
             LabeledContent("Floor area", value: LengthFormatter.area(project.allRooms.map(\.area).reduce(0, +), units: units))
         }
+        Section("Floors") {
+            ForEach(Array(project.floors.enumerated()), id: \.element.id) { index, floor in
+                HStack {
+                    NameField(label: "Floor \(index + 1)", value: floor.name) { name in model.edit("Rename Floor") { $0.floors[index].name = name } }
+                    if index == model.floorIndex {
+                        Image(systemName: "eye").foregroundStyle(.secondary).help("This is the floor being shown")
+                    } else {
+                        Button { model.scope = project.scope(forFloor: index); model.planTransform = nil; model.resetCamera3D.toggle() } label: { Image(systemName: "eye.slash") }
+                            .buttonStyle(.borderless).help("Show this floor")
+                    }
+                    if project.floors.count > 1 {
+                        Button { model.deleteFloor(index) } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).help("Delete this floor")
+                    }
+                }
+            }
+            Button("Add Floor…") { model.promptForNewFloor() }
+            Text("Each floor is drawn on its own. Choose which one to show here or in the “Showing” menu at the top; on an upper floor the one below shows through faintly.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        traceSection
         Section("Home Assistant export") {
             LabeledContent("Dashboard URL") {
                 NameField(label: "Dashboard URL", value: project.homeAssistant.dashboardPath) { path in
@@ -49,6 +83,11 @@ struct InspectorView: View {
                 }.labelsHidden().frame(width: 140)
             }
             Text("Must match the URL you give the dashboard in Home Assistant. Navigation buttons use it.")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("One tap operates locks and garage doors", isOn: Binding(get: { project.homeAssistant.locksToggleOnTap ?? false }, set: { new in
+                model.edit("Change Lock Taps") { $0.homeAssistant.locksToggleOnTap = new ? true : nil }
+            }))
+            Text("Off (safer): a tap on a lock or garage door opens Home Assistant’s pop-up first, so a stray touch on a wall tablet can’t unlock your door. On: one tap locks, unlocks, opens or closes straight away.")
                 .font(.caption).foregroundStyle(.secondary)
             let warnings = project.deviceWarnings()
             if !warnings.isEmpty {
@@ -146,6 +185,9 @@ struct InspectorView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Text("Changing the length moves the wall’s end corner; the joining wall follows. Drag the square handles on the plan to reshape freely.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Add a Corner in the Middle") { model.splitWall(wall.id) }
+            Text("Splits this wall in two so the new corner can be dragged out into a jog or bay. Double-click a wall on the plan to put the corner exactly there.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Section("Paint") {
@@ -305,10 +347,10 @@ struct InspectorView: View {
             }
         }
         Section("Home Assistant entity") {
-            NameField(label: "Entity ID", value: device.entityID, prompt: "light.living_room_lamp") { id in
+            NameField(label: "Entity ID", value: device.entityID, prompt: "\(device.kind.allowedDomains[0]).living_room") { id in
                 editDevice(device.id, "Change Entity") { $0.entityID = id.trimmingCharacters(in: .whitespaces).lowercased() }
             }
-            EntitySearchButton { entity in
+            EntitySearchButton(domains: device.kind.allowedDomains) { entity in
                 editDevice(device.id, "Assign Entity") { d in
                     d.entityID = entity.entity_id
                     if d.name.isEmpty || d.name.hasSuffix(d.kind.label) { d.name = entity.name }
@@ -317,7 +359,7 @@ struct InspectorView: View {
             if device.entityID.isEmpty {
                 Label("No entity assigned yet — this device will be left out of exports.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
             } else if !device.hasValidEntityID {
-                Label("Must look like light.something or switch.something (lowercase letters, numbers, underscores).", systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
+                Label("A \(device.kind.label.lowercased()) needs a \(device.kind.entityHint) entity (lowercase letters, numbers, underscores).", systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
             } else {
                 let status = homeAssistant.status(of: device.entityID)
                 Label(status.label, systemImage: "circle.fill").foregroundStyle(status.color).font(.callout)
@@ -349,14 +391,121 @@ struct InspectorView: View {
     }
 }
 
-/// The "Search Home Assistant…" button with its pop-up list.
+extension InspectorView {
+
+    // MARK: Tracing picture
+
+    /// Controls for the floor-plan picture shown under the current floor to draw over.
+    @ViewBuilder fileprivate var traceSection: some View {
+        let floorName = project.floors.count > 1 ? " (\(project.name(of: model.scope)))" : ""
+        Section("Tracing picture" + floorName) {
+            if let trace = project.floor(for: model.scope)?.traceImage {
+                Toggle("Show", isOn: Binding(get: { !trace.isHidden }, set: { new in model.editFloor(new ? "Show Picture" : "Hide Picture") { $0.traceImage?.isHidden = !new } }))
+                LabeledContent("Strength") {
+                    // One undo step for a whole slider drag, as with the dashboard view sliders.
+                    Slider(value: Binding(get: { trace.opacity }, set: { new in
+                        let index = model.floorIndex
+                        model.drag { $0.floors[index].traceImage?.opacity = new }
+                    }), in: 0.1...1) { editing in
+                        if editing { model.beginDrag() } else { model.endDrag("Change Picture Strength") }
+                    }
+                }
+                LabeledContent("Size on plan", value: "\(LengthFormatter.string(trace.bounds.width, units: units)) × \(LengthFormatter.string(trace.bounds.height, units: units))")
+                Button("Set Scale…") { model.mode = .plan; model.tool = .setTraceScale }
+                Text("Set Scale: click the two ends of something on the picture whose real length you know, then type that length. After that, walls you draw over the picture are true to size.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Remove Picture", role: .destructive) { model.editFloor("Remove Tracing Picture") { $0.traceImage = nil } }
+            } else {
+                Button("Import Floor-Plan Picture…") { model.importTraceImage() }
+                Text("Shows a scan, photo or screenshot of an existing floor plan faintly under the drawing, so you can trace walls over it. It never appears in exports.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: Label and dimension line
+
+    @ViewBuilder fileprivate func labelSection(_ label: PlanLabel) -> some View {
+        Section("Label") {
+            NameField(label: "Text", value: label.text) { text in model.edit("Change Label") { $0.updateLabel(label.id) { $0.text = text } } }
+            // The text's size is a real height on the plan, so it zooms and prints with the drawing.
+            Picker("Size", selection: Binding(get: { label.textHeight }, set: { new in model.edit("Resize Label") { $0.updateLabel(label.id) { $0.textHeight = new } } })) {
+                ForEach([("Small", 0.15), ("Medium", 0.25), ("Large", 0.4), ("Extra Large", 0.7), ("Huge", 1.2)], id: \.1) { name, height in
+                    Text("\(name) (\(LengthFormatter.string(height, units: units)) tall)").tag(height)
+                }
+            }
+            Toggle("Bold", isOn: Binding(get: { label.isBold }, set: { new in model.edit("Change Label") { $0.updateLabel(label.id) { $0.isBold = new } } }))
+            Toggle("Pale backing", isOn: Binding(get: { label.hasBackground }, set: { new in model.edit("Change Label") { $0.updateLabel(label.id) { $0.hasBackground = new } } }))
+            ColorRow(label: "Colour", value: label.color, swatches: Palette.labels) { c in model.edit("Recolour Label") { $0.updateLabel(label.id) { $0.color = c } } }
+        }
+        Section {
+            Text("Drag the label to move it; double-click it to retype it. Labels show here and on exported plans, never on the Home Assistant dashboard.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Duplicate") { model.duplicateSelection() }
+            Button("Delete Label", role: .destructive) { model.deleteSelection() }
+        }
+    }
+
+    @ViewBuilder fileprivate func dimensionSection(_ dimension: DimensionLine) -> some View {
+        Section("Dimension line") {
+            LabeledContent("Measures", value: LengthFormatter.string(dimension.length, units: units))
+            LengthField(label: "Distance away", metres: abs(dimension.offset), units: units) { new in
+                // Keep the side it is on; only the distance changes.
+                model.edit("Move Dimension Line") { $0.updateDimension(dimension.id) { $0.offset = dimension.offset < 0 ? -new : new } }
+            }
+            Button("Flip to the Other Side") { model.edit("Flip Dimension Line") { $0.updateDimension(dimension.id) { $0.offset = -$0.offset } } }
+        }
+        Section {
+            Text("Drag a square handle to measure to a different point (it catches corners and walls), or drag the line itself nearer or further away. The number always shows the true distance between the two points.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Delete Dimension Line", role: .destructive) { model.deleteSelection() }
+        }
+    }
+
+    // MARK: Zone
+
+    @ViewBuilder fileprivate func zoneSection(_ zone: Zone) -> some View {
+        Section("Zone") {
+            NameField(label: "Name", value: zone.name) { name in model.edit("Rename Zone") { $0.updateZone(zone.id) { $0.name = name } } }
+            if let room = project.zoneRoom(zone.id) { LabeledContent("Room", value: room.name) }
+            LabeledContent("Area", value: LengthFormatter.area(abs(signedArea(zone.points)), units: units))
+            ColorRow(label: "Glow colour", value: zone.color, swatches: Palette.zones) { c in model.edit("Recolour Zone") { $0.updateZone(zone.id) { $0.color = c } } }
+        }
+        Section("Lights up while this is on") {
+            NameField(label: "Entity ID", value: zone.entityID, prompt: "light.living_room_lamp") { id in
+                model.edit("Change Zone Entity") { $0.updateZone(zone.id) { $0.entityID = id.trimmingCharacters(in: .whitespaces).lowercased() } }
+            }
+            EntitySearchButton(domains: Zone.allowedDomains) { entity in
+                model.edit("Assign Zone Entity") { $0.updateZone(zone.id) { $0.entityID = entity.entity_id } }
+            }
+            if zone.entityID.isEmpty {
+                Label("No entity yet — this zone will be left out of exports.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+            } else if !zone.hasValidEntityID {
+                Label("Needs an on/off entity: \(Zone.entityHint).", systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
+            } else {
+                let status = homeAssistant.status(of: zone.entityID)
+                Label(status.label, systemImage: "circle.fill").foregroundStyle(status.color).font(.callout)
+            }
+            Text("On the dashboard this area glows while the entity is on: a light that is lit, or a motion sensor that sees movement. Use the same entity as a device to make its light pool visible.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section {
+            Text("Drag the zone to move it, or a square handle to move one corner.").font(.caption).foregroundStyle(.secondary)
+            Button("Duplicate") { model.duplicateSelection() }
+            Button("Delete Zone", role: .destructive) { model.deleteSelection() }
+        }
+    }
+}
+
+/// The "Search Home Assistant…" button with its pop-up list of entities of the given types.
 private struct EntitySearchButton: View {
+    let domains: [String]
     let onPick: (HAEntity) -> Void
     @State private var showing = false
     var body: some View {
         Button("Search Home Assistant…") { showing = true }
             .popover(isPresented: $showing) {
-                EntityPicker { entity in onPick(entity); showing = false }
+                EntityPicker(domains: domains) { entity in onPick(entity); showing = false }
             }
     }
 }

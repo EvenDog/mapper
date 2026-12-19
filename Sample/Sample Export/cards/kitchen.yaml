@@ -2,6 +2,24 @@
 type: picture-elements
 image: /local/mapper/sample-house/kitchen.jpg?v=e1482189
 elements:
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.kitchen_motion
+        state: "on"
+    elements:
+      - type: image
+        image: /local/mapper/sample-house/kitchen-zone-1.png?v=f0066b28
+        title: "Kitchen Motion Area"
+        tap_action:
+          action: none
+        hold_action:
+          action: none
+        style:
+          left: 45.16%
+          top: 64.32%
+          width: 49.69%
+          pointer-events: none
   - type: icon
     icon: mdi:home
     title: "Back to Whole House"
@@ -83,6 +101,41 @@ elements:
         style:
           left: 48.66%
           top: 23.70%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: binary_sensor.kitchen_motion
+    icon: mdi:motion-sensor
+    title: "Kitchen Motion"
+    state_color: true
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 58.94%
+      top: 69.99%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: binary_sensor.kitchen_motion
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Kitchen Motion is unavailable"
+        style:
+          left: 58.94%
+          top: 69.99%
           transform: translate(30%, -150%)
           --mdc-icon-size: 18px
           color: "#d32f2f"

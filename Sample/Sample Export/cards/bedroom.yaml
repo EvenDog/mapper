@@ -1,6 +1,6 @@
 # Picture Elements card for “Bedroom”. Paste into a Manual card.
 type: picture-elements
-image: /local/mapper/sample-house/bedroom.jpg?v=3eeab454
+image: /local/mapper/sample-house/bedroom.jpg?v=00f636e8
 elements:
   - type: icon
     icon: mdi:home

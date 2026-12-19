@@ -1,7 +1,7 @@
 // PhoneHomeAssistant.swift
-// The phone's optional connection to Home Assistant: it lists your real lights and switches so
-// a marked device can be linked by picking it from a list, and can "blink" one (switch it on/off
-// briefly) so you can check you picked the right one while standing in the room.
+// The phone's optional connection to Home Assistant: it lists your real devices so a marked
+// device can be linked by picking it from a list, and can "blink" a light or switch (switch it
+// on/off briefly) so you can check you picked the right one while standing in the room.
 //
 // The access token is kept in the iPhone's Keychain (the system's encrypted password store) —
 // never in a scan file. The web calls themselves are in MapperCore's HomeAssistantClient.swift.
@@ -34,7 +34,7 @@ enum TokenKeychain {
     }
 }
 
-/// The connection settings and the last list of lights and switches fetched. One shared copy for the whole app.
+/// The connection settings and the last list of entities fetched. One shared copy for the whole app.
 @MainActor
 final class PhoneHomeAssistant: ObservableObject {
     static let shared = PhoneHomeAssistant()
@@ -52,7 +52,7 @@ final class PhoneHomeAssistant: ObservableObject {
         return HomeAssistantClient(baseURL: address, token: token)
     }
 
-    /// Downloads the list of lights and switches.
+    /// Downloads the list of entities Mapper can use (lights, switches, sensors, locks, cameras…).
     func refresh() async {
         guard let client else {
             message = "Enter your Home Assistant address and access token first."
@@ -62,7 +62,7 @@ final class PhoneHomeAssistant: ObservableObject {
         defer { isLoading = false }
         do {
             entities = try await client.entities()
-            message = "Connected — \(entities.count) lights and switches found."
+            message = "Connected — \(entities.count) usable entities found."
         } catch {
             // Only the error's description is shown; the token is never part of a message.
             entities = []
@@ -124,9 +124,12 @@ struct HomeAssistantConnectionView: View {
     }
 }
 
-/// A searchable list of your Home Assistant lights and switches. Tapping one links it to the device being edited.
+/// A searchable list of the Home Assistant entities that suit one kind of device (a lock only lists
+/// locks). Tapping one links it to the device being edited.
 struct EntityPickerView: View {
     @Binding var entityID: String
+    /// The kind of device being linked; it decides which entity types are listed.
+    let kind: DeviceKind
     /// Entities already linked to other devices in this house, so the same one isn't picked twice by accident.
     let alreadyUsed: Set<String>
     let onPick: (HomeAssistantEntity) -> Void
@@ -137,8 +140,9 @@ struct EntityPickerView: View {
     @State private var showingConnection = false
 
     private var shown: [HomeAssistantEntity] {
-        guard !search.isEmpty else { return homeAssistant.entities }
-        return homeAssistant.entities.filter {
+        let suitable = homeAssistant.entities.filter { kind.allowedDomains.contains($0.domain) }
+        guard !search.isEmpty else { return suitable }
+        return suitable.filter {
             $0.name.localizedCaseInsensitiveContains(search) || $0.entityID.localizedCaseInsensitiveContains(search)
         }
     }
@@ -171,20 +175,23 @@ struct EntityPickerView: View {
                             .buttonStyle(.borderless).accessibilityIdentifier("Pick \(entity.entityID)")
                             Spacer()
                             if entity.entityID == entityID { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
-                            Button { Task { await homeAssistant.blink(entity.entityID) } } label: {
-                                Image(systemName: homeAssistant.blinking == entity.entityID ? "bolt.fill" : "bolt")
-                                    .frame(width: 44, height: 44)
+                            // Only lights and switches can be blinked; nobody wants a lock flipped to identify it.
+                            if entity.canBlink {
+                                Button { Task { await homeAssistant.blink(entity.entityID) } } label: {
+                                    Image(systemName: homeAssistant.blinking == entity.entityID ? "bolt.fill" : "bolt")
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.borderless).disabled(homeAssistant.blinking != nil)
+                                .accessibilityLabel("Blink \(entity.name)")
                             }
-                            .buttonStyle(.borderless).disabled(homeAssistant.blinking != nil)
-                            .accessibilityLabel("Blink \(entity.name)")
                         }
                     }
                 } footer: {
-                    Text("Tap a name to link it. The bolt blinks the real device — it switches it on or off for a moment and then back — so you can see which one it is.")
+                    Text("Tap a name to link it. For lights and switches, the bolt blinks the real device — it switches it on or off for a moment and then back — so you can see which one it is.")
                 }
             }
         }
-        .searchable(text: $search, prompt: "Search lights and switches")
+        .searchable(text: $search, prompt: "Search \(kind.label.lowercased()) entities")
         .refreshable { await homeAssistant.refresh() }
         .navigationTitle("Home Assistant")
         .navigationBarTitleDisplayMode(.inline)

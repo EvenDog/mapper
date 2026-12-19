@@ -9,12 +9,31 @@ import MapperRender
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The one thing currently selected in the editor.
+/// One selected thing in the editor.
 enum Selection: Hashable {
-    case room(UUID), wall(UUID), opening(UUID), furniture(UUID), device(UUID), view(UUID)
+    case room(UUID), wall(UUID), opening(UUID), furniture(UUID), device(UUID), view(UUID), zone(UUID)
+    /// A text label or a dimension line drawn on the plan.
+    case label(UUID), dimension(UUID)
     var id: UUID {
         switch self {
-        case .room(let id), .wall(let id), .opening(let id), .furniture(let id), .device(let id), .view(let id): id
+        case .room(let id), .wall(let id), .opening(let id), .furniture(let id), .device(let id), .view(let id), .zone(let id), .label(let id), .dimension(let id): id
+        }
+    }
+}
+
+extension Selection {
+    /// The same thing as a group-arrangeable item, or nil for kinds that can't be arranged in a group.
+    var arrangeItem: ArrangeItem? {
+        switch self {
+        case .furniture(let id): .furniture(id)
+        case .device(let id): .device(id)
+        default: nil
+        }
+    }
+    init(_ item: ArrangeItem) {
+        switch item {
+        case .furniture(let id): self = .furniture(id)
+        case .device(let id): self = .device(id)
         }
     }
 }
@@ -31,15 +50,49 @@ enum Tool: Equatable {
     case addOpening(OpeningKind, OpeningStyle?)
     case addFurniture(String)
     case addDevice(DeviceKind)
+    /// Outlining a zone: an area of floor that lights up on the dashboard while a Home Assistant entity is on.
+    case drawZone
+    /// Writing a text label on the plan: click where it goes.
+    case addLabel
+    /// Drawing a dimension line that stays on the plan: click its two ends.
+    case drawDimension
+    /// Setting the tracing picture's scale: click two points on it, then type how far apart they really are.
+    case setTraceScale
+    /// The tape measure: click two points to read the distance between them. Changes nothing in the house.
+    case measure
+    /// The hand: dragging slides the plan around instead of selecting.
+    case pan
 
     var hint: String {
         switch self {
-        case .select: "Click to select. Drag to move. Drag empty space to pan; pinch or ⌘-scroll to zoom."
+        case .select: "Click to select; Shift-click or drag a box to select several. Drag to move. Scroll, or hold Space and drag, to pan; pinch or ⌘-scroll to zoom."
+        case .pan: "Drag to slide the plan around. Pinch or ⌘-scroll to zoom. Esc returns to Select."
         case .drawRoom: "Drag a rectangle to draw a new room."
         case .drawWall: "Click each corner. Type a length + Return for an exact wall. Click the first corner again to close the room; double-click to stop with the walls open. Esc cancels."
         case .addOpening(let kind, let style): "Click a wall to add a \((style?.label ?? kind.label).lowercased())."
         case .addFurniture(let kind): "Click in a room to place the \(FurnitureCatalog.item(kind).name.lowercased())."
         case .addDevice(let kind): "Click in a room to place the \(kind.label.lowercased())."
+        case .drawZone: "Click each corner of the area inside a room. Click the first corner again (or press Return) to finish; Delete removes the last corner; Esc cancels."
+        case .addLabel: "Click where the text should go, then type it. Double-click a label later to change its text. Esc finishes."
+        case .drawDimension: "Click the two ends of what you want measured; it catches corners and walls. The measurement stays on the plan. Esc finishes."
+        case .setTraceScale: "Click the two ends of something on the picture whose real length you know (a wall, a doorway). Esc cancels."
+        case .measure: "Click where to measure from, then where to measure to. It catches corners and walls. Click again for a new measurement; Esc finishes."
+        }
+    }
+}
+
+/// A kind of thing on the plan that can be hidden while you work (the Layers menu).
+enum PlanLayer: String, CaseIterable {
+    case furniture, devices, zones, roomLabels, annotations, tracingPicture
+
+    var label: String {
+        switch self {
+        case .furniture: "Furniture"
+        case .devices: "Devices"
+        case .zones: "Zones"
+        case .roomLabels: "Room Names"
+        case .annotations: "Labels and Dimension Lines"
+        case .tracingPicture: "Tracing Picture"
         }
     }
 }
@@ -59,7 +112,16 @@ final class EditorModel: ObservableObject {
     /// Supplied by the window; records Undo steps.
     weak var undoManager: UndoManager?
 
-    @Published var selection: Selection?
+    /// Everything that is selected. Usually one thing; furniture and devices can be selected several at a time.
+    @Published var selected: Set<Selection> = []
+    /// The one selected thing, or nil when nothing or several things are selected. Setting it replaces the selection.
+    /// (A "computed property": it has no storage of its own, it reads and writes `selected`.)
+    var selection: Selection? {
+        get { selected.count == 1 ? selected.first : nil }
+        set { selected = newValue.map { [$0] } ?? [] }
+    }
+    /// What was last copied with ⌘C. `static` makes it one clipboard for every window, so copies can cross houses.
+    static var clipboard: ArrangeClipboard?
     @Published var mode: EditorMode = .plan
     @Published var tool: Tool = .select
     /// Show the whole house or just one room.
@@ -67,6 +129,16 @@ final class EditorModel: ObservableObject {
     /// Pan/zoom of the 2D canvas. nil means "fit everything" on the next draw.
     @Published var planTransform: PlanTransform?
     @Published var showWallLengths = true
+    @Published var showGrid = true
+    /// Layers switched off in the Layers menu. Hidden things are not drawn and can't be clicked, but are still saved and exported.
+    @Published var hiddenLayers: Set<PlanLayer> = []
+    /// True while the "Export Plan" sheet is open.
+    @Published var showPlanExport = false
+    /// When on, things drawn or dragged on the 2D plan land on the grid lines instead of the nearest inch/centimetre.
+    @Published var snapToGrid = false
+    /// Set by the 2D canvas so the tool rail's zoom buttons can reach it: call with 1.25 to zoom in, 0.8 to zoom out.
+    /// (A "closure" is a piece of code stored in a variable so that something else can run it later.)
+    var zoomPlan: ((Double) -> Void)?
     @Published var showCeilings = false
     /// 3D: automatically lower the walls between the camera and the rooms.
     @Published var cutaway = true
@@ -90,6 +162,9 @@ final class EditorModel: ObservableObject {
     }
 
     var project: HouseProject { document.project }
+
+    /// The floor being shown, as a position in the project's list of floors (0 = the first floor).
+    var floorIndex: Int { project.floorIndex(for: scope) }
 
     // MARK: Changing the project
 
@@ -116,7 +191,34 @@ final class EditorModel: ObservableObject {
 
     // MARK: Selection helpers
 
-    var selectionIDs: Set<UUID> { selection.map { [$0.id] } ?? [] }
+    var selectionIDs: Set<UUID> { Set(selected.map(\.id)) }
+
+    /// The selected furniture and devices: the things that can be moved, lined up and copied as a group.
+    var arrangeItems: [ArrangeItem] {
+        selected.compactMap { $0.arrangeItem }
+    }
+
+    /// Shift-click: adds a piece of furniture or a device to the selection, or takes it out again.
+    /// Other kinds of thing (rooms, walls, doors) can't be part of a group, so they are dropped first.
+    func toggleSelection(_ item: Selection) {
+        var group = selected.filter { $0.arrangeItem != nil }
+        if group.contains(item) { group.remove(item) } else { group.insert(item) }
+        selected = group
+        if mode == .dashboard { mode = .plan }
+    }
+
+    /// ⌘A: selects all the furniture and devices in view (one room in single-room view, else the whole house).
+    func selectAllObjects() {
+        let rooms = project.rooms(in: scope)
+        let roomIDs = Set(rooms.map(\.id))
+        // Things on a hidden layer are left out, so Select All then Delete can't remove what you can't see.
+        var all: Set<Selection> = []
+        if !hiddenLayers.contains(.furniture) { all = Set(rooms.flatMap(\.furniture).map { Selection.furniture($0.id) }) }
+        if !hiddenLayers.contains(.devices) {
+            for device in project.devices where project.deviceRoomID(device).map(roomIDs.contains) ?? false { all.insert(.device(device.id)) }
+        }
+        selected = all
+    }
 
     /// The room the current selection belongs to (used as the default place to add things).
     var contextRoomID: UUID? {
@@ -126,6 +228,7 @@ final class EditorModel: ObservableObject {
         case .opening(let id): return project.openingLocation(id).map { project.floors[$0.path.floor].rooms[$0.path.room].id }
         case .furniture(let id): return project.furnitureLocation(id).map { project.floors[$0.path.floor].rooms[$0.path.room].id }
         case .device(let id): return project.devices.first { $0.id == id }.flatMap { project.deviceRoomID($0) }
+        case .zone(let id): return project.zoneRoom(id)?.id
         default:
             if case .room(let id) = scope { return id }
             return nil
@@ -141,21 +244,44 @@ final class EditorModel: ObservableObject {
     // MARK: Actions
 
     func deleteSelection() {
-        guard let selection else { return }
-        self.selection = nil
-        switch selection {
-        case .room(let id):
-            if scope == .room(id) { scope = .wholeHouse }
-            edit("Delete Room") { $0.deleteRoom(id) }
-        case .wall(let id): edit("Delete Wall") { $0.deleteWall(id) }
-        case .opening(let id): edit("Delete Opening") { $0.deleteOpening(id) }
-        case .furniture(let id): edit("Delete Furniture") { $0.deleteFurniture(id) }
-        case .device(let id): edit("Delete Device") { $0.devices.removeAll { $0.id == id } }
-        case .view(let id): edit("Delete View") { $0.views.removeAll { $0.id == id } }
+        let doomed = selected
+        guard !doomed.isEmpty else { return }
+        selected = []
+        let name: String = if doomed.count > 1 { "Delete \(doomed.count) Items" } else {
+            switch doomed.first! {
+            case .room: "Delete Room"; case .wall: "Delete Wall"; case .opening: "Delete Opening"
+            case .furniture: "Delete Furniture"; case .device: "Delete Device"; case .view: "Delete View"
+            case .zone: "Delete Zone"; case .label: "Delete Label"; case .dimension: "Delete Dimension Line"
+            }
+        }
+        // If the room being shown on its own is deleted, go back to showing its whole floor.
+        for case .room(let id) in doomed where scope == .room(id) { scope = project.scope(forFloor: floorIndex) }
+        edit(name) { p in
+            for item in doomed {
+                switch item {
+                case .room(let id): p.deleteRoom(id)
+                case .wall(let id): p.deleteWall(id)
+                case .opening(let id): p.deleteOpening(id)
+                case .furniture(let id): p.deleteFurniture(id)
+                case .device(let id): p.devices.removeAll { $0.id == id }
+                case .view(let id): p.views.removeAll { $0.id == id }
+                case .zone(let id): p.deleteZone(id)
+                case .label(let id): p.deleteLabel(id)
+                case .dimension(let id): p.deleteDimension(id)
+                }
+            }
         }
     }
 
     func duplicateSelection() {
+        if selected.count > 1 {
+            // A group: the same as copying it and pasting beside the originals.
+            let items = arrangeItems
+            var copies: [ArrangeItem] = []
+            edit("Duplicate \(items.count) Items") { copies = $0.paste($0.clipboard(of: items), into: nil) }
+            if !copies.isEmpty { selected = Set(copies.map(Selection.init)) }
+            return
+        }
         switch selection {
         case .room(let id):
             var newID: UUID?
@@ -181,14 +307,31 @@ final class EditorModel: ObservableObject {
         case .device(let id):
             guard var copy = project.devices.first(where: { $0.id == id }) else { return }
             copy.id = UUID(); copy.name += " Copy"; copy.entityID = ""; copy.furnitureID = nil
+            copy.scanDeviceID = nil      // the copy was made here, not marked on the phone
             copy.position = copy.position + Point2(0.3, 0.3)
             edit("Duplicate Device") { $0.devices.append(copy) }
             selection = .device(copy.id)
+        case .label(let id):
+            var newID: UUID?
+            edit("Duplicate Label") { newID = $0.duplicateLabel(id) }
+            if let newID { selection = .label(newID) }
+        case .zone(let id):
+            var newID: UUID?
+            edit("Duplicate Zone") { newID = $0.duplicateZone(id) }
+            if let newID { selection = .zone(newID) }
         default: break
         }
     }
 
     func rotateSelection(by angle: Double) {
+        if selected.count > 1 {
+            // A group: every piece of furniture turns on the spot.
+            let items = arrangeItems
+            edit("Rotate \(items.count) Items") { p in
+                for case .furniture(let id) in items { p.updateFurniture(id) { $0.rotation += angle } }
+            }
+            return
+        }
         switch selection {
         case .furniture(let id): edit("Rotate Furniture") { $0.updateFurniture(id) { $0.rotation += angle } }
         case .room(let id):
@@ -201,11 +344,52 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    // MARK: Arranging a group
+
+    func alignSelection(_ alignment: ArrangeAlignment) {
+        let items = arrangeItems
+        edit("Align") { $0.align(items, to: alignment) }
+    }
+
+    func distributeSelection(_ axis: ArrangeAxis) {
+        let items = arrangeItems
+        edit("Distribute") { $0.distribute(items, along: axis) }
+    }
+
+    func flipSelection(_ axis: ArrangeAxis) {
+        let items = arrangeItems
+        edit("Flip") { $0.flip(items, axis) }
+    }
+
+    /// ⌘C: remembers the selected furniture and devices.
+    func copySelection() {
+        let items = arrangeItems
+        if !items.isEmpty { Self.clipboard = project.clipboard(of: items) }
+    }
+
+    /// ⌘V: pastes what was copied and selects the copies. They go beside the originals, or into the
+    /// middle of another room if that room (or something in it) was clicked since copying.
+    func pasteClipboard() {
+        guard let clip = Self.clipboard else { return }
+        let target = contextRoomID
+        var copies: [ArrangeItem] = []
+        edit("Paste") { copies = $0.paste(clip, into: target) }
+        guard !copies.isEmpty else {
+            alert = AlertInfo(title: "No room to paste into", message: "Draw or import a room first.")
+            return
+        }
+        selected = Set(copies.map(Selection.init))
+        // Remember the copies instead, so pasting again steps along rather than piling up on the same spot.
+        Self.clipboard = project.clipboard(of: copies)
+        if mode == .dashboard { mode = .plan }
+    }
+
     /// Adds a rectangular room and selects it.
     func addRoom(center: Point2, width: Double, depth: Double) {
         var newID: UUID?
+        let floor = floorIndex
         edit("Add Room") { p in
-            newID = p.addRectangularRoom(name: "Room \(p.allRooms.count + 1)", center: center, width: width, depth: depth)
+            newID = p.addRectangularRoom(name: "Room \(p.allRooms.count + 1)", center: center, width: width, depth: depth, floor: floor)
         }
         if let newID { selection = .room(newID) }
         tool = .select
@@ -213,14 +397,14 @@ final class EditorModel: ObservableObject {
 
     /// Adds a default-sized room next to the existing ones (used by the + button; no dragging needed).
     func addRoomBesideHouse() {
-        let bounds = project.floors[0].worldBounds
+        let bounds = project.floors[floorIndex].worldBounds
         let center = bounds.map { Point2($0.max.x + 0.114 + 1.8, $0.min.y + 0.114 + 1.5) } ?? .zero
         addRoom(center: center, width: 3.6, depth: 3.0)
         planTransform = nil
     }
 
     func addFurniture(kind: String, atWorld world: Point2?) {
-        guard let roomID = world.flatMap({ project.roomID(at: $0) }) ?? contextRoomID ?? project.allRooms.first?.id,
+        guard let roomID = world.flatMap({ project.roomID(at: $0, onFloor: floorIndex) }) ?? contextRoomID ?? project.floors[floorIndex].rooms.first?.id,
               let room = project.room(roomID) else {
             alert = AlertInfo(title: "No room to put it in", message: "Draw or import a room first, then add furniture.")
             return
@@ -232,7 +416,7 @@ final class EditorModel: ObservableObject {
     }
 
     func addDevice(kind: DeviceKind, atWorld world: Point2?) {
-        guard let roomID = world.flatMap({ project.roomID(at: $0) }) ?? contextRoomID ?? project.allRooms.first?.id,
+        guard let roomID = world.flatMap({ project.roomID(at: $0, onFloor: floorIndex) }) ?? contextRoomID ?? project.floors[floorIndex].rooms.first?.id,
               let room = project.room(roomID) else {
             alert = AlertInfo(title: "No room to put it in", message: "Draw or import a room first, then add devices.")
             return
@@ -242,6 +426,22 @@ final class EditorModel: ObservableObject {
         edit("Add \(kind.label)") { $0.devices.append(device) }
         selection = .device(device.id)
         tool = .select
+    }
+
+    /// Adds a zone from the corners clicked on the plan (house coordinates) and selects it.
+    /// Returns false, with an explanation on screen, if the corners aren't inside a room.
+    @discardableResult
+    func addZone(corners: [Point2]) -> Bool {
+        var newID: UUID?
+        let floor = floorIndex
+        edit("Add Zone") { newID = $0.addZone(corners: corners, onFloor: floor) }
+        guard let newID else {
+            alert = AlertInfo(title: "Zones go inside a room", message: "Start the zone with a click on a room's floor.")
+            return false
+        }
+        selection = .zone(newID)
+        tool = .select
+        return true
     }
 
     func addOpening(kind: OpeningKind, style: OpeningStyle? = nil, toWall wallID: UUID, offset: Double? = nil) {
@@ -256,7 +456,9 @@ final class EditorModel: ObservableObject {
     func addView(scope: ViewScope, mode: ViewMode) {
         let base: String
         switch scope {
-        case .wholeHouse: base = mode == .plan2D ? "Floor Plan" : "Whole House"
+        case .wholeHouse, .floor:
+            // With one floor the view is "the house"; with several it is named after its floor.
+            base = project.floors.count > 1 ? project.name(of: scope) : (mode == .plan2D ? "Floor Plan" : "Whole House")
         case .room(let id): base = project.room(id)?.name ?? "Room"
         }
         var name = base, n = 2
@@ -264,7 +466,7 @@ final class EditorModel: ObservableObject {
         var view = SavedView(name: name, scope: scope, mode: mode)
         view.yawDegrees = camera3DYaw
         view.pitchDegrees = camera3DPitch
-        if scope != .wholeHouse { view.imageWidth = 1280; view.imageHeight = 1100 }
+        if scope.isRoom { view.imageWidth = 1280; view.imageHeight = 1100 }
         edit("Add Dashboard View") { $0.views.append(view) }
         selection = .view(view.id)
         self.mode = .dashboard
@@ -311,13 +513,223 @@ final class EditorModel: ObservableObject {
             stored = "\(index)-\(fileName)"
             index += 1
         }
+        if project.containsRooms(from: bundle) {
+            updateFromScan(bundle, data: data, storedAs: stored)
+            return
+        }
         document.scans[stored] = data
         var report = ScanImportReport()
-        edit("Import Scan") { report = $0.importScan(bundle, originalFileName: stored) }
-        planTransform = nil; scope = .wholeHouse; resetCamera3D.toggle()
+        let floor = floorIndex                  // scanned rooms join the floor being shown
+        edit("Import Scan") { report = $0.importScan(bundle, originalFileName: stored, floor: floor) }
+        planTransform = nil; scope = project.scope(forFloor: floor); resetCamera3D.toggle()
         var message = "Imported \(report.roomsImported) room(s), \(report.wallsImported) wall(s), \(report.openingsImported) door/window opening(s) and \(report.furnitureImported) furniture item(s)."
         if !report.notes.isEmpty { message += "\n\nWorth checking:\n• " + report.notes.joined(separator: "\n• ") }
         alert = AlertInfo(title: "Scan imported", message: message)
+    }
+
+    /// The house already has rooms from this scan, so only bring in what changed on the phone since
+    /// (new, moved, re-linked or deleted devices, and any new rooms). See `updateFromScan` in ScanImport.swift.
+    private func updateFromScan(_ bundle: ScanBundle, data: Data, storedAs stored: String) {
+        // The version of this scan imported last time: the newest kept scan file with the same scan id.
+        // (`lazy` makes the search stop decoding files as soon as one matches.)
+        let previous = project.scans.reversed().lazy
+            .compactMap { self.document.scans[$0.fileName].flatMap { try? ScanImporter.decode($0) } }
+            .first { $0.id == bundle.id }
+        var report = ScanUpdateReport()
+        edit("Update from Scan") { report = $0.updateFromScan(bundle, previous: previous, originalFileName: stored) }
+        if report.nothingChanged {
+            alert = AlertInfo(title: "Already up to date", message: "“\(bundle.name)” has nothing new since it was last sent.")
+            return
+        }
+        document.scans[stored] = data
+        if report.roomsAdded > 0 { planTransform = nil; scope = .wholeHouse; resetCamera3D.toggle() }
+        var changes: [String] = []
+        if report.devicesAdded > 0 { changes.append("\(report.devicesAdded) device(s) added") }
+        if report.devicesChanged > 0 { changes.append("\(report.devicesChanged) device(s) updated") }
+        if report.devicesRemoved > 0 { changes.append("\(report.devicesRemoved) device(s) removed") }
+        if report.roomsAdded > 0 { changes.append("\(report.roomsAdded) new room(s) added") }
+        var message = changes.joined(separator: ", ") + ". Rooms you already had were left as they are."
+        if !report.notes.isEmpty { message += "\n\nWorth checking:\n• " + report.notes.joined(separator: "\n• ") }
+        alert = AlertInfo(title: "Updated from “\(bundle.name)”", message: message)
+    }
+
+    // MARK: Labels and dimension lines
+
+    /// Asks for a line of text in a small dialog. Returns nil if the user cancels or leaves it empty.
+    private func askForText(title: String, button: String, initial: String = "") -> String? {
+        let prompt = NSAlert()
+        prompt.messageText = title
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = initial
+        field.placeholderString = "e.g. Reading nook"
+        prompt.accessoryView = field
+        prompt.addButton(withTitle: button)
+        prompt.addButton(withTitle: "Cancel")
+        prompt.window.initialFirstResponder = field
+        guard prompt.runModal() == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    /// The Label tool's click: asks for the text, then puts the label there.
+    func promptForLabel(at world: Point2) {
+        guard let text = askForText(title: "Label text", button: "Add Label") else { return }
+        addLabel(text, at: world)
+    }
+
+    /// Adds a text label to the floor being shown and selects it.
+    @discardableResult
+    func addLabel(_ text: String, at world: Point2) -> UUID? {
+        var newID: UUID?
+        let floor = floorIndex
+        edit("Add Label") { newID = $0.addLabel(text, at: world, onFloor: floor) }
+        hiddenLayers.remove(.annotations)        // a new label on a hidden layer would look like nothing happened
+        if let newID { selection = .label(newID) }
+        return newID
+    }
+
+    /// Double-clicking a label: asks for new text.
+    func editLabelText(_ id: UUID) {
+        guard let label = project.label(id), let text = askForText(title: "Label text", button: "Change", initial: label.text) else { return }
+        edit("Change Label") { $0.updateLabel(id) { $0.text = text } }
+    }
+
+    /// Adds a dimension line between two points on the floor being shown and selects it.
+    @discardableResult
+    func addDimension(from start: Point2, to end: Point2) -> UUID? {
+        var newID: UUID?
+        let floor = floorIndex
+        edit("Add Dimension Line") { newID = $0.addDimension(from: start, to: end, onFloor: floor) }
+        hiddenLayers.remove(.annotations)
+        if let newID { selection = .dimension(newID) }
+        return newID
+    }
+
+    // MARK: Floors
+
+    /// Asks how a new floor should start (a copy of the layout below, or empty), adds it and shows it.
+    func promptForNewFloor() {
+        let below = project.floors[project.floors.count - 1]
+        let prompt = NSAlert()
+        prompt.messageText = "Add a floor above “\(below.name)”"
+        prompt.informativeText = "Copy Layout gives the new floor the same rooms as “\(below.name)” as bare walls (no doors, windows, furniture or devices), ready to rearrange. Start Empty gives a blank floor with the floor below shown faintly as a guide."
+        prompt.addButton(withTitle: "Copy Layout")
+        prompt.addButton(withTitle: "Start Empty")
+        prompt.addButton(withTitle: "Cancel")
+        let answer = prompt.runModal()
+        guard answer != .alertThirdButtonReturn else { return }
+        addFloor(copyLayout: answer == .alertFirstButtonReturn)
+    }
+
+    /// Adds a floor on top, with or without a copy of the layout of the floor below, and switches to it.
+    func addFloor(copyLayout: Bool) {
+        let source = project.floors.count - 1
+        // The second floor is usually called the "First Floor" or "Upstairs"; a number is unambiguous.
+        let name = "Floor \(project.floors.count + 1)"
+        var index = 0
+        edit("Add Floor") { index = $0.addFloor(name: name, copyingLayoutOf: copyLayout ? source : nil) }
+        selection = nil
+        scope = project.scope(forFloor: index)
+        planTransform = nil; resetCamera3D.toggle()
+        if mode == .dashboard { mode = .plan }
+    }
+
+    /// Deletes a floor after checking with the user, since its rooms, devices and dashboard views go with it.
+    func deleteFloor(_ index: Int) {
+        guard project.floors.count > 1, project.floors.indices.contains(index) else { return }
+        let floor = project.floors[index]
+        let prompt = NSAlert()
+        prompt.alertStyle = .warning
+        prompt.messageText = "Delete “\(floor.name)”?"
+        prompt.informativeText = "Its \(floor.rooms.count) room(s), the devices in them and the dashboard views of it are deleted too. You can undo this."
+        prompt.addButton(withTitle: "Delete Floor")
+        prompt.addButton(withTitle: "Cancel")
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        selection = nil
+        scope = .wholeHouse
+        edit("Delete Floor") { $0.deleteFloor(index) }
+        planTransform = nil; resetCamera3D.toggle()
+    }
+
+    /// Changes the floor being shown, in place, as one undo step.
+    func editFloor(_ actionName: String, _ change: @escaping (inout Floor) -> Void) {
+        let index = floorIndex
+        edit(actionName) { change(&$0.floors[index]) }
+    }
+
+    // MARK: Splitting a wall
+
+    /// Puts a new corner in a wall, `offset` metres from its start (the middle if nil), so the corner can be
+    /// dragged to reshape the room. Returns whether it worked.
+    @discardableResult
+    func splitWall(_ wallID: UUID, at offset: Double? = nil) -> Bool {
+        guard let wall = project.wall(wallID) else { return false }
+        var newID: UUID?
+        edit("Add Corner") { newID = $0.splitWall(wallID, at: offset ?? wall.length / 2) }
+        guard newID != nil else {
+            alert = AlertInfo(title: "Can’t put a corner there", message: "A corner needs a little wall on each side and can’t go inside a door or window. Move the door or window, or pick another spot.")
+            return false
+        }
+        selection = .wall(wallID)     // its end handle is now the new corner, ready to drag
+        return true
+    }
+
+    // MARK: Tracing picture
+
+    /// Lets the user pick a picture of a floor plan and shows it under the current floor to draw over.
+    func importTraceImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.message = "Choose a picture of a floor plan (a scan, photo or screenshot) to trace over."
+        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Double,
+              let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else {
+            return
+        }
+        var fileName = "trace-" + url.lastPathComponent
+        if let existing = document.textures[fileName], existing != data { fileName = "trace-\(UUID().uuidString.prefix(6))-\(url.lastPathComponent)" }
+        document.textures[fileName] = data
+        // Until the scale is set, guess: as wide as the rooms already drawn, or 12 m for an empty floor.
+        let bounds = project.floors[floorIndex].worldBounds
+        let guessedWidth = max(4, bounds?.width ?? 12)
+        let metresPerPixel = guessedWidth / width
+        let center = bounds?.center ?? .zero
+        let origin = center - Point2(guessedWidth / 2, height * metresPerPixel / 2)
+        editFloor("Add Tracing Picture") {
+            $0.traceImage = TraceImage(fileName: fileName, origin: origin, pixelWidth: width, pixelHeight: height, metresPerPixel: metresPerPixel)
+        }
+        planTransform = nil
+        if mode != .plan { mode = .plan }
+        tool = .setTraceScale       // the natural next step: tell Mapper how big the picture really is
+    }
+
+    /// Finishes "Set Scale": asks how long the line just drawn on the picture really is, and resizes the picture to match.
+    func setTraceScale(from a: Point2, to b: Point2) {
+        tool = .select
+        guard a.distance(to: b) > 0.001, project.floors[floorIndex].traceImage != nil else { return }
+        let prompt = NSAlert()
+        prompt.messageText = "How long is that in real life?"
+        prompt.informativeText = project.units == .imperial ? "Type the real length of the line you drew, e.g. 12' 6\" or 150\"." : "Type the real length of the line you drew, e.g. 3.8 m or 380 cm."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.stringValue = LengthFormatter.string(a.distance(to: b), units: project.units)
+        prompt.accessoryView = field
+        prompt.addButton(withTitle: "Set Scale")
+        prompt.addButton(withTitle: "Cancel")
+        prompt.window.initialFirstResponder = field
+        guard prompt.runModal() == .alertFirstButtonReturn else { return }
+        guard let length = LengthFormatter.parse(field.stringValue, units: project.units), length > 0.01 else {
+            alert = AlertInfo(title: "That isn’t a length", message: "Nothing was changed. Choose Set Scale again and type a length such as \(project.units == .imperial ? "12' 6\"" : "3.8 m").")
+            return
+        }
+        applyTraceScale(from: a, to: b, realLength: length)
+    }
+
+    /// Resizes the tracing picture so the distance between two points on it becomes `realLength` metres.
+    func applyTraceScale(from a: Point2, to b: Point2, realLength: Double) {
+        editFloor("Set Picture Scale") { $0.traceImage?.setScale(from: a, to: b, realLength: realLength) }
+        planTransform = nil
     }
 
     /// Lets the user pick an image and uses it as a room's floor.

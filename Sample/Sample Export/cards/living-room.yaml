@@ -1,7 +1,25 @@
 # Picture Elements card for “Living Room”. Paste into a Manual card.
 type: picture-elements
-image: /local/mapper/sample-house/living-room.jpg?v=7fcbbccb
+image: /local/mapper/sample-house/living-room.jpg?v=5c6d9ca8
 elements:
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.living_room_floor_lamp
+        state: "on"
+    elements:
+      - type: image
+        image: /local/mapper/sample-house/living-room-zone-1.png?v=0bfd7063
+        title: "Lamp Glow"
+        tap_action:
+          action: none
+        hold_action:
+          action: none
+        style:
+          left: 25.31%
+          top: 66.14%
+          width: 22.66%
+          pointer-events: none
   - type: icon
     icon: mdi:home
     title: "Back to Whole House"
@@ -99,8 +117,8 @@ elements:
     double_tap_action:
       action: more-info
     style:
-      left: 86.01%
-      top: 44.79%
+      left: 87.09%
+      top: 46.30%
       --mdc-icon-size: 30px
       padding: 9px
       border-radius: 50%
@@ -116,8 +134,77 @@ elements:
         icon: mdi:alert-circle
         title: "TV Plug is unavailable"
         style:
-          left: 86.01%
-          top: 44.79%
+          left: 87.09%
+          top: 46.30%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-label
+    entity: climate.living_room
+    attribute: current_temperature
+    suffix: "°"
+    title: "Thermostat"
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+    style:
+      left: 30.64%
+      top: 22.27%
+      font-size: 15px
+      font-weight: 600
+      padding: 4px 9px
+      border-radius: 999px
+      color: "#1c2a33"
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: climate.living_room
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Thermostat is unavailable"
+        style:
+          left: 30.64%
+          top: 22.27%
+          transform: translate(30%, -150%)
+          --mdc-icon-size: 18px
+          color: "#d32f2f"
+          pointer-events: none
+  - type: state-icon
+    entity: lock.front_door
+    title: "Front Door Lock"
+    state_color: true
+    tap_action:
+      action: more-info
+    hold_action:
+      action: more-info
+    double_tap_action:
+      action: more-info
+    style:
+      left: 78.78%
+      top: 34.66%
+      --mdc-icon-size: 30px
+      padding: 9px
+      border-radius: 50%
+      background: rgba(255, 255, 255, 0.88)
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: lock.front_door
+        state: unavailable
+    elements:
+      - type: icon
+        icon: mdi:alert-circle
+        title: "Front Door Lock is unavailable"
+        style:
+          left: 78.78%
+          top: 34.66%
           transform: translate(30%, -150%)
           --mdc-icon-size: 18px
           color: "#d32f2f"

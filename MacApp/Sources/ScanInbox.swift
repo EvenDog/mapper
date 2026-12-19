@@ -52,7 +52,11 @@ final class ScanInbox {
         let rooms = bundle.rooms.count == 1 ? "1 room" : "\(bundle.rooms.count) rooms"
         alert.informativeText = "“\(bundle.name)” (\(rooms)) was sent to this Mac."
         let target = activeEditor
-        if let target { alert.addButton(withTitle: "Add to “\(target.project.name)”") }
+        if let target {
+            // A house that already has rooms from this scan only takes what changed (see EditorModel.updateFromScan).
+            let verb = target.project.containsRooms(from: bundle) ? "Update" : "Add to"
+            alert.addButton(withTitle: "\(verb) “\(target.project.name)”")
+        }
         alert.addButton(withTitle: "Open in New House")
         alert.addButton(withTitle: "Discard")
 

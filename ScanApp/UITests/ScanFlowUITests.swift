@@ -178,6 +178,8 @@ final class ScanFlowUITests: XCTestCase {
 
         // The new device's sheet opens by itself. Make it a switch; the automatic name follows.
         XCTAssertTrue(app.navigationBars["Device"].waitForExistence(timeout: 5))
+        app.buttons["DeviceKind"].tap()             // opens the drop-down list of kinds
+        XCTAssertTrue(app.buttons["Switch"].waitForExistence(timeout: 5))
         app.buttons["Switch"].tap()
 
         // Optional: with MAPPER_TEST_HA set to the address of a (fake) Home Assistant, connect to it,

@@ -5,7 +5,7 @@ export again rather than editing these files by hand.
 
 ## What's in this folder
 
-- `www/mapper/sample-house/` — the rendered background images
+- `www/mapper/sample-house/` — the rendered background images, plus one see-through `.png` per zone glow
 - `dashboard.yaml` — a complete dashboard with one tab per view
 - `cards/` — the same views as single cards, if you'd rather paste one into an existing dashboard
 - `preview.html` — open in a browser to try the layout with SIMULATED device states (no Home Assistant needed)
@@ -25,8 +25,12 @@ export again rather than editing these files by hand.
    editor". Replace everything with the contents of `dashboard.yaml` and press Save.
 4. Open the dashboard on your iPad or iPhone (the Home Assistant Companion app works the same as a browser).
 
-Tap a device to toggle it. Press and hold (or double-tap) for the normal Home Assistant
-details pop-up, which includes brightness for lights that support it.
+Tap a light, plug, fan or blind to switch it. Sensors, cameras, TVs, speakers and vacuums open the
+normal Home Assistant details pop-up when tapped. Locks and garage doors also open the pop-up first, so a stray touch can't unlock a door (this can be changed in Mapper's project settings).
+Temperature, humidity and thermostat devices show their reading as a small label.
+Press and hold (or double-tap) anything for the details pop-up, which includes brightness for lights that support it.
+
+Zones are areas of the floor that light up while their entity is on.
 
 ## Recommended starting pages
 - **iPad:** `/mapper-home/whole-house` (Whole House)
@@ -61,8 +65,8 @@ Entity mappings live in the Mapper project, not in this export, so re-exporting 
 
 ## Views in this export
 
-- **Whole House** — `whole-house.jpg` (1600×1000), 7 control(s): `light.living_room_ceiling`, `light.living_room_floor_lamp`, `switch.living_room_tv_plug`, `light.kitchen_ceiling`, `switch.kitchen_coffee_maker`, `light.bedroom_ceiling`, `light.bedroom_bedside_lamp`
-- **Floor Plan** — `floor-plan.jpg` (1600×1000), 7 control(s): `light.living_room_ceiling`, `light.living_room_floor_lamp`, `switch.living_room_tv_plug`, `light.kitchen_ceiling`, `switch.kitchen_coffee_maker`, `light.bedroom_ceiling`, `light.bedroom_bedside_lamp`
-- **Living Room** — `living-room.jpg` (1280×1100), 3 control(s): `light.living_room_ceiling`, `light.living_room_floor_lamp`, `switch.living_room_tv_plug`
-- **Kitchen** — `kitchen.jpg` (1280×1100), 2 control(s): `light.kitchen_ceiling`, `switch.kitchen_coffee_maker`
-- **Bedroom** — `bedroom.jpg` (1280×1100), 2 control(s): `light.bedroom_ceiling`, `light.bedroom_bedside_lamp`
+- **Whole House** — `whole-house.jpg` (1600×1000), 2 zone(s), 10 control(s): `light.living_room_ceiling`, `light.living_room_floor_lamp`, `switch.living_room_tv_plug`, `light.kitchen_ceiling`, `switch.kitchen_coffee_maker`, `light.bedroom_ceiling`, `light.bedroom_bedside_lamp`, `climate.living_room`, `lock.front_door`, `binary_sensor.kitchen_motion`
+- **Floor Plan** — `floor-plan.jpg` (1600×1000), 2 zone(s), 10 control(s): `light.living_room_ceiling`, `light.living_room_floor_lamp`, `switch.living_room_tv_plug`, `light.kitchen_ceiling`, `switch.kitchen_coffee_maker`, `light.bedroom_ceiling`, `light.bedroom_bedside_lamp`, `climate.living_room`, `lock.front_door`, `binary_sensor.kitchen_motion`
+- **Living Room** — `living-room.jpg` (1280×1100), 1 zone(s), 5 control(s): `light.living_room_ceiling`, `light.living_room_floor_lamp`, `switch.living_room_tv_plug`, `climate.living_room`, `lock.front_door`
+- **Kitchen** — `kitchen.jpg` (1280×1100), 1 zone(s), 3 control(s): `light.kitchen_ceiling`, `switch.kitchen_coffee_maker`, `binary_sensor.kitchen_motion`
+- **Bedroom** — `bedroom.jpg` (1280×1100), 0 zone(s), 2 control(s): `light.bedroom_ceiling`, `light.bedroom_bedside_lamp`

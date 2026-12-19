@@ -35,9 +35,9 @@ struct MapperMacApp: App {
             UpdaterCommands(updater: updater)
         }
 
-        // The standard Settings window (Mapper → Settings…), used for the Home Assistant connection.
+        // The standard Settings window (Mapper → Settings…): toolbar position and the Home Assistant connection.
         Settings {
-            HomeAssistantSettingsView()
+            SettingsView()
                 .environmentObject(homeAssistant)
         }
     }
@@ -65,6 +65,8 @@ struct EditorCommands: Commands {
             Divider()
             Button("Export Home Assistant Dashboard…") { model?.exportDashboard(views: nil) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
+            Button("Export Plan as PDF or PNG…") { model?.showPlanExport = true }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
         }
         CommandMenu("Edit House") {
             Button("Duplicate") { model?.duplicateSelection() }

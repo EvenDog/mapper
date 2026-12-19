@@ -47,6 +47,18 @@ public enum TextureFactory {
         return procedural(flooring.type, color: flooring.color)
     }
 
+    /// Decodes an image file (used for the tracing picture), shrunk to at most 3000 pixels across so a
+    /// huge scan stays quick to draw. Decoded pictures are remembered under `cacheKey`.
+    public static func image(from data: Data, cacheKey: String) -> CGImage? {
+        cached("trace:\(cacheKey):\(data.count)") {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: 3000,
+                                            kCGImageSourceCreateThumbnailWithTransform: true]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }
+    }
+
     /// A drawn-in-code floor picture of the given type and colour.
     public static func procedural(_ type: FlooringType, color: RGBA) -> CGImage? {
         let key = "\(type.rawValue):\(Int(color.r * 255)):\(Int(color.g * 255)):\(Int(color.b * 255))"
@@ -131,5 +143,13 @@ public func jpegData(from image: CGImage, quality: Double = 0.86) -> Data? {
     let data = NSMutableData()
     guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+    return CGImageDestinationFinalize(dest) ? data as Data : nil
+}
+
+/// Encodes an image as PNG, a format that keeps see-through areas (JPEG can't).
+public func pngData(from image: CGImage) -> Data? {
+    let data = NSMutableData()
+    guard let dest = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dest, image, nil)
     return CGImageDestinationFinalize(dest) ? data as Data : nil
 }
