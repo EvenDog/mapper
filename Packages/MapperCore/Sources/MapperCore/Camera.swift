@@ -154,9 +154,10 @@ public extension HouseProject {
         let rooms = rooms(in: view.scope)
         var points: [Point3] = []
         for room in rooms {
-            for wall in room.walls {
+            let faceted = room.faceted          // (so a curved wall's bulge is kept in frame)
+            for wall in faceted.walls {
                 let top = lowered.contains(wall.id) ? loweredWallHeight : wall.height
-                for corner in room.footprint(of: wall).map(room.toWorld) {
+                for corner in faceted.footprint(of: wall).map(room.toWorld) {
                     points.append(Point3(corner.x, 0, corner.y))
                     points.append(Point3(corner.x, top, corner.y))
                 }
@@ -260,12 +261,23 @@ public extension HouseProject {
                     var dist = (dx * dx + dy * dy).squareRoot()
                     guard dist < minimum else { continue }
                     let gap = minimum - dist
-                    if dist < 1e-6 { dx = 1; dy = 0; dist = 1 }       // exactly stacked: separate sideways
+                    if dist < 1e-6 {
+                        // Exactly stacked: separate sideways. Against the left or right edge of the picture
+                        // there is no room sideways, so separate up and down instead.
+                        let atSideEdge = placements[i].x < 0.03 || placements[i].x > 0.97
+                        dx = atSideEdge ? 0 : 1; dy = atSideEdge ? 1 : 0; dist = 1
+                    }
                     // Two free controls each move half the gap; next to a pinned one, the free control moves all of it.
                     let pushI = iPinned ? 0 : (jPinned ? gap : gap / 2), pushJ = jPinned ? 0 : (iPinned ? gap : gap / 2)
                     placements[i].x -= dx / dist * pushI; placements[i].y -= dy / dist * pushI / aspect
                     placements[j].x += dx / dist * pushJ; placements[j].y += dy / dist * pushJ / aspect
                 }
+            }
+            // Keep everything on the picture after each round, so that controls pushed against an edge
+            // are spread out along it by the next round instead of ending up on top of each other.
+            for i in placements.indices where !pinned.contains(placements[i].deviceID) {
+                placements[i].x = min(0.98, max(0.02, placements[i].x))
+                placements[i].y = min(0.98, max(0.02, placements[i].y))
             }
         }
         for i in placements.indices {

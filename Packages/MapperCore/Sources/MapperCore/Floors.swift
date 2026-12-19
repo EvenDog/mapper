@@ -90,6 +90,28 @@ public extension HouseProject {
         }
     }
 
+    // MARK: Stairs between floors
+
+    /// The staircases on one floor that are tall enough to reach the floor above (short steps and ramps are not),
+    /// each with the room it belongs to.
+    func stairsReachingUp(fromFloor index: Int) -> [(room: Room, item: Furniture)] {
+        guard floors.indices.contains(index) else { return [] }
+        return floors[index].rooms.flatMap { room in
+            room.furniture.filter { FurnitureCatalog.item($0.kind).isStairs && $0.size.height > 1.5 }.map { (room, $0) }
+        }
+    }
+
+    /// The outline of each of those staircases on the plan, in house coordinates: the opening it needs
+    /// in the floor above (and in the ceiling of its own floor).
+    func stairOpenings(fromFloor index: Int) -> [[Point2]] {
+        stairsReachingUp(fromFloor: index).map { room, item in
+            let w = item.size.width / 2, d = item.size.depth / 2
+            return [Point2(-w, -d), Point2(w, -d), Point2(w, d), Point2(-w, d)].map {
+                room.toWorld(item.position + $0.rotated(by: item.rotation))
+            }
+        }
+    }
+
     // MARK: Splitting a wall
 
     /// Splits a wall in two at `offset` metres from its start, so there is a new corner there that can
@@ -111,6 +133,14 @@ public extension HouseProject {
         first.openings = wall.openings.filter { $0.offset < offset }
         // Distances on the second half are measured from the new corner.
         second.openings = wall.openings.filter { $0.offset > offset }.map { var o = $0; o.offset -= offset; return o }
+        if let arc = wall.arc {
+            // Each half of a curved wall is a shorter piece of the same circle, so it bulges less:
+            // a piece `length` long round a circle of this radius rises radius × (1 − cos(half its angle)).
+            func rise(_ length: Double) -> Double { arc.radius * (1 - cos(length / arc.radius / 2)) }
+            let side = (wall.bulge ?? 0) > 0 ? 1.0 : -1.0
+            first.bulge = side * rise(offset)
+            second.bulge = side * rise(wall.length - offset)
+        }
 
         floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall] = first
         floors[loc.path.floor].rooms[loc.path.room].walls.insert(second, at: loc.wall + 1)
@@ -124,46 +154,33 @@ public extension HouseProject {
 
     // MARK: Curving a wall
 
-    /// Bends a straight wall into a curve. Walls are always straight in Mapper, so the curve is made of
-    /// several short walls following an arc. `bulge` is how far the middle of the wall moves, in metres:
-    /// positive bows it out of the room, negative into it. Returns false, changing nothing, if the wall
-    /// has doors or windows (they need a straight wall), is too short, or the bulge is more than a half circle.
+    /// Bends a wall into a curve, or changes how much it curves. `bulge` is how far the middle of the wall
+    /// moves, in metres: positive bows it out of the room, negative into it, 0 makes it straight again.
+    /// The most a wall can bend is a half circle. Doors and windows keep their place along the wall
+    /// (a door in the middle stays in the middle). Returns false for a wall too short to bend (under 30 cm).
     @discardableResult
-    mutating func curveWall(_ wallID: UUID, bulge: Double, segments: Int = 8) -> Bool {
+    mutating func curveWall(_ wallID: UUID, bulge: Double) -> Bool {
         guard let loc = wallLocation(wallID) else { return false }
         let room = floors[loc.path.floor].rooms[loc.path.room]
-        let wall = room.walls[loc.wall]
-        let chord = wall.length
-        guard wall.openings.isEmpty, chord > 0.6, segments >= 2, abs(bulge) >= 0.02, abs(bulge) <= chord / 2 else { return false }
+        var wall = room.walls[loc.wall]
+        let chord = wall.chordLength, oldLength = wall.length
+        guard chord > 0.3 || abs(bulge) < 0.01 else { return false }
 
-        // The arc is part of a circle through both ends of the wall and the bulged middle point.
-        // Its radius follows from the chord (the straight wall) and the bulge.
-        let out = room.outwardNormal(of: wall) * (bulge > 0 ? 1 : -1), depth = abs(bulge)
-        let radius = (chord * chord / 4 + depth * depth) / (2 * depth)
-        let centre = wall.midpoint - out * (radius - depth)
-        let startAngle = atan2(wall.start.y - centre.y, wall.start.x - centre.x)
-        var sweep = atan2(wall.end.y - centre.y, wall.end.x - centre.x) - startAngle
-        // Go the short way round (the long way would be the rest of the circle).
-        if sweep > .pi { sweep -= 2 * .pi } else if sweep < -.pi { sweep += 2 * .pi }
-
-        // The corners along the arc: the wall's own two ends, with new ones in between.
-        var corners = [wall.start]
-        for i in 1..<segments {
-            let angle = startAngle + sweep * Double(i) / Double(segments)
-            corners.append(Point2(centre.x + radius * cos(angle), centre.y + radius * sin(angle)))
+        if abs(bulge) < 0.01 {
+            wall.bulge = nil
+        } else {
+            // `bulge` is stored relative to the wall's own direction, so work out which side "out of the room" is.
+            let outIsLeft = room.outwardNormal(of: wall).dot(wall.direction.perpendicular) > 0
+            let depth = min(abs(bulge), chord / 2) * (bulge > 0 ? 1 : -1)
+            wall.bulge = outIsLeft ? depth : -depth
         }
-        corners.append(wall.end)
-
-        var pieces: [Wall] = []
-        for i in 0..<segments {
-            var piece = wall
-            if i > 0 { piece.id = UUID() }          // the first piece keeps the original wall's id
-            piece.start = corners[i]; piece.end = corners[i + 1]
-            pieces.append(piece)
+        // The wall is now a different length along its face: move each door and window in proportion.
+        let newLength = wall.length
+        for i in wall.openings.indices {
+            let half = wall.openings[i].width / 2
+            wall.openings[i].offset = min(max(wall.openings[i].offset * newLength / oldLength, half), max(half, newLength - half))
         }
-        floors[loc.path.floor].rooms[loc.path.room].walls.replaceSubrange(loc.wall...loc.wall, with: pieces)
-        // A dashboard view that hid the straight wall should hide the whole curve.
-        for i in views.indices where views[i].hiddenWallIDs.contains(wallID) { views[i].hiddenWallIDs.formUnion(pieces.map(\.id)) }
+        floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall] = wall
         return true
     }
 }

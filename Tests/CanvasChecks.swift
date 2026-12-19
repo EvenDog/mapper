@@ -373,12 +373,34 @@ extension PlanCanvasView {
         draw(bounds)
         print("Outdoor and overhead pieces passed")
 
-        // Curving a wall from the editor: one undo step, and the room stays closed.
-        let wallID = doc.project.room(roomID)!.walls[2].id
+        // Curving a wall from the editor: still one wall, the room stays closed, and it can be clicked on its curve.
+        func mouse(_ type: NSEvent.EventType, _ world: Point2) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: convert(transform.toView(world), to: nil), modifierFlags: [], timestamp: 0,
+                               windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        let wallID = doc.project.room(roomID)!.walls.first { $0.midpoint.y < -1 }!.id
         precondition(model.curveWall(wallID, depth: 0.2, outward: true))
-        precondition(doc.project.room(roomID)!.walls.count == 11 && doc.project.room(roomID)!.hasClosedPerimeter)
+        func curved() -> Wall { doc.project.wall(wallID)! }
+        func bulge() -> Double { doc.project.room(roomID)!.outwardBulge(of: curved()) }
+        precondition(doc.project.room(roomID)!.walls.count == 4 && curved().isCurved && doc.project.room(roomID)!.hasClosedPerimeter)
+        precondition(abs(bulge() - 1.2) < 1e-9)
+        model.selection = nil
+        click(curved().apex)                                   // the middle of the curve, 1.2 m off the straight line
+        precondition(model.selection == .wall(wallID))
         draw(bounds)
-        model.undoManager?.undo()
+        // Drag the round handle on the middle of the curve half a metre further out: the wall curves more.
+        let apex = curved().apex
+        mouseDown(with: mouse(.leftMouseDown, apex))
+        mouseDragged(with: mouse(.leftMouseDragged, Point2(apex.x, apex.y - 0.25)))
+        mouseDragged(with: mouse(.leftMouseDragged, Point2(apex.x, apex.y - 0.5)))
+        mouseUp(with: mouse(.leftMouseUp, Point2(apex.x, apex.y - 0.5)))
+        precondition(abs(bulge() - 1.7) < 0.02, "bulge is \(bulge())")
+        // A door placed on the curve lands where it was clicked, measured along the curve.
+        model.tool = .addOpening(.door, .hinged)
+        click(curved().point(at: curved().length * 0.3))
+        precondition(curved().openings.count == 1 && abs(curved().openings[0].offset - curved().length * 0.3) < 0.06)
+        draw(bounds)
+        // (Undo is not checked here: the undo manager belongs to the real document window, which this offscreen check has none of.)
         print("Curving a wall passed")
     }
 }

@@ -187,7 +187,7 @@ struct InspectorView: View {
             Text("Changing the length moves the wall’s end corner; the joining wall follows. Drag the square handles on the plan to reshape freely.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Add a Corner in the Middle") { model.splitWall(wall.id) }
-            Menu("Curve This Wall") {
+Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                 Section("Bowing out of the room") {
                     Button("Gentle") { model.curveWall(wall.id, depth: 0.08, outward: true) }
                     Button("Medium") { model.curveWall(wall.id, depth: 0.2, outward: true) }
@@ -198,6 +198,14 @@ struct InspectorView: View {
                     Button("Medium") { model.curveWall(wall.id, depth: 0.2, outward: false) }
                     Button("Half Circle") { model.curveWall(wall.id, depth: 0.5, outward: false) }
                 }
+            }
+            if wall.isCurved, let loc = project.wallLocation(wall.id) {
+                let room = project.floors[loc.path.floor].rooms[loc.path.room]
+                // How far the middle of the wall bows out (a minus number bows into the room).
+                LengthField(label: "Curve depth", metres: room.outwardBulge(of: wall), units: units) { v in model.setWallBulge(wall.id, to: v) }
+                Button("Make It Straight Again") { model.setWallBulge(wall.id, to: 0) }
+                Text("Drag the round handle on the middle of the wall to change the curve. Doors and windows on a curved wall are flat, as they are in real curved walls.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Text("Splits this wall in two so the new corner can be dragged out into a jog or bay. Double-click a wall on the plan to put the corner exactly there.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -230,7 +238,10 @@ struct InspectorView: View {
             Picker("Type", selection: Binding(get: { opening.kind }, set: { new in model.edit("Change Opening Type") { $0.updateOpening(opening.id) { $0.kind = new } } })) {
                 ForEach(OpeningKind.allCases, id: \.self) { Text($0.label).tag($0) }
             }
-            if let current = opening.resolvedStyle {
+            if opening.isNiche {
+                Text("A niche is a recess in this room’s side of the wall, half the wall deep. It does not go through to the other side.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let current = opening.resolvedStyle {
                 Picker("Style", selection: Binding(get: { current }, set: { new in model.edit("Change Style") { $0.updateOpening(opening.id) { $0.style = new } } })) {
                     // Grouped under headings (Swinging, Sliding, …) because the list is long.
                     ForEach(OpeningStyle.menuGroups(for: opening.kind), id: \.name) { group in
@@ -265,7 +276,7 @@ struct InspectorView: View {
                     ForEach(Sidelights.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
-            if opening.kind != .window {
+            if opening.kind != .window, !opening.isNiche {
                 Toggle("Transom window above", isOn: Binding(get: { opening.transomHeight != nil },
                                                              set: { new in model.edit("Change Transom") { $0.updateOpening(opening.id) { $0.setTransom(new) } } }))
             }

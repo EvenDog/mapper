@@ -387,14 +387,121 @@ final class LibraryRenderTests: XCTestCase {
         }
     }
 
-    func testACurvedWallBuildsIn3D() throws {
+    func testACurvedWallDrawsOnThePlanAndBuildsIn3D() throws {
         var project = HouseProject(name: "Curve")
         let roomID = project.addRectangularRoom(name: "", center: .zero, width: 6, depth: 4)
         let wallID = project.room(roomID)!.walls[0].id
-        XCTAssertTrue(project.curveWall(wallID, bulge: 0.8))
-        let scene = SceneBuilder.scene(project: project, textures: [:], options: SceneOptions())
-        for wall in project.room(roomID)!.walls {
-            XCTAssertNotNil(scene.rootNode.childNode(withName: "wall:\(wall.id.uuidString)", recursively: true))
+        let straightPlan = try plan(project)
+        func wallPieces(_ project: HouseProject) -> [SCNNode] {
+            SceneBuilder.scene(project: project, textures: [:], options: SceneOptions()).rootNode
+                .childNodes { node, _ in node.name == "wall:\(wallID.uuidString)" && node.geometry == nil }
         }
+        XCTAssertEqual(wallPieces(project).count, 1)
+
+        XCTAssertTrue(project.curveWall(wallID, bulge: 0.8))
+        XCTAssertNotEqual(try plan(project), straightPlan)
+        let curvedPlan = try plan(project)
+        // In 3D the curve is one piece of wall per facet, each named after the wall so a click selects it.
+        let facets = project.wall(wallID)!.facets()
+        XCTAssertEqual(wallPieces(project).count, facets.count)
+
+        // A window in the curve: one more facet boundary, glass in 3D, and a different plan.
+        var window = Opening(kind: .window, offset: project.wall(wallID)!.length / 2); window.width = 1.2
+        project.addOpening(window, toWall: wallID)
+        XCTAssertNotEqual(try plan(project), curvedPlan)
+        let glassBefore = wallPieces(project).flatMap(\.childNodes).count
+        XCTAssertGreaterThan(glassBefore, facets.count * 2, "wall slabs plus the window's frame and glass")
+    }
+}
+
+final class FlatSpotRenderTests: XCTestCase {
+
+    private func plan(_ project: HouseProject) throws -> Data {
+        var view = SavedView(name: "plan", scope: .wholeHouse, mode: .plan2D)
+        view.imageWidth = 600; view.imageHeight = 420; view.showRoomLabels = false
+        return try XCTUnwrap(pngData(from: ViewRenderer.image(project: project, textures: [:], view: view)))
+    }
+
+    /// The total area of a node's triangles, seen from above (for flat floors: their floor area).
+    private func flatArea(_ node: SCNNode) throws -> Double {
+        let geometry = try XCTUnwrap(node.geometry)
+        let source = try XCTUnwrap(geometry.sources(for: .vertex).first)
+        let points: [Point2] = (0..<source.vectorCount).map { i in
+            source.data.withUnsafeBytes { raw in
+                let base = source.dataOffset + i * source.dataStride
+                func value(_ n: Int) -> Double {
+                    source.bytesPerComponent == 8 ? raw.load(fromByteOffset: base + n * 8, as: Double.self)
+                                                  : Double(raw.load(fromByteOffset: base + n * 4, as: Float.self))
+                }
+                return Point2(value(0), value(2))
+            }
+        }
+        return stride(from: 0, to: points.count - 2, by: 3).reduce(0) { $0 + abs(signedArea([points[$1], points[$1 + 1], points[$1 + 2]])) }
+    }
+
+    private func floorNode(_ project: HouseProject, floor: Int, room: UUID) throws -> SCNNode {
+        var options = SceneOptions(); options.scope = project.scope(forFloor: floor)
+        let scene = SceneBuilder.scene(project: project, textures: [:], options: options)
+        let roomNode = try XCTUnwrap(scene.rootNode.childNodes.first { $0.name == "room:\(room.uuidString)" })
+        return try XCTUnwrap(roomNode.childNodes.first { $0.name == "room:\(room.uuidString)" && $0.geometry != nil })
+    }
+
+    func testStairsCutARealOpeningInTheFloorAbove() throws {
+        var project = HouseProject(name: "Stairs")
+        let hall = project.addRectangularRoom(name: "Hall", center: .zero, width: 5, depth: 5)
+        project.addFloor(name: "Upstairs", copyingLayoutOf: 0)
+        let landing = try XCTUnwrap(project.floors[1].rooms.first).id
+        XCTAssertEqual(try flatArea(floorNode(project, floor: 1, room: landing)), 25, accuracy: 1e-6)
+
+        project.addFurniture(FurnitureCatalog.make("stairs", at: Point2(1, 0)), toRoom: hall)      // 1.0 × 3.0 m
+        // Upstairs the floor has lost exactly the staircase's footprint; downstairs the floor is whole.
+        XCTAssertEqual(try flatArea(floorNode(project, floor: 1, room: landing)), 22, accuracy: 1e-6)
+        XCTAssertEqual(try flatArea(floorNode(project, floor: 0, room: hall)), 25, accuracy: 1e-6)
+        // With ceilings on, the downstairs ceiling has the same opening.
+        var options = SceneOptions(); options.showCeilings = true
+        let scene = SceneBuilder.scene(project: project, textures: [:], options: options)
+        let flats = try XCTUnwrap(scene.rootNode.childNodes.first { $0.name == "room:\(hall.uuidString)" }).childNodes
+            .filter { $0.name == "room:\(hall.uuidString)" && $0.geometry != nil }
+        XCTAssertEqual(try flats.map(flatArea).sorted(), [22, 25])
+    }
+
+    func testANicheOnlyOpensTheRoomSideOfTheWall() throws {
+        var project = HouseProject(name: "Niche")
+        let roomID = project.addRectangularRoom(name: "", center: .zero, width: 5, depth: 4)
+        let wallID = project.room(roomID)!.walls[0].id
+        func pieceCount(_ project: HouseProject) -> Int {
+            SceneBuilder.scene(project: project, textures: [:], options: SceneOptions()).rootNode
+                .childNode(withName: "wall:\(wallID.uuidString)", recursively: true)?.childNodes.count ?? 0
+        }
+        let solid = pieceCount(project), solidPlan = try plan(project)
+
+        var through = project
+        through.addOpening(Opening(kind: .opening, offset: 2.5, width: 0.76, height: 1.07, sill: 0.91), toWall: wallID)
+        project.addOpening(Opening(kind: .opening, style: .niche, offset: 2.5), toWall: wallID)
+        // A hole right through splits BOTH slabs of the wall into four pieces (left, right, below, above): 2 → 8.
+        // A niche splits only the room-side slab (1 → 4), leaves the outer slab whole, and adds a back panel: 2 → 6.
+        XCTAssertEqual(solid, 2); XCTAssertEqual(pieceCount(through), 8); XCTAssertEqual(pieceCount(project), 6)
+        XCTAssertNotEqual(try plan(project), solidPlan)
+        XCTAssertNotEqual(try plan(project), try plan(through))
+    }
+
+    func testTopShapesTransomsAndGlassBarsShowOnThePlan() throws {
+        var project = HouseProject(name: "Marks")
+        let roomID = project.addRectangularRoom(name: "", center: .zero, width: 6, depth: 4)
+        let walls = project.room(roomID)!.walls
+        let doorID = try XCTUnwrap(project.addOpening(Opening(kind: .door, offset: 3), toWall: walls[0].id))
+        let windowID = try XCTUnwrap(project.addOpening(Opening(kind: .window, offset: 2), toWall: walls[1].id))
+        var last = try plan(project)
+        func expectChange(_ what: String, _ change: (inout HouseProject) -> Void) throws {
+            change(&project)
+            let now = try plan(project)
+            XCTAssertNotEqual(now, last, "\(what) should show on the plan")
+            last = now
+        }
+        try expectChange("an arched top") { $0.updateOpening(doorID) { $0.topShape = .arched } }
+        try expectChange("a round top") { $0.updateOpening(doorID) { $0.topShape = .round } }
+        try expectChange("a transom") { $0.updateOpening(doorID) { $0.setTransom(true) } }
+        try expectChange("glass bars") { $0.updateOpening(windowID) { $0.grille = .grid } }
+        try expectChange("a prairie pattern") { $0.updateOpening(windowID) { $0.grille = .prairie } }
     }
 }

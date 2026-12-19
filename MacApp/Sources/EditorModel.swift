@@ -677,19 +677,24 @@ final class EditorModel: ObservableObject {
         return true
     }
 
-    /// Bends a wall into a curve made of short walls. `depth` is how far the middle moves as a share of the
-    /// wall's length (0.1 = a tenth); `outward` bows it out of the room. Returns whether it worked.
+    /// Bends a wall into a curve. `depth` is how far the middle moves as a share of the distance between
+    /// the wall's ends (0.1 = a tenth, 0.5 = a half circle); `outward` bows it out of the room.
+    /// Returns whether it worked.
     @discardableResult
     func curveWall(_ wallID: UUID, depth: Double, outward: Bool) -> Bool {
         guard let wall = project.wall(wallID) else { return false }
+        return setWallBulge(wallID, to: wall.chordLength * depth * (outward ? 1 : -1))
+    }
+
+    /// Sets how far a wall's middle bows out of the room, in metres (negative = into the room, 0 = straight).
+    @discardableResult
+    func setWallBulge(_ wallID: UUID, to bulge: Double) -> Bool {
         var worked = false
-        edit("Curve Wall") { worked = $0.curveWall(wallID, bulge: wall.length * depth * (outward ? 1 : -1)) }
-        guard worked else {
-            alert = AlertInfo(title: "This wall can’t be curved", message: "A curved wall is built from short straight pieces, so it can’t hold doors or windows, and it needs to be at least 2 ft (60 cm) long. Remove the wall’s doors and windows first.")
-            return false
+        edit(abs(bulge) < 0.01 ? "Straighten Wall" : "Curve Wall") { worked = $0.curveWall(wallID, bulge: bulge) }
+        if !worked {
+            alert = AlertInfo(title: "This wall can’t be curved", message: "It is too short to bend. A wall needs to be at least 1 ft (30 cm) long.")
         }
-        selection = nil
-        return true
+        return worked
     }
 
     // MARK: Tracing picture

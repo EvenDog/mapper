@@ -124,12 +124,38 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
 - **Dashboard** — Zoom until a control reaches the image edge, then drag it back into
   view and check that it stays at the drop point.
 
+- **Tool rail, smart-home devices and zones, floors, annotations, plan export (0.3.0)** and
+  **door and window types, stairs, fixtures, outdoor pieces (0.4.0):** automated tests, offscreen
+  mouse checks and test pictures inspected by eye. None of it was clicked through in the running
+  app, and the new device kinds and zones were not tried against a real Home Assistant.
+- **Curved walls, wall niches, stair openings, overhead marks on the plan (after 0.4.0):**
+  automated tests (arc maths, facets, doors on a curve, splitting, resizing, saving; the floor
+  losing exactly a staircase's footprint; a niche opening only the room side of a wall), an
+  offscreen mouse check (click a curved wall, drag its round handle, place a door on the curve)
+  and test pictures inspected by eye. Not clicked through in the running app. Undo of these
+  actions is not covered by any automated check.
+  To try by hand: select a wall → Curve This Wall → Medium; drag the round handle; add a door
+  and a window to the curve; Add a Corner in the Middle; type a Curve depth; Make It Straight
+  Again; undo each step. Opening → Wall Niche on a wall shared by two rooms, and check the other
+  room is untouched. Put stairs on the first floor of a two-floor house and look at the upper
+  floor in 3D.
+- **Dashboard controls at the picture's edge:** several controls pushed against the left or right
+  edge used to land on top of each other; they now spread along the edge (automated test).
+- **Phone review screen:** the plan preview's label now follows the name field. Built and covered
+  by the simulator tests only as far as the screen still working; the label itself was not looked at.
+
 ## Known limitations
+
+- A curved wall between two rooms is drawn by its own room at full thickness and is not shared, so its doors are not copied to the neighbour.
+- Doors and windows in a curved wall are flat. A wall cannot bend further than a half circle.
+- A niche is always half the wall deep.
+- A stair opening is the staircase's whole rectangle, with no railing round it, and the stairs below are not shown through it.
+- The download's disk image (Mapper.dmg) is not itself notarized; the app inside it is.
 
 - Drawing a wall across an existing room adds a partition but does not split it into two rooms.
 - Dimensions appear for the selected item only; there are no permanent dimension lines you place yourself.
 
-- Each floor is drawn and exported on its own; there is no stacked 3D view of all floors together, and no stairs that link floors.
+- Each floor is drawn and exported on its own; there is no stacked 3D view of all floors together.
 - Zone glows and the non-light device kinds (locks, sensors, thermostats…) have not been tried in a real Home Assistant.
 - Furniture can't be dragged from one room into another; delete and re-add instead.
 - No multi-select.

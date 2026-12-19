@@ -599,9 +599,9 @@ final class OpeningStyleTests: XCTestCase {
     }
 
     func testEveryStyleBelongsToADoorOrAWindow() {
-        // Every style is a door or a window, except the arched opening, which is the one ready-made plain opening.
-        XCTAssertEqual(OpeningStyle.styles(for: .door).count + OpeningStyle.styles(for: .window).count, OpeningStyle.allCases.count - 1)
-        XCTAssertEqual(OpeningStyle.styles(for: .opening), [.archway])
+        // Every style is a door or a window, except the two ready-made openings: the arched one and the wall niche.
+        XCTAssertEqual(OpeningStyle.styles(for: .door).count + OpeningStyle.styles(for: .window).count, OpeningStyle.allCases.count - 2)
+        XCTAssertEqual(OpeningStyle.styles(for: .opening), [.archway, .niche])
     }
 
     func testOldOpeningsWithoutAStyleDrawAsPlainDoorAndWindow() throws {
@@ -1774,36 +1774,221 @@ final class LibraryAndCurveTests: XCTestCase {
         XCTAssertEqual(entry.parts(for: left).map { -$0.center.x }, entry.parts(for: right).map(\.center.x))
     }
 
-    func testCurvingAWallMakesAnArcOfShortWalls() throws {
+    func testCurvingAWallBendsOneWallIntoAnArc() throws {
         var project = HouseProject(name: "Curve")
         let roomID = project.addRectangularRoom(name: "Den", center: .zero, width: 6, depth: 4)
         let before = try XCTUnwrap(project.room(roomID))
         let wall = before.walls[0]
         let out = before.outwardNormal(of: wall)
+        XCTAssertEqual(wall.length, 6, accuracy: 1e-9); XCTAssertFalse(wall.isCurved)
 
-        XCTAssertFalse(project.curveWall(wall.id, bulge: 3.5), "more than a half circle")
-        XCTAssertFalse(project.curveWall(wall.id, bulge: 0))
         XCTAssertTrue(project.curveWall(wall.id, bulge: 1.0))
-        let room = try XCTUnwrap(project.room(roomID))
-        XCTAssertEqual(room.walls.count, 4 + 7, "one wall became eight")
-        XCTAssertTrue(room.hasClosedPerimeter)
-        XCTAssertEqual(room.walls[0].id, wall.id, "the first piece keeps the wall's id")
-        XCTAssertEqual(room.walls[0].start, wall.start); XCTAssertEqual(room.walls[7].end, wall.end)
-        // The middle corner is the wall's old middle, pushed out by the bulge.
-        let apex = wall.midpoint + out * 1.0
-        XCTAssertEqual(room.walls[3].end.distance(to: apex), 0, accuracy: 1e-9)
-        // Every corner sits on one circle. With a 6 m wall and a 1 m bulge its radius is (3² + 1²) / 2 = 5 m.
-        let centre = wall.midpoint - out * 4
-        for piece in room.walls[0...7] { XCTAssertEqual(piece.end.distance(to: centre), 5, accuracy: 1e-9) }
-        // The room gained floor: nearly the area between the arc and the straight wall (about 4.09 m²).
-        XCTAssertEqual(room.area - before.area, 4.09, accuracy: 0.12)
+        var room = try XCTUnwrap(project.room(roomID))
+        XCTAssertEqual(room.walls.count, 4, "still one wall, not a row of short ones")
+        let curved = room.walls[0]
+        XCTAssertTrue(curved.isCurved); XCTAssertEqual(curved.start, wall.start); XCTAssertEqual(curved.end, wall.end)
+        XCTAssertEqual(room.outwardBulge(of: curved), 1.0, accuracy: 1e-9)
+        // The middle of the wall is its old middle pushed out by the bulge.
+        XCTAssertEqual(curved.apex.distance(to: wall.midpoint + out * 1.0), 0, accuracy: 1e-9)
+        // With a 6 m wall and a 1 m bulge the circle's radius is (3² + 1²) / 2 = 5 m,
+        // and the wall's length round the curve is 5 × 2 × asin(3/5) = 6.435 m.
+        let arc = try XCTUnwrap(curved.arc)
+        XCTAssertEqual(arc.radius, 5, accuracy: 1e-9)
+        XCTAssertEqual(arc.centre.distance(to: wall.midpoint - out * 4), 0, accuracy: 1e-9)
+        XCTAssertEqual(curved.length, 10 * asin(0.6), accuracy: 1e-9)
+        XCTAssertEqual(curved.point(at: 0).distance(to: wall.start), 0, accuracy: 1e-9)
+        XCTAssertEqual(curved.point(at: curved.length).distance(to: wall.end), 0, accuracy: 1e-9)
+        // Measuring back: the spot nearest a point is found along the curve.
+        // (30 cm straight out from the curve, which is the direction away from the circle's centre.)
+        let nearby = curved.point(at: 2.2) + (curved.point(at: 2.2) - arc.centre).normalized * 0.3
+        XCTAssertEqual(curved.offset(along: nearby), 2.2, accuracy: 1e-9)
+        XCTAssertEqual(curved.distance(to: nearby), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(curved.distance(to: curved.apex), 0, accuracy: 1e-9)
 
-        // Bowing inwards takes floor away, and a wall with a door in it is left alone.
-        let opposite = room.walls[9]
-        XCTAssertTrue(project.curveWall(opposite.id, bulge: -0.5))
-        XCTAssertLessThan(try XCTUnwrap(project.room(roomID)).area, room.area)
-        let side = try XCTUnwrap(project.room(roomID)?.walls.last)
-        project.addOpening(Opening(kind: .door, offset: side.length / 2), toWall: side.id)
-        XCTAssertFalse(project.curveWall(side.id, bulge: 0.4))
+        // The floor follows the curve: the room gains the area between the arc and the straight wall (4.09 m²).
+        XCTAssertTrue(room.hasClosedPerimeter)
+        XCTAssertEqual(room.area - before.area, 25 * asin(0.6) - 12, accuracy: 0.06)
+        XCTAssertTrue(polygonContains(room.floorPolygon, wall.midpoint + out * 0.8), "a spot in the bay is inside the room")
+        XCTAssertEqual(try XCTUnwrap(room.worldBounds).height - (try XCTUnwrap(before.worldBounds)).height, 1.0, accuracy: 0.02)
+
+        // For drawing, the curve is a row of straight facets that all carry the wall's id and meet end to end.
+        let facets = curved.facets()
+        XCTAssertGreaterThan(facets.count, 8)
+        XCTAssertTrue(facets.allSatisfy { $0.id == wall.id && !$0.isCurved })
+        XCTAssertEqual(facets.first?.start, wall.start); XCTAssertEqual(facets.last?.end, wall.end)
+        for (a, b) in zip(facets, facets.dropFirst()) { XCTAssertEqual(a.end.distance(to: b.start), 0, accuracy: 1e-9) }
+        for facet in facets { XCTAssertEqual(facet.end.distance(to: arc.centre), 5, accuracy: 1e-9) }
+        // Every facet agrees which way is out of the room, and the wedges between them are small.
+        let faceted = room.faceted
+        for facet in facets {
+            XCTAssertGreaterThan(faceted.outwardNormal(of: facet).dot((facet.midpoint - arc.centre).normalized), 0.99)
+            let ext = faceted.cornerExtensions(of: facet)
+            XCTAssertLessThan(ext.start, 0.12); XCTAssertLessThan(ext.end, 0.12)
+        }
+
+        // A curved wall can hold a door. It gets one flat facet exactly its width, in the right place.
+        var door = Opening(kind: .door, offset: curved.length / 2); door.width = 0.9
+        let doorID = try XCTUnwrap(project.addOpening(door, toWall: wall.id))
+        room = try XCTUnwrap(project.room(roomID))
+        let withDoor = room.walls[0].facets()
+        let holders = withDoor.filter { !$0.openings.isEmpty }
+        XCTAssertEqual(holders.count, 1)
+        let holder = try XCTUnwrap(holders.first)
+        XCTAssertEqual(holder.openings[0].id, doorID)
+        XCTAssertEqual(holder.openings[0].width, holder.length, accuracy: 1e-9)
+        XCTAssertEqual(holder.length, 2 * 5 * sin(0.9 / 5 / 2), accuracy: 1e-9, "the straight line across 0.9 m of curve")
+        XCTAssertEqual(holder.midpoint.distance(to: room.walls[0].apex), 0, accuracy: 0.03)
+
+        // Changing the curve keeps the door in the middle; straightening puts everything back.
+        XCTAssertTrue(project.curveWall(wall.id, bulge: -0.5))
+        room = try XCTUnwrap(project.room(roomID))
+        XCTAssertEqual(room.outwardBulge(of: room.walls[0]), -0.5, accuracy: 1e-9)
+        XCTAssertEqual(room.walls[0].openings[0].offset, room.walls[0].length / 2, accuracy: 1e-9)
+        XCTAssertLessThan(room.area, before.area)
+        XCTAssertTrue(project.curveWall(wall.id, bulge: 0))
+        room = try XCTUnwrap(project.room(roomID))
+        XCTAssertFalse(room.walls[0].isCurved)
+        XCTAssertEqual(room.area, before.area, accuracy: 1e-9)
+        XCTAssertEqual(room.walls[0].openings[0].offset, 3, accuracy: 1e-9)
+
+        // No wall bends past a half circle, and a tiny wall does not bend at all.
+        XCTAssertTrue(project.curveWall(wall.id, bulge: 9))
+        room = try XCTUnwrap(project.room(roomID))
+        XCTAssertEqual(room.outwardBulge(of: room.walls[0]), 3, accuracy: 1e-9)
+        XCTAssertEqual(room.walls[0].length, 3 * .pi, accuracy: 1e-9)
+    }
+
+    func testCurvedWallsSplitResizeAndSaveLikeOtherWalls() throws {
+        var project = HouseProject(name: "Curve")
+        let roomID = project.addRectangularRoom(name: "Den", center: .zero, width: 6, depth: 4)
+        let wall = try XCTUnwrap(project.room(roomID)).walls[0]
+        XCTAssertTrue(project.curveWall(wall.id, bulge: 1.0))
+        let curved = try XCTUnwrap(project.wall(wall.id))
+        let area = try XCTUnwrap(project.room(roomID)).area
+
+        // Saving and opening keeps the curve; a house saved before curved walls existed still opens.
+        let data = try JSONEncoder().encode(project)
+        XCTAssertEqual(try JSONDecoder().decode(HouseProject.self, from: data).wall(wall.id)?.bulge, curved.bulge)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(curved)) as? [String: Any])
+        old.removeValue(forKey: "bulge")
+        XCTAssertFalse(try JSONDecoder().decode(Wall.self, from: JSONSerialization.data(withJSONObject: old)).isCurved)
+
+        // Adding a corner part-way keeps both halves on the same circle, so the room's shape does not change.
+        let secondID = try XCTUnwrap(project.splitWall(wall.id, at: curved.length * 0.3))
+        let first = try XCTUnwrap(project.wall(wall.id)), second = try XCTUnwrap(project.wall(secondID))
+        XCTAssertEqual(first.arc?.radius ?? 0, 5, accuracy: 1e-9); XCTAssertEqual(second.arc?.radius ?? 0, 5, accuracy: 1e-9)
+        XCTAssertEqual(first.length + second.length, curved.length, accuracy: 1e-9)
+        XCTAssertEqual(first.end.distance(to: curved.point(at: curved.length * 0.3)), 0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(project.room(roomID)).area, area, accuracy: 0.02)
+
+        // Typing a new length scales the curve: twice as long, twice as deep, same shape.
+        project.setWallLength(secondID, to: second.length * 2)
+        let longer = try XCTUnwrap(project.wall(secondID))
+        XCTAssertEqual(longer.length, second.length * 2, accuracy: 1e-9)
+        XCTAssertEqual(longer.arc?.sweep ?? 0, second.arc?.sweep ?? 1, accuracy: 1e-9)
+
+        // A curved wall between two rooms is not treated as one shared wall (it is drawn by its own room).
+        var pair = HouseProject(name: "Pair")
+        let a = pair.addRectangularRoom(name: "A", center: Point2(0, 0), width: 4, depth: 4)
+        _ = pair.addRectangularRoom(name: "B", center: Point2(4.114, 0), width: 4, depth: 4)
+        XCTAssertEqual(pair.floors[0].sharedWalls().count, 1)
+        let sharedID = try XCTUnwrap(pair.floors[0].sharedWalls().first).a.wallID
+        XCTAssertNotNil(pair.room(a))
+        XCTAssertTrue(pair.curveWall(sharedID, bulge: -0.4))
+        XCTAssertTrue(pair.floors[0].sharedWalls().isEmpty)
+    }
+}
+
+final class FlatSpotTests: XCTestCase {
+
+    func testAFloorCanBeCutIntoTrianglesRoundAHole() {
+        func area(_ points: [Point2]) -> Double {
+            stride(from: 0, to: points.count, by: 3).reduce(0) { $0 + abs(signedArea([points[$1], points[$1 + 1], points[$1 + 2]])) }
+        }
+        // An L-shaped floor of 5×4 with a 2×2 corner missing: 16 m².
+        let floor = [Point2(0, 0), Point2(5, 0), Point2(5, 2), Point2(3, 2), Point2(3, 4), Point2(0, 4)]
+        XCTAssertEqual(area(triangles(of: floor, cuttingOut: [])), 16, accuracy: 1e-9)
+        // A 1×3 stairwell wholly inside it takes 3 m² away, whichever way round its corners are listed.
+        let hole = [Point2(1, 0.5), Point2(2, 0.5), Point2(2, 3.5), Point2(1, 3.5)]
+        let cut = triangles(of: floor, cuttingOut: [hole])
+        XCTAssertEqual(area(cut), 13, accuracy: 1e-9)
+        XCTAssertEqual(area(triangles(of: floor, cuttingOut: [hole.reversed()])), 13, accuracy: 1e-9)
+        // No triangle that is left covers the middle of the hole.
+        for i in stride(from: 0, to: cut.count, by: 3) {
+            XCTAssertFalse(polygonContains([cut[i], cut[i + 1], cut[i + 2]], Point2(1.5, 2)))
+        }
+        // A hole that sticks out past the edge only removes the part that is on the floor (here 1×1 of a 2×1).
+        XCTAssertEqual(area(triangles(of: floor, cuttingOut: [[Point2(4, 1), Point2(6, 1), Point2(6, 2), Point2(4, 2)]])), 15, accuracy: 1e-9)
+        // Two holes, and a turned (diamond) one.
+        XCTAssertEqual(area(triangles(of: floor, cuttingOut: [hole, [Point2(4, 0.5), Point2(4.5, 1), Point2(4, 1.5), Point2(3.5, 1)]])), 12.5, accuracy: 1e-9)
+    }
+
+    func testOnlyFullHeightStairsNeedAnOpeningAbove() throws {
+        var project = HouseProject(name: "Stairs")
+        let hall = project.addRectangularRoom(name: "Hall", center: Point2(10, 0), width: 6, depth: 6)
+        project.addFurniture(FurnitureCatalog.make("steps", at: Point2(-2, 0)), toRoom: hall)
+        project.addFurniture(FurnitureCatalog.make("sofa", at: Point2(2, 2)), toRoom: hall)
+        XCTAssertTrue(project.stairOpenings(fromFloor: 0).isEmpty)
+        var stairs = FurnitureCatalog.make("stairs", at: Point2(1, 0))       // 1.0 wide, 3.0 deep
+        stairs.rotation = .pi / 2
+        project.addFurniture(stairs, toRoom: hall)
+        let openings = project.stairOpenings(fromFloor: 0)
+        XCTAssertEqual(openings.count, 1)
+        XCTAssertEqual(project.stairsReachingUp(fromFloor: 0).first?.item.kind, "stairs")
+        // Turned a quarter turn, the 1×3 staircase covers 3 m across and 1 m deep, centred on (11, 0) in the house.
+        let bounds = try XCTUnwrap(Bounds2(points: openings[0]))
+        XCTAssertEqual(bounds.width, 3, accuracy: 1e-9); XCTAssertEqual(bounds.height, 1, accuracy: 1e-9)
+        XCTAssertEqual(bounds.center.x, 11, accuracy: 1e-9); XCTAssertEqual(bounds.center.y, 0, accuracy: 1e-9)
+        XCTAssertTrue(project.stairOpenings(fromFloor: 5).isEmpty)
+    }
+
+    func testControlsPushedAgainstTheEdgeOfThePictureDoNotPileUp() throws {
+        var project = SampleHouse.make()
+        let view = try XCTUnwrap(project.views.first { !$0.scope.isRoom })
+        let proj = try XCTUnwrap(project.projection(for: view))
+        // Three devices in one spot that is off the right-hand side of the picture.
+        var device = project.devices[0]
+        let start = device.position
+        for step in 1...200 {
+            device.position = Point2(start.x + Double(step) * 0.25, start.y)
+            if let p = project.worldPosition(of: device).flatMap({ proj.normalized(for: $0) }), p.x > 1.05 { break }
+        }
+        let spot = try XCTUnwrap(project.worldPosition(of: device).flatMap { proj.normalized(for: $0) })
+        try XCTSkipIf(spot.x <= 1.05, "could not find a spot off the right edge in the sample view")
+        project.devices = (0..<3).map { i in var copy = device; copy.id = UUID(); copy.name = "Edge \(i)"; return copy }
+
+        let placements = project.controlPlacements(for: view)
+        XCTAssertEqual(placements.count, 3)
+        let aspect = proj.height / proj.width
+        for i in placements.indices { for j in placements.indices where j > i {
+            let dx = placements[i].x - placements[j].x, dy = (placements[i].y - placements[j].y) * aspect
+            XCTAssertGreaterThan((dx * dx + dy * dy).squareRoot(), 0.06, "\(placements[i].name) is on top of \(placements[j].name)")
+        } }
+        for c in placements { XCTAssertTrue((0...1).contains(c.x) && (0...1).contains(c.y)) }
+    }
+
+    func testANicheIsARecessOnOneSideOnly() throws {
+        var project = HouseProject(name: "Pair")
+        let a = project.addRectangularRoom(name: "A", center: Point2(0, 0), width: 4, depth: 4)
+        _ = project.addRectangularRoom(name: "B", center: Point2(4.114, 0), width: 4, depth: 4)
+        let shared = try XCTUnwrap(project.floors[0].sharedWalls().first)
+        let wallID = try XCTUnwrap(project.room(a)?.walls.first { $0.id == shared.a.wallID || $0.id == shared.b.wallID }).id
+        let partnerID = shared.a.wallID == wallID ? shared.b.wallID : shared.a.wallID
+
+        let niche = Opening(kind: .opening, style: .niche, offset: 2)
+        XCTAssertTrue(niche.isNiche); XCTAssertEqual(niche.sill, 0.91); XCTAssertEqual(niche.transom, 0)
+        let nicheID = try XCTUnwrap(project.addOpening(niche, toWall: wallID))
+        // A door in a shared wall gets a twin in the neighbour's wall; a niche does not go through, so it gets none.
+        XCTAssertNil(project.opening(nicheID)?.linkedOpeningID)
+        XCTAssertEqual(project.wall(partnerID)?.openings.count, 0)
+        project.updateOpening(nicheID) { $0.width = 1.0; $0.topShape = .arched }
+        XCTAssertEqual(project.wall(partnerID)?.openings.count, 0)
+        XCTAssertTrue(try XCTUnwrap(project.opening(nicheID)).isShaped)
+        // Saved and opened again it is still a niche; a plain opening and an arched one are not.
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(reopened.opening(nicheID)?.isNiche, true)
+        XCTAssertFalse(Opening(kind: .opening, offset: 1).isNiche)
+        XCTAssertFalse(Opening(kind: .opening, style: .archway, offset: 1).isNiche)
+        XCTAssertEqual(OpeningStyle.niche.kind, .opening)
     }
 }

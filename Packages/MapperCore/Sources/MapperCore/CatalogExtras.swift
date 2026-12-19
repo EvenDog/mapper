@@ -206,7 +206,7 @@ extension FurnitureCatalog {
         CatalogItem(id: "platform", name: "Raised Platform", category: "Structure",
                     size: Size3(width: 2.4, depth: 1.8, height: 0.18), color: RGBA(hex: 0xC8B79E), material: .wood,
                     parts: [box((0, 0.5, 0), (1, 1, 1))]),
-        CatalogItem(id: "nicheShelf", name: "Wall Niche", category: "Structure",
+        CatalogItem(id: "nicheShelf", name: "Shelf Box (on the wall)", category: "Structure",
                     size: Size3(width: 0.8, depth: 0.12, height: 1.0), color: RGBA(hex: 0xDED9CF), material: .plastic, parts: [
                         box((0, 0.5, -0.4), (1, 1, 0.2), .secondary), box((0, 0.03, 0), (1, 0.06, 1)), box((0, 0.97, 0), (1, 0.06, 1)),
                         box((-0.48, 0.5, 0), (0.04, 1, 1)), box((0.48, 0.5, 0), (0.04, 1, 1)), box((0, 0.5, 0), (0.92, 0.03, 0.9)),

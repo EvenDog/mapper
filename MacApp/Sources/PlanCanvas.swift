@@ -42,6 +42,8 @@ final class PlanCanvasView: NSView {
         case room(UUID, grabOffset: Point2)
         case wall(UUID, lastWorld: Point2)
         case corner(roomID: UUID, at: Point2)
+        /// Dragging the round handle on the middle of a curved wall, which changes how much it curves.
+        case bend(UUID)
         case opening(UUID)
         case newRoom(start: Point2, current: Point2)
         /// Moving several selected things together. `base` is the house as it was when the drag began.
@@ -202,6 +204,13 @@ final class PlanCanvasView: NSView {
                 ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(rect)
                 ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(2); ctx.stroke(rect)
             }
+            // A round handle on the middle of a curved wall: drag it to curve the wall more or less.
+            if room.walls[loc.wall].isCurved {
+                let p = t.toView(room.toWorld(room.walls[loc.wall].apex))
+                let circle = CGRect(x: p.x - 5.5, y: p.y - 5.5, width: 11, height: 11)
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fillEllipse(in: circle)
+                ctx.setStrokeColor(PlanRenderer.highlight); ctx.setLineWidth(2); ctx.strokeEllipse(in: circle)
+            }
         }
         drawDimensions(ctx, t)
         drawFurnitureHandles(ctx, t)
@@ -271,8 +280,8 @@ final class PlanCanvasView: NSView {
             let local = room.toLocal(world)
             for wall in room.walls {
                 // The closest spot on the wall's room-side face: slide along the wall, but not past its ends.
-                let along = min(wall.length, max(0, (local - wall.start).dot(wall.direction)))
-                let onWall = wall.start + wall.direction * along
+                let along = min(wall.length, max(0, wall.offset(along: local)))
+                let onWall = wall.point(at: along)
                 let d = onWall.distance(to: local)
                 if d < reach, d < (best?.distance ?? .infinity) { best = (room.toWorld(onWall), d) }
             }
@@ -530,7 +539,9 @@ final class PlanCanvasView: NSView {
                 for wall in room.walls where wall.length * t.scale > 60 {
                     let shared = sharedIDs.contains(wall.id)
                     let out = room.outwardNormal(of: wall)
-                    let center = t.toView(room.toWorld(wall.midpoint + out * (shared ? -0.26 : wall.thickness + 0.26)))
+                    // (A curved wall is labelled beside the middle of its curve; one that bows inwards, on the room side.)
+                    let inside = shared || room.outwardBulge(of: wall) < 0
+                    let center = t.toView(room.toWorld(wall.apex + out * (inside ? -0.3 : wall.thickness + 0.26)))
                     label(.wallLength(wall.id), value: wall.length, at: center, highlighted: model.selectionIDs.contains(wall.id))
                 }
             }
@@ -609,7 +620,7 @@ final class PlanCanvasView: NSView {
             for wall in room.walls {
                 // Measure to the middle of the wall's thickness so clicking anywhere on the wall counts.
                 let mid = room.outwardNormal(of: wall) * (wall.thickness / 2)
-                let d = distance(from: local, toSegment: wall.start + mid, wall.end + mid)
+                let d = wall.distance(to: local - mid)
                 if d < tolerance + wall.thickness / 2, d < (best?.2 ?? .infinity) { best = (room, wall, d) }
             }
         }
@@ -670,7 +681,7 @@ final class PlanCanvasView: NSView {
             if !outline.isEmpty { outlineCursor = corner }
         case .addOpening(let kind, let style):
             if let hit = wall(at: world, tolerance: reach * 1.5) {
-                let offset = (hit.room.toLocal(world) - hit.wall.start).dot(hit.wall.direction)
+                let offset = hit.wall.offset(along: hit.room.toLocal(world))
                 model.addOpening(kind: kind, style: style, toWall: hit.wall.id, offset: offset)
             }
         case .addFurniture(let kind):
@@ -735,7 +746,7 @@ final class PlanCanvasView: NSView {
             else if event.clickCount == 2, dimensionField == nil, !dimensionLabels.contains(where: { $0.rect.contains(point) }),
                     device(at: world, tolerance: reach * 1.4) == nil, furniture(at: world) == nil,
                     let hit = wall(at: world, tolerance: reach) {
-                let along = (hit.room.toLocal(world) - hit.wall.start).dot(hit.wall.direction)
+                let along = hit.wall.offset(along: hit.room.toLocal(world))
                 // A double-click on a door or window is left alone; only bare wall gets a corner.
                 if !hit.wall.openings.contains(where: { abs(along - $0.offset) <= $0.width / 2 }) {
                     model.splitWall(hit.wall.id, at: snap(along))
@@ -808,6 +819,11 @@ final class PlanCanvasView: NSView {
                 drag = .corner(roomID: room.id, at: corner)
                 return
             }
+            if room.walls[loc.wall].isCurved, room.toWorld(room.walls[loc.wall].apex).distance(to: world) < reach * 1.3 {
+                model.beginDrag()
+                drag = .bend(id)
+                return
+            }
         }
         // 2. Device markers.
         if let device = device(at: world, tolerance: reach * 1.4) {
@@ -817,7 +833,7 @@ final class PlanCanvasView: NSView {
         }
         // 3. Doors and windows.
         if let hit = wall(at: world, tolerance: reach) {
-            let along = (hit.room.toLocal(world) - hit.wall.start).dot(hit.wall.direction)
+            let along = hit.wall.offset(along: hit.room.toLocal(world))
             if let opening = hit.wall.openings.first(where: { abs(along - $0.offset) <= $0.width / 2 }) {
                 model.select(.opening(opening.id)); model.beginDrag(); drag = .opening(opening.id)
                 return
@@ -910,6 +926,16 @@ final class PlanCanvasView: NSView {
             }
             drag = .wall(id, lastWorld: world)
 
+        case .bend(let id):
+            model.drag { p in
+                guard let loc = p.wallLocation(id) else { return }
+                let room = p.floors[loc.path.floor].rooms[loc.path.room], wall = room.walls[loc.wall]
+                // How far the mouse is from the straight line between the wall's ends, measured out of the room.
+                let pull = (room.toLocal(world) - wall.midpoint).dot(room.outwardNormal(of: wall))
+                // Never quite flat while dragging, or the handle being dragged would vanish.
+                p.curveWall(id, bulge: abs(pull) < 0.03 ? (pull < 0 ? -0.03 : 0.03) : pull)
+            }
+
         case .corner(let roomID, let at):
             guard let room = project.room(roomID) else { break }
             var target = snap(room.toLocal(world), in: room)
@@ -927,7 +953,7 @@ final class PlanCanvasView: NSView {
             model.drag { p in
                 guard let loc = p.openingLocation(id) else { return }
                 let room = p.floors[loc.path.floor].rooms[loc.path.room], wall = room.walls[loc.wall]
-                let along = (room.toLocal(world) - wall.start).dot(wall.direction)
+                let along = wall.offset(along: room.toLocal(world))
                 p.updateOpening(id) { $0.offset = self.snap(along) }
             }
 

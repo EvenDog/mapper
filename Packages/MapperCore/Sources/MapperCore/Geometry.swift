@@ -60,11 +60,14 @@ public struct Bounds2: Equatable, Sendable {
 // MARK: - Walls
 
 public extension Wall {
-    var length: Double { start.distance(to: end) }
+    /// The wall's length, measured along the curve if it is curved.
+    var length: Double { arc?.length ?? start.distance(to: end) }
+    /// The direction from the wall's start straight to its end.
     var direction: Point2 { (end - start).normalized }
+    /// Halfway along the straight line between the wall's ends (see `apex` for the middle of a curved wall).
     var midpoint: Point2 { (start + end) * 0.5 }
-    /// The point `distance` metres along the wall from its start.
-    func point(at distance: Double) -> Point2 { start + direction * distance }
+    /// The point `distance` metres along the wall from its start (following the curve if it is curved).
+    func point(at distance: Double) -> Point2 { arc?.point(at: distance) ?? start + direction * distance }
 }
 
 // MARK: - Rooms
@@ -117,13 +120,21 @@ public extension Room {
     /// Only convex ("outside") corners need this; at inside corners the walls already overlap.
     func cornerExtensions(of wall: Wall) -> (start: Double, end: Double) {
         func ext(at corner: Point2) -> Double {
-            for other in walls where other.id != wall.id {
+            // (The facets of one curved wall share an id, so "not this wall" is checked by its ends too.)
+            for other in walls where !(other.id == wall.id && other.start == wall.start && other.end == wall.end) {
                 let far: Point2
                 if other.start.distance(to: corner) < 0.02 { far = other.end }
                 else if other.end.distance(to: corner) < 0.02 { far = other.start }
                 else { continue }
                 // If the neighbouring wall heads toward the INSIDE of this wall, the corner is convex.
                 let side = (far - corner).dot(outwardNormal(of: wall))
+                if side < -0.001, other.id == wall.id {
+                    // The next facet of the same curved wall turns only a few degrees, so just the thin
+                    // wedge between the two needs filling: thickness × tan(half the turn).
+                    let awayFromCorner = corner.distance(to: wall.start) < 0.02 ? wall.direction : wall.direction * -1
+                    let between = acos(max(-1, min(1, awayFromCorner.dot((far - corner).normalized))))
+                    return other.thickness * tan((.pi - between) / 2)
+                }
                 if side < -0.01 { return other.thickness }
             }
             return 0
@@ -134,8 +145,9 @@ public extension Room {
     /// The room's floor outline (local coordinates). Follows the walls corner to corner when
     /// they form a closed loop; otherwise falls back to a simple hull around all wall ends.
     var floorPolygon: [Point2] {
-        if let loop = wallLoop() { return loop }
-        return convexHull(walls.flatMap { [$0.start, $0.end] })
+        let room = faceted          // so the floor follows curved walls round
+        if let loop = room.wallLoop() { return loop }
+        return convexHull(room.walls.flatMap { [$0.start, $0.end] })
     }
 
     /// The fallback convex hull can have the same corner count as an open chain.
@@ -181,7 +193,8 @@ public extension Room {
     /// The rectangle surrounding the room in house coordinates (including wall thickness).
     var worldBounds: Bounds2? {
         var pts: [Point2] = []
-        for w in walls { pts += footprint(of: w).map(toWorld) }
+        let room = faceted
+        for w in room.walls { pts += room.footprint(of: w).map(toWorld) }
         pts += furniture.map { toWorld($0.position) }
         return Bounds2(points: pts)
     }
@@ -251,6 +264,51 @@ public func triangulate(_ poly: [Point2]) -> [Int] {
     return result
 }
 
+/// Cuts a polygon into triangles like `triangulate`, but leaving holes in it (a stairwell in a floor).
+/// Each hole must be a shape with no dents, such as a rectangle. Returns the corner points, three per triangle.
+public func triangles(of poly: [Point2], cuttingOut holes: [[Point2]]) -> [Point2] {
+    let indexes = triangulate(poly)
+    var pieces: [[Point2]] = stride(from: 0, to: indexes.count, by: 3).map { [poly[indexes[$0]], poly[indexes[$0 + 1]], poly[indexes[$0 + 2]]] }
+
+    /// Keeps the part of a dent-free shape that lies on one side of the line from a to b
+    /// (the left side when `left` is true). This is the classic "Sutherland–Hodgman" clipping step.
+    func clip(_ shape: [Point2], _ a: Point2, _ b: Point2, left: Bool) -> [Point2] {
+        func side(_ p: Point2) -> Double { (b - a).cross(p - a) * (left ? 1 : -1) }
+        var result: [Point2] = []
+        for i in shape.indices {
+            let p = shape[i], q = shape[(i + 1) % shape.count]
+            let sp = side(p), sq = side(q)
+            if sp >= 0 { result.append(p) }
+            if (sp > 0 && sq < 0) || (sp < 0 && sq > 0) { result.append(p + (q - p) * (sp / (sp - sq))) }   // where the edge crosses the line
+        }
+        return result
+    }
+
+    for var hole in holes where hole.count >= 3 {
+        if signedArea(hole) < 0 { hole.reverse() }       // go round anticlockwise, so "inside the hole" is to the left of every edge
+        var kept: [[Point2]] = []
+        for piece in pieces {
+            // Walk round the hole's edges. Whatever is outside an edge is outside the hole, so keep it;
+            // carry on with the rest. Whatever is left after the last edge is inside the hole and is dropped.
+            var rest = piece
+            for i in hole.indices {
+                let a = hole[i], b = hole[(i + 1) % hole.count]
+                let outside = clip(rest, a, b, left: false)
+                if outside.count >= 3, abs(signedArea(outside)) > 1e-9 { kept.append(outside) }
+                rest = clip(rest, a, b, left: true)
+                if rest.count < 3 { break }
+            }
+        }
+        pieces = kept
+    }
+    // Each piece has no dents, so a "fan" from its first corner cuts it into triangles.
+    var result: [Point2] = []
+    for piece in pieces where piece.count >= 3 {
+        for i in 1..<(piece.count - 1) { result += [piece[0], piece[i], piece[i + 1]] }
+    }
+    return result
+}
+
 /// True when the point is inside the polygon (ray-casting test).
 public func polygonContains(_ poly: [Point2], _ p: Point2) -> Bool {
     var inside = false
@@ -299,11 +357,11 @@ public extension Floor {
         for i in rooms.indices {
             for j in rooms.indices where j > i {
                 let ra = rooms[i], rb = rooms[j]
-                for wa in ra.walls {
+                for wa in ra.walls where !wa.isCurved {       // (a curved wall is never shared)
                     let a0 = ra.toWorld(wa.start), a1 = ra.toWorld(wa.end)
                     let dir = (a1 - a0).normalized
                     let outA = ra.outwardNormal(of: wa).rotated(by: ra.rotation)
-                    for wb in rb.walls {
+                    for wb in rb.walls where !wb.isCurved {
                         let b0 = rb.toWorld(wb.start), b1 = rb.toWorld(wb.end)
                         guard abs((b1 - b0).normalized.cross(dir)) < 0.05 else { continue }   // not parallel
                         // How far B's face sits beyond A's face, measured outward from room A.

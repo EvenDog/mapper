@@ -198,8 +198,13 @@ public extension HouseProject {
         guard newLength > 0.05, let loc = wallLocation(wallID) else { return }
         let room = floors[loc.path.floor].rooms[loc.path.room]
         let wall = room.walls[loc.wall]
-        let newEnd = wall.start + wall.direction * newLength
+        // A curved wall keeps its shape: its ends move apart and its curve deepens by the same proportion.
+        let scale = newLength / wall.length
+        let newEnd = wall.start + wall.direction * (wall.chordLength * scale)
         moveCorner(inRoom: room.id, from: wall.end, to: newEnd)
+        if wall.isCurved, let bulge = wall.bulge, let moved = wallLocation(wallID) {
+            floors[moved.path.floor].rooms[moved.path.room].walls[moved.wall].bulge = bulge * scale
+        }
     }
 
     /// Slides a whole wall sideways (perpendicular to itself) by `delta` (room-local), dragging its corners along.
@@ -342,6 +347,8 @@ public extension HouseProject {
         let source = floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall]
         guard let clamped = source.openings.last else { return nil }
         opening = clamped
+        // A niche is a recess on this room's side only, so the neighbouring room gets no matching hole.
+        guard !opening.isNiche else { return opening.id }
         let pairs = floors[loc.path.floor].sharedWalls()
         for pair in pairs where pair.a.wallID == wallID || pair.b.wallID == wallID {
             let partner = pair.a.wallID == wallID ? pair.b : pair.a

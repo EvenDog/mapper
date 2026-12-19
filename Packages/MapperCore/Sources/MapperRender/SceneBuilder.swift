@@ -45,6 +45,10 @@ public enum SceneBuilder {
         let shared = floor.sharedWalls()
         for pair in shared { sharedGap[pair.a.wallID] = pair.gap; sharedGap[pair.b.wallID] = pair.gap }
 
+        let floorIndex = project.floorIndex(for: options.scope)
+        let stairsFromBelow = floorIndex > 0 ? project.stairOpenings(fromFloor: floorIndex - 1) : []
+        let stairsGoingUp = floorIndex + 1 < project.floors.count ? project.stairOpenings(fromFloor: floorIndex) : []
+
         for room in floor.rooms {
             if case .room(let id) = options.scope, room.id != id { continue }
             let roomNode = SCNNode()
@@ -54,18 +58,25 @@ public enum SceneBuilder {
             roomNode.eulerAngles.y = SCNFloat(-room.rotation)      // plan angles turn the opposite way to SceneKit's Y rotation
             scene.rootNode.addChildNode(roomNode)
 
-            if let floorNode = floorNode(room: room, project: project, textures: textures, y: 0, isCeiling: false) {
+            // Stairs coming up from the floor below need an opening in this floor; stairs going up need one in the ceiling.
+            if let floorNode = floorNode(room: room, project: project, textures: textures, y: 0, isCeiling: false,
+                                         holes: stairsFromBelow.map { $0.map(room.toLocal) }) {
                 roomNode.addChildNode(floorNode)
             }
             if options.showCeilings, let ceiling = floorNode(room: room, project: project, textures: textures,
-                                                             y: room.walls.map(\.height).max() ?? 2.44, isCeiling: true) {
+                                                             y: room.walls.map(\.height).max() ?? 2.44, isCeiling: true,
+                                                             holes: stairsGoingUp.map { $0.map(room.toLocal) }) {
                 roomNode.addChildNode(ceiling)
             }
+            // A curved wall is built as a row of short straight pieces ("facets"); `faceted` is the room made of those.
+            let faceted = room.faceted
             for original in room.walls {
                 let wall = project.wallForRendering(original, scope: options.scope, pairs: shared)
-                roomNode.addChildNode(wallNode(room: room, wall: wall, sharedGap: sharedGap[wall.id],
-                                               lowered: options.loweredWalls.contains(wall.id),
-                                               selected: options.selection.contains(wall.id) || wall.openings.contains { options.selection.contains($0.id) }))
+                for facet in wall.facets() {
+                    roomNode.addChildNode(wallNode(room: faceted, wall: facet, sharedGap: sharedGap[wall.id],
+                                                   lowered: options.loweredWalls.contains(wall.id),
+                                                   selected: options.selection.contains(wall.id) || wall.openings.contains { options.selection.contains($0.id) }))
+                }
             }
             for item in room.furniture {
                 roomNode.addChildNode(furnitureNode(item, selected: options.selection.contains(item.id)))
@@ -151,10 +162,13 @@ public enum SceneBuilder {
 
     // MARK: Floor and ceiling
 
-    private static func floorNode(room: Room, project: HouseProject, textures: [String: Data], y: Double, isCeiling: Bool) -> SCNNode? {
-        let poly = room.floorPolygon
-        let triangles = triangulate(poly)
-        guard !triangles.isEmpty else { return nil }
+    /// The floor (or ceiling) of one room as a flat mesh. `holes` are outlines, in the room's own
+    /// coordinates, to leave open: where a staircase passes through.
+    private static func floorNode(room: Room, project: HouseProject, textures: [String: Data], y: Double, isCeiling: Bool,
+                                  holes: [[Point2]] = []) -> SCNNode? {
+        // The corner points of the triangles that make up the floor, three per triangle.
+        let poly = triangles(of: room.floorPolygon, cuttingOut: holes)
+        guard !poly.isEmpty else { return nil }
         let vertices = poly.map { SCNVector3($0.x, y, $0.y) }
         let normals = poly.map { _ in SCNVector3(0, isCeiling ? -1 : 1, 0) }
         // Texture coordinates say which part of the floor picture goes where: one repeat every `scale` metres,
@@ -165,12 +179,8 @@ public enum SceneBuilder {
             let q = p.rotated(by: -angle)
             return CGPoint(x: q.x / size, y: q.y / size)
         }
-        // triangulate() returns clockwise-on-the-plan triangles; which way they face in 3D decides if we see them from above or below.
-        var indices: [Int32] = []
-        for i in stride(from: 0, to: triangles.count, by: 3) {
-            let (a, b, c) = (Int32(triangles[i]), Int32(triangles[i + 1]), Int32(triangles[i + 2]))
-            indices += isCeiling ? [a, b, c] : [a, c, b]
-        }
+        // (The material below is double-sided, so it does not matter which way round each triangle goes.)
+        let indices = poly.indices.map { Int32($0) }
         let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), SCNGeometrySource(normals: normals),
                                              SCNGeometrySource(textureCoordinates: uvs)],
                                    elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
@@ -301,10 +311,11 @@ public enum SceneBuilder {
         }
 
         /// Adds the solid parts of one thickness slab, leaving holes for the openings.
-        func layer(depthStart: Double, depth: Double, color: RGBA, extStart: Double, extEnd: Double) {
+        /// A niche is a hole in the room-side slab only, so the `outer` slab stays solid behind it.
+        func layer(depthStart: Double, depth: Double, color: RGBA, extStart: Double, extEnd: Double, outer: Bool = false) {
             var cursor = -extStart
             if !lowered {
-                for o in wall.openings.sorted(by: { $0.offset < $1.offset }) {
+                for o in wall.openings.sorted(by: { $0.offset < $1.offset }) where !(outer && o.isNiche) {
                     let a = max(cursor, o.offset - o.width / 2), b = min(wall.length + extEnd, o.offset + o.width / 2)
                     guard b > a else { continue }
                     slab(cursor, a, 0, height, depthStart: depthStart, depth: depth, color: color)
@@ -326,7 +337,7 @@ public enum SceneBuilder {
         // At outside corners the slabs run on a little to fill the corner (see Room.cornerExtensions).
         layer(depthStart: 0, depth: innerThickness, color: wall.interiorColor, extStart: ext.start / 2, extEnd: ext.end / 2)
         layer(depthStart: innerThickness, depth: outerThickness, color: wall.exteriorColor,
-              extStart: max(0, ext.start - 0.001), extEnd: max(0, ext.end - 0.001))
+              extStart: max(0, ext.start - 0.001), extEnd: max(0, ext.end - 0.001), outer: true)
 
         if !lowered {
             // Doors and windows sit in the middle of the wall. For a shared wall that middle is the far
@@ -564,6 +575,9 @@ public enum SceneBuilder {
                     for corner in outline {       // a post at every corner
                         uprightBox(from: corner - Point2(0.03, 0), to: corner + Point2(0.03, 0), bottom, top, thickness: 0.06, color: frame)
                     }
+                case .niche:
+                    // The back of the recess, a shade darker than the wall so it shows up as a recess.
+                    panel(left, right, bottom, top, wall.interiorColor.adjusted(-0.08), depth: 0.004, shift: -0.002)
                 case .archway:
                     break       // never reached: an arched opening is stored as a plain opening
                 }

@@ -41,7 +41,10 @@ struct ReviewSheet: View {
     /// The scanned room run through the real importer, so the numbers here match what the Mac will get.
     private var imported: (room: Room, report: ScanImportReport, project: HouseProject) {
         var report = ScanImportReport()
-        let converted = ScanImporter.room(from: room, report: &report)
+        var converted = ScanImporter.room(from: room, report: &report)
+        // Show the name as typed (or picked) so far, so the label on the preview keeps up with the name field.
+        let typed = name.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { converted.name = typed }
         var project = HouseProject(name: room.name)
         project.floors[0].rooms = [converted]
         project.devices = ScanImporter.devices(from: room, placedIn: converted, preservingIDs: true)

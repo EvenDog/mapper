@@ -194,7 +194,9 @@ Select a door or window to change its details in the panel on the right. They ca
 - **Glass bars**: a grid of small panes, a prairie border, or horizontal bars, on anything with glass.
 
 Shapes, transoms and glass bars show in the 3D model and the dashboard's 3D pictures, where curved
-tops are really cut into the wall. The 2D plan keeps the standard flat symbol (sidelights do show).
+tops are really cut into the wall. On the 2D plan, which looks straight down, they are marked the
+way builders' drawings mark things overhead: a dashed curve just outside the wall for an arched or
+round top (deeper for round), a dashed line for a transom, and small ticks across the glass for bars.
 Bay and bow windows stand out from the outside of the wall in both. In a wall shared by two rooms
 they are drawn flat, because there is no outside to project into.
 
@@ -224,9 +226,29 @@ selected or first room): deleting that room deletes it, and it appears in that r
 ### Curved walls
 
 Select a wall and choose **Curve This Wall** in the panel on the right: gentle, medium or a half
-circle, bowing out of the room or into it. The curve is built from eight short straight walls
-following an arc, so afterwards each piece can be selected, moved or deleted like any wall. A wall
-with doors or windows in it can't be curved; remove them first. Undo (⌘Z) straightens it again.
+circle, bowing out of the room or into it. It stays one wall: the floor follows the curve, the
+length shown is measured round the curve, and doors and windows can be placed on it as usual
+(each one is flat, as doors and windows in real curved walls are).
+
+- Drag the **round handle** on the middle of a selected curved wall to curve it more or less.
+- **Curve depth** in the panel sets exactly how far the middle bows out (a minus number bows into the room).
+- **Make It Straight Again** removes the curve. The most a wall can bend is a half circle.
+
+A curved wall between two rooms is not treated as one shared wall, so a door in it is not copied
+to the neighbouring room. Houses made in Mapper 0.4.0, where a curve was eight short walls, keep
+those short walls.
+
+### Wall niches
+
+**Opening → Wall Niche (Recess)**, then click a wall. A niche is a recess in that room's side of
+the wall, half the wall deep; it does not go through, so the room next door is unaffected. Set its
+size, height above the floor and top shape (square, arched or round) like any opening.
+
+### Stairs between floors
+
+A full-height staircase cuts a real opening in the floor above: in 3D the upstairs floor has a hole
+the size of the staircase, and (with ceilings shown) so does the downstairs ceiling. On the upstairs
+plan the opening is the dashed "DN" outline. Short steps and ramps do not cut anything.
 
 ### Labels, dimension lines and layers
 

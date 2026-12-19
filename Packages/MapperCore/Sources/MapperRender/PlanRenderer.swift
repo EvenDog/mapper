@@ -100,11 +100,7 @@ public struct PlanRenderer {
         // Stairs on the floor below come up through this one: show where, so rooms can be drawn round the opening.
         let floorIndex = project.floorIndex(for: options.scope)
         if floorIndex > 0, options.showFurniture {
-            for room in project.floors[floorIndex - 1].rooms {
-                for item in room.furniture where FurnitureCatalog.item(item.kind).isStairs && item.size.height > 1.5 {
-                    drawStairwell(ctx, t, room, item)
-                }
-            }
+            for stairs in project.stairsReachingUp(fromFloor: floorIndex - 1) { drawStairwell(ctx, t, stairs.room, stairs.item) }
         }
         for room in rooms {
             ctx.saveGState()
@@ -355,7 +351,29 @@ public struct PlanRenderer {
         }
     }
 
+    /// Draws one wall. A curved wall is drawn as its row of short straight pieces (see `Wall.facets`).
     private func drawWall(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ wall: Wall, sharedGap: Double?, options: PlanOptions) {
+        guard wall.isCurved else {
+            drawStraightWall(ctx, t, room, wall, sharedGap: sharedGap, options: options, lengthLabel: true)
+            return
+        }
+        let faceted = room.faceted
+        for facet in wall.facets() {
+            drawStraightWall(ctx, t, faceted, facet, sharedGap: nil, options: options, lengthLabel: false)
+        }
+        // One length label for the whole curve, beside its middle.
+        if options.showWallLengths, wall.length * t.scale > 60 {
+            let selected = options.selection.contains(wall.id)
+            let outside = max(room.outwardBulge(of: wall), 0) > 0 ? wall.thickness + 0.26 : -0.3
+            drawText(ctx, LengthFormatter.string(wall.length, units: options.units),
+                     center: t.toView(room.toWorld(wall.apex + room.outwardNormal(of: wall) * outside)), size: 10.5,
+                     color: selected ? Self.highlight : CGColor(gray: 0.25, alpha: 1), bold: selected,
+                     background: CGColor(gray: 1, alpha: 0.75))
+        }
+    }
+
+    private func drawStraightWall(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ wall: Wall, sharedGap: Double?, options: PlanOptions,
+                                  lengthLabel: Bool) {
         // A shared wall is drawn by both rooms, each covering its own half of the thickness.
         let thickness = sharedGap.map { max(0.02, $0 / 2) } ?? wall.thickness
         let out = room.outwardNormal(of: wall)
@@ -391,7 +409,7 @@ public struct PlanRenderer {
                         selected: options.selection.contains(opening.id), ghostTwin: ghostTwin)
         }
 
-        if options.showWallLengths, wall.length * t.scale > 60 {
+        if lengthLabel, options.showWallLengths, wall.length * t.scale > 60 {
             // Length label: outside the room where there is space, inside for a wall shared with a neighbour.
             // (On a small-scale print 0.26 m is only a few points, so a shared wall's two labels are kept at least
             // 26 points off the wall to stop them printing on top of each other.)
@@ -442,10 +460,37 @@ public struct PlanRenderer {
             ctx.addPath(path); ctx.setStrokeColor(lineColor); ctx.setLineWidth(selected ? 2 : 0.8); ctx.strokePath()
         }
 
+        /// Marks for things overhead, drawn dashed just outside the wall the way builders' drawings show them:
+        /// a curve for an arched or round top, a straight line for a transom window above a door.
+        func overheadMarks() {
+            let base = out * (farFace + 0.05)
+            if opening.resolvedTopShape != .square {
+                let rise = opening.resolvedTopShape == .round ? min(0.4, opening.width * 0.25) : min(0.2, opening.width * 0.12)
+                let path = CGMutablePath()
+                for i in 0...16 {
+                    let along = Double(i) / 16
+                    let p = holeA + (holeB - holeA) * along + base + out * (rise * sin(along * .pi))
+                    if i == 0 { path.move(to: view(p)) } else { path.addLine(to: view(p)) }
+                }
+                ctx.addPath(path); ctx.setStrokeColor(lineColor); ctx.setLineWidth(0.9)
+                ctx.setLineDash(phase: 0, lengths: [3, 2.5]); ctx.strokePath(); ctx.setLineDash(phase: 0, lengths: [])
+            }
+            if opening.transom > 0 { line(holeA + base, holeB + base, width: 0.9, dashed: true) }
+        }
+
+        if opening.isNiche {
+            // A niche: a notch in this room's side of the wall, half the wall deep. The wall behind it stays.
+            let notch = [holeA, holeB, holeB + out * (thickness / 2), holeA + out * (thickness / 2)].map(view)
+            fillPolygon(ctx, notch, CGColor(gray: 1, alpha: 1))
+            strokePolygon(ctx, notch, lineColor, width: selected ? 2.5 : 1)
+            overheadMarks()
+            return
+        }
         fillPolygon(ctx, gap, CGColor(gray: 1, alpha: 1))            // the hole in the wall
         guard let style = opening.resolvedStyle else {
             // A plain opening: just dashed lines where the wall faces would be.
             line(holeA, holeB, dashed: true); line(holeA + out * thickness, holeB + out * thickness, dashed: true)
+            if !ghostTwin, opening.drawsItsDoorOrWindow { overheadMarks() }
             return
         }
         if style.kind == .window || style.isGlazed {
@@ -460,6 +505,15 @@ public struct PlanRenderer {
             line(from + out * (thickness / 2), to + out * (thickness / 2), width: 0.8)
         }
         guard !ghostTwin, opening.drawsItsDoorOrWindow else { return }           // the twin in the next room draws it
+        overheadMarks()
+        // Glass bars: short ticks across the glass, one for each upright bar (a prairie pattern has one near each end).
+        if style.isGlazed, let grille = opening.grille, grille == .grid || grille == .prairie {
+            let bars = grille == .prairie ? [0.14, width - 0.14] : (1..<max(2, Int((width / 0.3).rounded()))).map { width * Double($0) / Double(max(2, Int((width / 0.3).rounded()))) }
+            for bar in bars where bar > 0.05 && bar < width - 0.05 {
+                let foot = a + wall.direction * bar + out * (thickness * 0.25)
+                line(foot, foot + out * (thickness * 0.5), width: 0.7)
+            }
+        }
 
         // Where the hinge is, which way along the wall the door closes, and which side it opens to.
         let hingeAtEnd = opening.hingeAtEnd ?? false, swingsOut = opening.swingsOut ?? false
@@ -606,8 +660,8 @@ public struct PlanRenderer {
             // The room now runs on into the bay, so the wall's outside face is only a dashed sill line.
             line(a + out * thickness, b + out * thickness, width: 0.8, dashed: true)
             for corner in outline.dropFirst().dropLast() { line(corner, corner - out * 0.07, width: 0.8) }
-        case .archway:
-            break       // never reached: an arched opening is stored as a plain opening (handled above)
+        case .archway, .niche:
+            break       // never reached: arched openings and niches are handled above
         }
     }
 

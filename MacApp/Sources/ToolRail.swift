@@ -92,6 +92,7 @@ struct ToolRail: View {
         Menu {
             Button("Plain Opening") { model.tool = .addOpening(.opening, nil) }
             Button("Arched Opening") { model.tool = .addOpening(.opening, .archway) }
+            Button("Wall Niche (Recess)") { model.tool = .addOpening(.opening, .niche) }
         } label: { RailIcon(systemImage: "rectangle.portrait.split.2x1", isActive: isAdding(.opening)) }
             .railMenu(help: "Opening with no door: choose plain or arched, then click a wall")
         RailButton(title: "Zone: outline an area of floor that lights up on the dashboard while a light or sensor is on", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) { model.tool = .drawZone }

@@ -175,6 +175,9 @@ public struct Wall: Codable, Equatable, Identifiable, Sendable {
     public var openings: [Opening] = []
     /// Hidden walls are drawn as a low stub in 3D so you can see into the room.
     public var isHidden = false
+    /// For a curved wall: how far its middle is pushed sideways, in metres, to the left of the direction
+    /// from start to end (negative = to the right). Nil or 0 = a straight wall. See CurvedWalls.swift.
+    public var bulge: Double?
     public init(start: Point2, end: Point2) { self.start = start; self.end = end }
 }
 
@@ -197,6 +200,8 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
     /// A walk-through with an arched top and no door. Only used to ask for one: the opening it makes
     /// is a plain opening whose top shape is arched (see `Opening.init`).
     case archway
+    /// A recess in the room's side of the wall that does not go right through (for a shelf, a statue, a TV).
+    case niche
 
     public var kind: OpeningKind {
         switch self {
@@ -204,7 +209,7 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
              .entry, .dutch, .pivot, .cafe, .doublePocket, .doubleBarn, .folding, .garageDouble, .rollUp: .door
         case .fixed, .hung, .casement, .slider,
              .awning, .hopper, .pictureFlanked, .bay, .bow, .round, .halfRound, .glassBlock, .louvre, .windowWall: .window
-        case .archway: .opening
+        case .archway, .niche: .opening
         }
     }
 
@@ -220,7 +225,7 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
         case .awning: "Awning Window"; case .hopper: "Hopper Window"; case .pictureFlanked: "Picture Window with Opening Sides"
         case .bay: "Bay Window"; case .bow: "Bow Window"; case .round: "Round Window"; case .halfRound: "Half-Round Window"
         case .glassBlock: "Glass Block"; case .louvre: "Louvre Window"; case .windowWall: "Window Wall (Floor to Ceiling)"
-        case .archway: "Arched Opening"
+        case .archway: "Arched Opening"; case .niche: "Wall Niche (Recess)"
         }
     }
 
@@ -235,7 +240,7 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
         case .hung, .casement, .slider, .awning, .hopper, .louvre: "Opening"
         case .bay, .bow: "Projecting"
         case .round, .halfRound: "Shaped"
-        case .archway: "Openings"
+        case .archway, .niche: "Openings"
         }
     }
 
@@ -273,6 +278,7 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
         case .louvre:   (0.76, 1.07, 1.07)
         case .windowWall: (3.05, 2.29, 0.05)
         case .archway:  (1.22, 2.13, 0)
+        case .niche:    (0.76, 1.07, 0.91)     // 30" × 42", at counter height
         }
     }
 
@@ -419,10 +425,13 @@ public struct Opening: Codable, Equatable, Identifiable, Sendable {
         return (sidelights == .end ? 0 : each, sidelights == .start ? 0 : each)
     }
 
+    /// True for a niche: a recess in this room's side of the wall, not a hole through it.
+    public var isNiche: Bool { resolvedStyle == .niche }
+
     /// How much of the opening's height the transom takes (0 for none). Doors and plain openings only;
     /// it never leaves less than 1.5 m of door below it.
     public var transom: Double {
-        guard kind != .window, let transomHeight else { return 0 }
+        guard kind != .window, !isNiche, let transomHeight else { return 0 }
         return min(transomHeight, max(0, height - 1.5))
     }
 
