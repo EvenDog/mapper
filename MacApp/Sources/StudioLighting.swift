@@ -48,7 +48,9 @@ struct StudioPanel: View {
             }
             Toggle("Detailed materials and contact shadows", isOn: $settings.detailed)
             Toggle("Show device markers", isOn: $settings.markers)
-            Text("Simulated daylight and lamps. Changes affect this preview only.")
+            Divider()
+            LiveStatus()
+            Text("The slider scales preview brightness, including live lamps. These controls never operate real devices.")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(16).frame(width: 320)
     }
@@ -56,9 +58,11 @@ struct StudioPanel: View {
 
 @MainActor
 final class StudioLighting {
-    private var fixtures: [SCNLight] = []
-    private var shades: [SCNMaterial] = []
-    private var markers: [SCNNode] = []
+    private var fixtures: [(SCNLight, String)] = []
+    private var shades: [(SCNMaterial, String)] = []
+    private var markers: [(node: SCNNode, id: String, original: Any?)] = []
+    private var live: [String: HAEntity]?
+    private var badges = [ObjectIdentifier: SCNNode]()
     private var sun: SCNNode?
     private var ambient: SCNLight?
     private var lightTarget = SCNVector3Zero
@@ -66,7 +70,7 @@ final class StudioLighting {
 
     // The graph is indexed once per scene. Adjusting the time never regenerates geometry.
     func prepare(_ scene: SCNScene, project: HouseProject, detailed: Bool) {
-        fixtures = []; shades = []; markers = []
+        fixtures = []; shades = []; markers = []; badges = [:]
         let children = scene.rootNode.childNodes
         sun = children.first { $0.light?.type == .directional }
         ambient = children.first { $0.light?.type == .ambient }?.light
@@ -90,9 +94,12 @@ final class StudioLighting {
                     for (piece, spec) in zip(child.childNodes, parts) {
                         guard let m = piece.geometry?.firstMaterial else { continue }
                         if spec.role == .glow {
-                            shades.append(m)
+                            let id = project.devices.first {
+                                $0.furnitureID == item.id && $0.hasValidEntityID && [.lamp, .light, .ceilingLight].contains($0.kind)
+                            }?.entityID ?? ""
+                            shades.append((m, id))
                             if litItems.insert(item.id).inserted {
-                                fixture(on: child, height: piece.position.y, ceiling: false)
+                                fixture(on: child, height: piece.position.y, ceiling: false, id: id)
                             }
                         } else if detailed {
                             let finish: FurnitureMaterial
@@ -125,14 +132,15 @@ final class StudioLighting {
         for node in children {
             guard let part = SceneBuilder.parse(nodeName: node.name), part.type == "device",
                   let device = project.devices.first(where: { $0.id == part.id }) else { continue }
-            markers.append(node)
+            let id = device.hasValidEntityID ? device.entityID : ""
+            markers.append((node, id, node.geometry?.firstMaterial?.diffuse.contents))
             guard [.lamp, .ceilingLight, .light].contains(device.kind),
                   device.furnitureID.map({ !litItems.contains($0) }) ?? true else { continue }
-            fixture(on: node, height: device.kind == .ceilingLight ? -0.12 : 0, ceiling: device.kind == .ceilingLight)
+            fixture(on: node, height: device.kind == .ceilingLight ? -0.12 : 0, ceiling: device.kind == .ceilingLight, id: id)
         }
     }
 
-    private func fixture(on node: SCNNode, height: Double, ceiling: Bool) {
+    private func fixture(on node: SCNNode, height: Double, ceiling: Bool, id: String) {
         let source = SCNNode()
         let light = SCNLight()
         light.type = .omni
@@ -143,7 +151,48 @@ final class StudioLighting {
         source.light = light
         source.position.y = height
         node.addChildNode(source)
-        fixtures.append(light)
+        fixtures.append((light, id))
+    }
+
+    func setLive(_ states: [String: HAEntity]?) -> Bool {
+        guard states != live else { return false }
+        let previous = live
+        live = states
+        for marker in markers where previous == nil || states == nil || previous?[marker.id] != states?[marker.id] {
+            badges.removeValue(forKey: ObjectIdentifier(marker.node))?.removeFromParentNode()
+        }
+        return true
+    }
+
+    private func power(_ id: String) -> Double {
+        guard let live, !id.isEmpty else { return 1 }
+        return live[id]?.power ?? 0
+    }
+
+    private func badge(_ text: String) -> SCNNode {
+        let caption = NSAttributedString(string: text.count > 18 ? String(text.prefix(17)) + "…" : text,
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 28, weight: .semibold), .foregroundColor: NSColor.white])
+        let size = NSSize(width: ceil(caption.size().width) + 32, height: 52)
+        let image = NSImage(size: size, flipped: false) { bounds in
+            NSColor(white: 0.08, alpha: 0.9).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 16, yRadius: 16).fill()
+            caption.draw(at: NSPoint(x: 16, y: (52 - caption.size().height) / 2))
+            return true
+        }
+        let plane = SCNPlane(width: size.width / 200, height: 0.26)
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = image
+        material.isDoubleSided = true
+        plane.materials = [material]
+        let label = SCNNode(geometry: plane)
+        label.name = "live-reading"
+        label.castsShadow = false
+        label.position.y = 0.28
+        let pivot = SCNNode()
+        pivot.constraints = [SCNBillboardConstraint()]
+        pivot.addChildNode(label)
+        return pivot
     }
 
     private func surface(_ material: SCNMaterial, _ finish: FurnitureMaterial) {
@@ -188,22 +237,47 @@ final class StudioLighting {
         camera.screenSpaceAmbientOcclusionBias = 0.018
         // Compensate for bright daylight without forcing the user to readjust the lamps.
         let power = settings.lamps * (1.7 - 1.15 * twilight)
-        for light in fixtures { light.intensity = power * (light.attenuationEndDistance > 3 ? 10 : 4) }
+        for (light, id) in fixtures { light.intensity = power * self.power(id) * (light.attenuationEndDistance > 3 ? 10 : 4) }
         updateShades(settings)
         // Hide only the geometry. A hidden parent would turn off the light as well.
-        for marker in markers { marker.geometry?.firstMaterial?.transparency = settings.markers ? 1 : 0 }
+        for (node, id, original) in markers {
+            guard let material = node.geometry?.firstMaterial else { continue }
+            material.transparency = settings.markers ? 1 : 0
+            guard let live, !id.isEmpty else {
+                material.diffuse.contents = original
+                continue
+            }
+            let entity = live[id]
+            let color: NSColor
+            switch entity?.state {
+            case nil: color = .systemRed
+            case "unavailable", "unknown": color = .systemOrange
+            case "off", "closed", "idle": color = .systemGray
+            case "on" where entity?.domain == "light": color = .systemYellow
+            default: color = .systemTeal
+            }
+            material.diffuse.contents = color
+            let key = ObjectIdentifier(node)
+            if badges[key] == nil && settings.markers {
+                let label = badge(entity?.reading ?? "Missing")
+                badges[key] = label
+                node.addChildNode(label)
+            }
+            badges[key]?.isHidden = !settings.markers
+        }
     }
 
     func updateShades(_ settings: StudioSettings) {
-        for shade in shades {
-            shade.emission.contents = NSColor(srgbRed: settings.lamps, green: settings.lamps * 0.79,
-                                               blue: settings.lamps * 0.44, alpha: 1)
+        for (shade, id) in shades {
+            let intensity = settings.lamps * power(id)
+            shade.emission.contents = NSColor(srgbRed: intensity, green: intensity * 0.79,
+                                               blue: intensity * 0.44, alpha: 1)
         }
     }
 }
 
 // Small seamless monochrome maps preserve the user's base colour and imported floor images.
-private enum StudioTextures {
+enum StudioTextures {
     static let sky: CGImage? = {
         guard let ctx = context(width: 256, height: 128) else { return nil }
         for y in 0..<128 {
@@ -227,15 +301,18 @@ private enum StudioTextures {
     static let weave = pattern(.fabric)
     static let mineral = pattern(.stone)
 
-    static func apply(to m: SCNMaterial, finish: FurnitureMaterial) {
-        let map: CGImage?
+    static func map(for finish: FurnitureMaterial) -> CGImage? {
         switch finish {
-        case .wood: map = grain
-        case .fabric: map = weave
-        case .stone: map = mineral
-        default: return
+        case .wood: grain
+        case .fabric: weave
+        case .stone: mineral
+        default: nil
         }
-        m.multiply.contents = map
+    }
+
+    static func apply(to m: SCNMaterial, finish: FurnitureMaterial) {
+        guard let texture = map(for: finish) else { return }
+        m.multiply.contents = texture
         m.multiply.wrapS = .repeat
         m.multiply.wrapT = .repeat
         m.multiply.mipFilter = .linear

@@ -6,46 +6,231 @@
 import MapperCore
 import SwiftUI
 
+enum WorkspaceTab: String, CaseIterable {
+    case house = "House", library = "Library", devices = "Devices", layers = "Layers"
+
+    var icon: String {
+        switch self {
+        case .house: "house"
+        case .library: "folder"
+        case .devices: "powerplug"
+        case .layers: "square.3.layers.3d"
+        }
+    }
+}
+
+struct HouseMatch: Identifiable {
+    let id: Selection
+    let name: String
+    let icon: String
+
+    static func results(in room: Room, project: HouseProject, query: String) -> [HouseMatch] {
+        var items = [HouseMatch(id: .room(room.id), name: room.name, icon: room.isCloset ? "cabinet" : "house")]
+        for piece in room.furniture {
+            items.append(HouseMatch(id: .furniture(piece.id), name: piece.name, icon: "sofa"))
+        }
+        for zone in room.zoneList {
+            items.append(HouseMatch(id: .zone(zone.id), name: zone.name, icon: "square.dashed"))
+        }
+        for wall in room.walls {
+            let length = LengthFormatter.string(wall.length, units: project.units)
+            items.append(HouseMatch(id: .wall(wall.id), name: "\(wall.isOpenEdge ? "Open edge" : "Wall") · \(length)", icon: "rectangle.portrait"))
+            for opening in wall.openings {
+                let name = opening.resolvedStyle?.label ?? opening.kind.label
+                items.append(HouseMatch(id: .opening(opening.id), name: name, icon: opening.kind == .window ? "window.vertical.closed" : "door.left.hand.closed"))
+            }
+        }
+        let wholeRoom = room.name.localizedCaseInsensitiveContains(query)
+        if !wholeRoom { items.removeAll { !$0.name.localizedCaseInsensitiveContains(query) } }
+        for device in project.devices where project.deviceRoomID(device) == room.id {
+            if wholeRoom || device.matchesBrowser(query) {
+                items.append(HouseMatch(id: .device(device.id), name: device.name, icon: device.kind.sfSymbol))
+            }
+        }
+        return items
+    }
+}
+
+extension Device {
+    func matchesBrowser(_ query: String) -> Bool {
+        query.isEmpty || [name, entityID, kind.label].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+}
+
 struct SidebarView: View {
     @ObservedObject var model: EditorModel
     @ObservedObject var document: HouseDocument
     @EnvironmentObject private var homeAssistant: HomeAssistantStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var houseSearch = ""
+    @State private var deviceSearch = ""
+    @State private var layerSearch = ""
+    @State private var needsID = false
+    @State private var openRooms: Set<UUID> = []
+
+    private var selection: Binding<Selection?> {
+        Binding(get: { model.selection }, set: { model.select($0) })
+    }
 
     var body: some View {
-        // The List's selection is linked to the editor's selection in both directions.
-        List(selection: Binding(get: { model.selection }, set: { model.select($0) })) {
-            // With several floors the list shows the floor chosen in the title bar's "Showing" menu.
-            let project = document.project
-            let floorIndex = min(model.floorIndex, project.floors.count - 1), hasFloors = project.floors.count > 1
-            Section(hasFloors ? "Rooms on \(project.floors[floorIndex].name)" : "Rooms") {
-                // Closets are listed under the room they belong to, not as rooms of their own.
-                let floorRooms = project.floors[floorIndex].rooms
-                ForEach(floorRooms.filter { room in !floorRooms.contains { $0.id == room.parentRoomID } }) { room in
-                    roomRow(room, closets: floorRooms.filter { $0.parentRoomID == room.id })
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                switch model.sidebarTab {
+                case .house: search("Search house", $houseSearch)
+                case .devices: search("Search devices", $deviceSearch)
+                case .library: search("Search furniture", $model.libraryFilter.search)
+                case .layers: search("Search layers", $layerSearch)
                 }
-                if floorRooms.isEmpty {
-                    Text("No rooms yet").foregroundStyle(.secondary)
+                HStack(spacing: 2) {
+                    ForEach(WorkspaceTab.allCases, id: \.self) { tab in
+                        let active = model.sidebarTab == tab
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) { model.openBrowser(tab) }
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: tab.icon).font(.system(size: 16)).frame(height: 18)
+                                Text(tab.rawValue).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 46)
+                            .foregroundStyle(active ? Color.white : Color.primary)
+                            .background(active ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 9))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+            }.padding(10)
+            Divider()
+            switch model.sidebarTab {
+            case .house: house
+            case .library: FurnitureGallery(model: model, document: document)
+            case .devices: devices
+            case .layers: layers
+            }
+        }
+    }
+
+    private func search(_ title: String, _ query: Binding<String>) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(title, text: query).textFieldStyle(.plain)
+            if !query.wrappedValue.isEmpty {
+                Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+            }
+        }.padding(7).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var devices: some View {
+        let project = document.project
+        let query = deviceSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let floor = project.floors[model.floorIndex]
+        let visible = project.devices.filter { device in
+            let roomID = project.deviceRoomID(device)
+            let room = roomID.flatMap { project.room($0) }
+            return (room == nil || floor.rooms.contains { $0.id == roomID })
+                && (!needsID || !device.hasValidEntityID)
+                && (device.matchesBrowser(query) || room?.name.localizedCaseInsensitiveContains(query) == true)
+        }
+        let grouped = Dictionary(grouping: visible) { project.deviceRoomID($0).flatMap { project.room($0)?.id } }
+        return VStack(spacing: 0) {
+            LiveStatus().padding(.horizontal, 12).padding(.top, 10)
+            Toggle("Needs entity ID", isOn: $needsID).toggleStyle(.checkbox)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            List(selection: selection) {
+                ForEach(floor.rooms) { room in
+                    if let items = grouped[room.id] {
+                        Section(room.name) { ForEach(items) { deviceRow($0) } }
+                    }
+                }
+                if let items = grouped[nil] {
+                    Section("No room") { ForEach(items) { deviceRow($0) } }
+                }
+                if visible.isEmpty { Text("No matching devices").foregroundStyle(.secondary) }
+            }.listStyle(.sidebar).scrollContentBackground(.hidden)
+            Divider()
+            Button("Add Device", systemImage: "plus") { model.showDeviceGallery = true }
+                .buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .popover(isPresented: $model.showDeviceGallery, arrowEdge: .trailing) {
+                    DeviceGallery(onPick: model.pickDevice)
+                }
+        }
+    }
+
+    private var layers: some View {
+        let query = layerSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let layers = PlanLayer.allCases.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }
+        let guides = ["Grid", "Wall lengths", "Snap to grid", "Smart placement"].filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+        let scene = ["Cutaway", "Ceilings"].filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+        return Form {
+            if !layers.isEmpty {
+                Section("2D Plan") {
+                    ForEach(layers, id: \.self) { layer in
+                        Toggle(layer.label, isOn: Binding(get: { !model.hiddenLayers.contains(layer) }, set: { show in
+                            if show { model.hiddenLayers.remove(layer) } else { model.hiddenLayers.insert(layer) }
+                        }))
+                    }
+                    Button("Show All Layers") { model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty)
                 }
             }
-            Section(hasFloors ? "Devices on \(project.floors[floorIndex].name)" : "Devices") {
-                ForEach(hasFloors ? project.devices(in: project.scope(forFloor: floorIndex)) : project.devices) { device in
-                    deviceRow(device)
-                }
-                if document.project.devices.isEmpty {
-                    Text("No devices yet").foregroundStyle(.secondary)
+            if !guides.isEmpty {
+                Section("Plan guides") {
+                    if guides.contains("Smart placement") {
+                        Toggle("Smart placement", isOn: $model.smartPlacement)
+                            .help("Snap furniture to walls and place small items on surfaces in 2D and 3D")
+                    }
+                    if guides.contains("Grid") { Toggle("Grid", isOn: $model.showGrid) }
+                    if guides.contains("Wall lengths") { Toggle("Wall lengths", isOn: $model.showWallLengths) }
+                    if guides.contains("Snap to grid") { Toggle("Snap to grid", isOn: $model.snapToGrid) }
                 }
             }
-            Section("Dashboard Views") {
-                ForEach(document.project.views) { view in
-                    Label(view.name, systemImage: view.mode == .plan2D ? "map" : "cube")
-                        .tag(Selection.view(view.id))
+            if !scene.isEmpty {
+                Section("3D Model") {
+                    if scene.contains("Cutaway") { Toggle("Cutaway", isOn: $model.cutaway).disabled(model.explorationMode == .walk) }
+                    if scene.contains("Ceilings") { Toggle("Ceilings", isOn: $model.showCeilings) }
                 }
-                if document.project.views.isEmpty {
-                    Text("No views yet").foregroundStyle(.secondary)
+            }
+            if layers.isEmpty && guides.isEmpty && scene.isEmpty { Text("No matching layers").foregroundStyle(.secondary) }
+        }.formStyle(.grouped).scrollContentBackground(.hidden)
+    }
+
+    private var house: some View {
+        let query = houseSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let project = document.project
+        let floor = project.floors[model.floorIndex]
+        let views = project.views.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        return List(selection: selection) {
+            if query.isEmpty {
+                Section(project.floors.count > 1 ? "Rooms on \(floor.name)" : "Rooms") {
+                    ForEach(floor.rooms.filter { room in !floor.rooms.contains { $0.id == room.parentRoomID } }) { room in
+                        roomRow(room, closets: floor.rooms.filter { $0.parentRoomID == room.id })
+                    }
+                    if floor.rooms.isEmpty { Text("No rooms yet").foregroundStyle(.secondary) }
+                }
+            } else {
+                let matches = floor.rooms.map { (room: $0, rows: HouseMatch.results(in: $0, project: project, query: query)) }
+                ForEach(matches, id: \.room.id) { match in
+                    if !match.rows.isEmpty {
+                        Section(match.room.name) {
+                            ForEach(match.rows) { row in Label(row.name, systemImage: row.icon).tag(row.id) }
+                        }
+                    }
+                }
+                if matches.allSatisfy({ $0.rows.isEmpty }) && views.isEmpty {
+                    Text("No matches on this floor").foregroundStyle(.secondary)
+                }
+            }
+            if query.isEmpty || !views.isEmpty {
+                Section("Dashboard Views") {
+                    ForEach(views) { view in
+                        Label(view.name, systemImage: view.mode == .plan2D ? "map" : "cube")
+                            .tag(Selection.view(view.id))
+                    }
+                    if views.isEmpty { Text("No views yet").foregroundStyle(.secondary) }
                 }
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)     // the floating card behind the list supplies the background
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Menu {
@@ -78,7 +263,8 @@ struct SidebarView: View {
                 Spacer()
             }
             .padding(8)
-            .background(.bar)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .overlay(alignment: .top) { Divider() }
         }
     }
 
@@ -90,7 +276,9 @@ struct SidebarView: View {
 
     /// One room: its name, and under it everything in the room, then its closets.
     private func roomRow(_ room: Room, closets: [Room]) -> some View {
-        DisclosureGroup {
+        DisclosureGroup(isExpanded: Binding(get: { openRooms.contains(room.id) }, set: { open in
+            if open { openRooms.insert(room.id) } else { openRooms.remove(room.id) }
+        })) {
             elementGroups(of: room)
             group("Closets", count: closets.count, in: room) {
                 ForEach(closets) { closet in
@@ -179,6 +367,10 @@ struct SidebarView: View {
         HStack {
             Label(device.name, systemImage: device.kind.sfSymbol)
             Spacer()
+            if homeAssistant.live, device.hasValidEntityID {
+                Text(homeAssistant.states[device.entityID]?.reading ?? "Missing")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+            }
             // A coloured dot: green found, orange unavailable, red missing/invalid, grey not checked.
             Circle().fill(device.hasValidEntityID ? homeAssistant.status(of: device.entityID).color : .red)
                 .frame(width: 8, height: 8)

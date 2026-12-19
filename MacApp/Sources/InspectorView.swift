@@ -16,12 +16,26 @@ struct InspectorView: View {
     private var units: UnitSystem { project.units }
 
     var body: some View {
+        if case .furniture(let id) = model.selection, let item = project.furniture(id) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    furnitureSection(item)
+                }
+                .labeledContentStyle(InspectorValueStyle())
+                .padding(.horizontal, 16).padding(.bottom, 16)
+            }.id(id)
+        } else {
+            inspectorForm
+        }
+    }
+
+    private var inspectorForm: some View {
         Form {
             switch model.selection {
             case .room(let id): if let room = project.room(id) { roomSection(room) }
             case .wall(let id): if let wall = project.wall(id) { wallSection(wall) }
             case .opening(let id): if let opening = project.opening(id) { openingSection(opening) }
-            case .furniture(let id): if let item = project.furniture(id) { furnitureSection(item) }
+            case .furniture: EmptyView()
             case .device(let id): if let device = project.devices.first(where: { $0.id == id }) { deviceSection(device) }
             case .view(let id): if let view = project.views.first(where: { $0.id == id }) { ViewInspector(model: model, view: view) }
             case .zone(let id): if let zone = project.zone(id) { zoneSection(zone) }
@@ -32,13 +46,23 @@ struct InspectorView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)     // the floating card behind the form supplies the background
     }
 
     // MARK: Several things selected
 
     @ViewBuilder private var groupSection: some View {
+        let items = model.selected.compactMap { selection -> Furniture? in
+            guard case .furniture(let id) = selection else { return nil }
+            return project.furniture(id)
+        }.sorted { $0.id.uuidString < $1.id.uuidString }
+        if !items.isEmpty {
+            Section("Furniture appearance (\(items.count))") {
+                FurnitureFinish(model: model, items: items)
+            }
+        }
         Section("\(model.selected.count) items selected") {
-            Text("Drag any of them to move them together, or use the arrow keys. The Arrange button on the toolbar lines them up, spaces them evenly or flips them. Duplicate, Rotate and Delete act on all of them.")
+            Text("Drag any of them to move them together, or use the arrow keys. Use More in the toolbar to align, space or flip the group. Duplicate, Rotate and Delete act on all of them.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -401,27 +425,48 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
     // MARK: Furniture
 
     @ViewBuilder private func furnitureSection(_ item: Furniture) -> some View {
-        Section("Furniture") {
-            NameField(label: "Name", value: item.name) { name in model.edit("Rename Furniture") { $0.updateFurniture(item.id) { $0.name = name } } }
-            Menu("Replace With…") {
-                ForEach(FurnitureCatalog.categories, id: \.self) { category in
-                    Menu(category) {
-                        ForEach(FurnitureCatalog.all.filter { $0.category == category }) { entry in
-                            Button(entry.name) { model.edit("Replace Furniture") { $0.replaceFurniture(item.id, withKind: entry.id, keepSize: item.scanObjectID != nil) } }
-                        }
+        let entry = FurnitureCatalog.item(item.kind)
+        let asset = project.furnitureModel(item.assetRef)
+        let standard = asset?.size ?? entry.size
+        if item.scanObjectID != nil {
+            Label("From a scan · Replace keeps its size and device links", systemImage: "camera.metering.matrix")
+                .font(.caption).foregroundStyle(.secondary).padding(.top, 10)
+        }
+        FurniturePanel("Dimensions") {
+            sizeField("Width", item, \.width)
+            sizeField("Depth", item, \.depth)
+            sizeField("Height", item, \.height)
+            HStack {
+                Toggle("Lock proportions", isOn: Binding(get: { item.lockProportions == true }, set: { locked in
+                    model.edit(locked ? "Lock Proportions" : "Unlock Proportions") {
+                        $0.updateFurniture(item.id) { $0.lockProportions = locked ? true : nil }
                     }
-                }
+                })).toggleStyle(.checkbox)
+                Spacer()
+                Button("Reset") {
+                    model.edit("Reset Size") { $0.updateFurniture(item.id) { $0.size = standard } }
+                }.buttonStyle(.link).disabled(item.size == standard).help("Reset to standard size")
             }
-            if item.scanObjectID != nil {
-                Label("From a scan. Replacing keeps the scanned size, position and any attached device.", systemImage: "camera.metering.matrix")
-                    .font(.callout).foregroundStyle(.secondary)
+        }
+        Divider()
+        FurniturePanel("Appearance") { FurnitureFinish(model: model, items: [item]) }
+        Divider()
+        FurniturePanel("Position", expanded: false) {
+            LengthField(label: "X", metres: item.position.x, units: units) { v in model.edit("Move Furniture") { $0.updateFurniture(item.id) { $0.position.x = v } } }
+            LengthField(label: "Y", metres: item.position.y, units: units) { v in model.edit("Move Furniture") { $0.updateFurniture(item.id) { $0.position.y = v } } }
+            LengthField(label: "Above floor", metres: item.elevation, units: units) { v in model.edit("Raise Furniture") { $0.updateFurniture(item.id) { $0.elevation = max(0, v) } } }
+            NumberField(label: "Rotation", value: item.rotation * 180 / .pi, suffix: "°") { v in model.edit("Rotate Furniture") { $0.updateFurniture(item.id) { $0.rotation = v * .pi / 180 } } }
+            HStack {
+                Button("⟲ 15°") { model.rotateSelection(by: -.pi / 12) }
+                Button("⟳ 15°") { model.rotateSelection(by: .pi / 12) }
+                Button("⟳ 90°") { model.rotateSelection(by: .pi / 2) }
             }
         }
         // Adjustable pieces (L-shaped desk, sectional, shelving…) list their own shape settings here.
-        let entry = FurnitureCatalog.item(item.kind)
         if !entry.options.isEmpty {
             let values = entry.optionValues(for: item)
-            Section("Shape") {
+            Divider()
+            FurniturePanel("Shape", expanded: false) {
                 ForEach(entry.options) { option in
                     let value = values[option.id] ?? option.defaultValue
                     // One helper for all three kinds of setting: store the new number, with undo.
@@ -439,41 +484,24 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                 }
             }
         }
-        Section("Size") {
-            LengthField(label: "Width", metres: item.size.width, units: units) { v in model.edit("Resize Furniture") { $0.updateFurniture(item.id) { $0.size.width = max(0.05, v) } } }
-            LengthField(label: "Depth", metres: item.size.depth, units: units) { v in model.edit("Resize Furniture") { $0.updateFurniture(item.id) { $0.size.depth = max(0.05, v) } } }
-            LengthField(label: "Height", metres: item.size.height, units: units) { v in model.edit("Resize Furniture") { $0.updateFurniture(item.id) { $0.size.height = max(0.01, v) } } }
-            Button("Reset to Standard Size") { model.edit("Reset Size") { $0.updateFurniture(item.id) { $0.size = FurnitureCatalog.item(item.kind).size } } }
-        }
-        Section("Placement") {
-            LengthField(label: "X", metres: item.position.x, units: units) { v in model.edit("Move Furniture") { $0.updateFurniture(item.id) { $0.position.x = v } } }
-            LengthField(label: "Y", metres: item.position.y, units: units) { v in model.edit("Move Furniture") { $0.updateFurniture(item.id) { $0.position.y = v } } }
-            LengthField(label: "Above floor", metres: item.elevation, units: units) { v in model.edit("Raise Furniture") { $0.updateFurniture(item.id) { $0.elevation = max(0, v) } } }
-            NumberField(label: "Rotation", value: item.rotation * 180 / .pi, suffix: "°") { v in model.edit("Rotate Furniture") { $0.updateFurniture(item.id) { $0.rotation = v * .pi / 180 } } }
-            HStack {
-                Button("⟲ 15°") { model.rotateSelection(by: -.pi / 12) }
-                Button("⟳ 15°") { model.rotateSelection(by: .pi / 12) }
-                Button("⟳ 90°") { model.rotateSelection(by: .pi / 2) }
-            }
-        }
-        Section("Finish") {
-            ColorRow(label: "Colour", value: item.color, swatches: Palette.furniture) { c in model.edit("Recolour Furniture") { $0.updateFurniture(item.id) { $0.color = c } } }
-            Picker("Material", selection: Binding(get: { item.material }, set: { new in model.edit("Change Material") { $0.updateFurniture(item.id) { $0.material = new } } })) {
-                ForEach(FurnitureMaterial.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-        }
         let attached = project.devices.filter { $0.furnitureID == item.id }
         if !attached.isEmpty {
-            Section("Attached devices") {
+            Divider()
+            FurniturePanel("Attached devices · \(attached.count)", expanded: false) {
                 ForEach(attached) { device in
                     Button { model.select(.device(device.id)) } label: { Label("\(device.name) — \(device.entityID.isEmpty ? "no entity yet" : device.entityID)", systemImage: device.kind.sfSymbol) }
                         .buttonStyle(.link)
                 }
             }
         }
-        Section {
-            Button("Duplicate") { model.duplicateSelection() }
-            Button("Delete Furniture", role: .destructive) { model.deleteSelection() }
+        Divider()
+        Menu("Replace With…") { ReplacementChoices(model: model, item: item) }
+            .padding(.top, 12)
+    }
+
+    private func sizeField(_ label: String, _ item: Furniture, _ key: WritableKeyPath<Size3, Double>) -> some View {
+        LengthField(label: label, metres: item.size[keyPath: key], units: units) { metres in
+            model.edit("Resize Furniture") { $0.updateFurniture(item.id) { $0.resize(key, to: metres) } }
         }
     }
 
@@ -509,7 +537,11 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                 Label("A \(device.kind.label.lowercased()) needs a \(device.kind.entityHint) entity (lowercase letters, numbers, underscores).", systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
             } else {
                 let status = homeAssistant.status(of: device.entityID)
-                Label(status.label, systemImage: "circle.fill").foregroundStyle(status.color).font(.callout)
+                if homeAssistant.live, let entity = homeAssistant.states[device.entityID] {
+                    LabeledContent("Live state", value: entity.reading)
+                } else {
+                    Label(status.label, systemImage: "circle.fill").foregroundStyle(status.color).font(.callout)
+                }
             }
         }
         Section("Placement") {
@@ -657,5 +689,142 @@ private struct EntitySearchButton: View {
             .popover(isPresented: $showing) {
                 EntityPicker(domains: domains) { entity in onPick(entity); showing = false }
             }
+    }
+}
+
+struct ReplacementChoices: View {
+    @ObservedObject var model: EditorModel
+    let item: Furniture
+
+    var body: some View {
+        let project = model.project
+        ForEach(project.furnitureModels ?? []) { asset in
+            Button(asset.name) {
+                model.edit("Replace Furniture") { project in
+                    project.updateFurniture(item.id) { piece in
+                        piece.kind = "box"
+                        piece.assetRef = asset.id.uuidString
+                        piece.options = nil
+                        piece.name = asset.name
+                        if piece.scanObjectID == nil { piece.size = asset.size }
+                    }
+                }
+            }
+        }
+        ForEach(FurnitureCatalog.categories, id: \.self) { category in
+            Menu(category) {
+                ForEach(FurnitureCatalog.all.filter { $0.category == category }) { entry in
+                    Button(entry.name) { model.edit("Replace Furniture") { $0.replaceFurniture(item.id, withKind: entry.id, keepSize: item.scanObjectID != nil) } }
+                }
+            }
+        }
+    }
+}
+
+private struct InspectorValueStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            configuration.label
+            Spacer(minLength: 6)
+            configuration.content
+        }
+    }
+}
+
+/// Keep each section independent so details can be opened without hiding dimensions.
+private struct FurniturePanel<Content: View>: View {
+    let title: String
+    @State private var expanded: Bool
+    let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ title: String, expanded: Bool = true, @ViewBuilder content: () -> Content) {
+        self.title = title
+        _expanded = State(initialValue: expanded)
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { expanded.toggle() }
+            } label: {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded { content.transition(.opacity) }
+        }
+        .padding(.vertical, 12)
+    }
+}
+
+/// Material and colour can be changed independently, including on mixed selections.
+private struct FurnitureFinish: View {
+    @ObservedObject var model: EditorModel
+    let items: [Furniture]
+
+    var body: some View {
+        if let first = items.first {
+            let sameColor = items.allSatisfy { $0.color == first.color }
+            let sameMaterial = items.allSatisfy { $0.material == first.material }
+            let ids = items.map(\.id)
+            VStack(alignment: .leading, spacing: 10) {
+                ColorRow(label: sameColor ? "Colour" : "Colour · Mixed", value: first.color,
+                         swatches: Palette.furniture, showSelection: sameColor) { color in
+                    model.changeFinish(ids, color: color)
+                }
+                Text("Material").font(.callout).foregroundStyle(.secondary)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 7) {
+                    ForEach(FurnitureMaterial.allCases, id: \.self) { finish in
+                        let selected = sameMaterial && first.material == finish
+                        Button { model.changeFinish(ids, material: finish) } label: {
+                            VStack(spacing: 4) {
+                                MaterialSample(material: finish)
+                                    .frame(height: 27)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary.opacity(0.25)) }
+                                Text(finish.label).font(.caption)
+                            }
+                            .padding(4)
+                            .background(selected ? Color.accentColor.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5) }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .help("Apply \(finish.label.lowercased()) without changing the colour")
+                    }
+                }
+                Button("Reset Finish") { model.resetFinish(ids) }
+                    .buttonStyle(.link).font(.callout)
+            }
+        }
+    }
+}
+
+private struct MaterialSample: View {
+    let material: FurnitureMaterial
+    var body: some View {
+        switch material {
+        case .wood, .stone, .fabric:
+            let base = material == .wood ? 0xC8945F : material == .fabric ? 0x94A795 : 0xC9C4BF
+            RGBA(hex: UInt32(base)).color.overlay {
+                if let image = StudioTextures.map(for: material) {
+                    Image(decorative: image, scale: 1)
+                        .resizable().scaledToFill().contrast(2.2).brightness(-0.49).blendMode(.multiply)
+                }
+            }.compositingGroup()
+        case .glass:
+            LinearGradient(colors: [.cyan.opacity(0.25), .white, .cyan.opacity(0.22), .blue.opacity(0.26)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .metal:
+            LinearGradient(colors: [.gray, .white, .gray, .black.opacity(0.7), .gray], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .plastic:
+            LinearGradient(colors: [RGBA(hex: 0x8099B1).color, RGBA(hex: 0x47617B).color], startPoint: .top, endPoint: .bottom)
+        }
     }
 }

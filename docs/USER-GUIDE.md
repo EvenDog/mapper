@@ -64,24 +64,53 @@ No account or cloud service of ours is involved.
 Start from **File → New** (blank house you can draw by hand), **File → Import Scan…**, or
 **File → Load Sample House**. Importing a scan opens a preview before changing your house.
 
-The window has three parts: the **list** of rooms, devices and dashboard views on the left, the
-**canvas** in the middle, and the **inspector** (details of whatever is selected) on the right.
-The switch at the top chooses **2D Plan**, **Split**, **3D Model** or **Dashboard**; the menu beside it
-chooses the whole house or one room. 2D and 3D show the same house — change one and the other follows.
+The **canvas** fills the window. The room list floats on the left and the **inspector**
+shows the selection on the right. Drag the small handle halfway along either panel’s
+inner edge to resize it. Mapper remembers the widths and limits them on smaller windows
+to leave space for the drawing.
 
-In the list, click the arrow beside a room to see everything in it, grouped by kind: **Doors**,
+- The top-left sidebar button hides or restores the room list. The gear opens **House Settings**.
+- Click the inspector’s **×** to hide it and keep your selection. Reopen it with the
+  right sidebar button in the title bar. This works in **Split** too.
+- Press **⇧⌘F** to hide the panels and tools, then press it again to restore them.
+- Choose **2D**, **Split**, **3D** or **Dashboard** at the top. The floor menu lets you
+  focus on one room. Changes to the plan appear in the 3D model and vice versa.
+
+The sidebar has four tabs. Each has a search box.
+
+- **House** searches the current floor and saved dashboard views. Enter a room name to
+  see its contents, or find a piece, opening, zone or device directly.
+- **Library** shows 3D thumbnails for built-in furniture and imported project models.
+  Choose a category or search by name. Click the heart on a tile to save it on this Mac,
+  then the heart beside the category menu to see only favorites. The library stays open
+  after placement. In 2D or Split, choose a piece and click the plan. In 3D, choosing a
+  piece places it in the current room. Right-click an unused project model to remove it.
+- **Devices** groups devices by room on the current floor. Search by room, device name,
+  kind or Home Assistant entity ID. **Needs entity ID** finds empty or incorrectly formatted
+  IDs. Use **Add Device** to open the picker.
+- **Layers** controls plan visibility, grid and snapping, plus 3D cutaway and ceilings.
+  These controls share the settings in the bottom-right view options.
+
+In **House**, click the arrow beside a room to see everything in it, grouped by kind: **Doors**,
 **Windows**, **Openings**, **Furniture**, **Devices**, **Zones**, **Closets** and **Walls**, each
 with a count. Kinds the room has none of are left out. Click any row to select that thing on the
 plan, in 3D and in the inspector; click a group's arrow to fold it away (Walls starts folded).
-Devices appear both under their room and in the full **Devices** list further down.
+Devices appear both under their room and in the **Devices** tab.
 
-The **toolbar** above the canvas holds the tools as icons; rest the mouse on one to see its name.
-From left to right: Undo and Redo; the drawing tools (Select, Hand, Draw Walls, Draw Rectangular Room,
-Door, Window, Plain Opening, Closet, Zone, Tape Measure); Furniture and Device; Duplicate, Rotate, Delete and
-Arrange for whatever is selected; view options (Grid, Snap to Grid and Measurements in 2D; Move, Cutaway,
-Ceilings and Save as Dashboard View in 3D); Zoom Out, Zoom In and Zoom to Fit; Import Scan and
-Export Dashboard. Buttons that don't apply right now are dimmed. To put the toolbar down the left
-side instead, choose **Mapper → Settings… → General → Toolbar → Left**.
+The bottom dock has five buttons. Hover over the smaller tools for details.
+
+- **Select** closes the extra tool row and returns to selection.
+- **Build** opens Wall, Room, Door, Window, Opening, Closet and Zone. From 3D it switches to the plan.
+- **Furnish** opens the Library tab. **Devices** opens the Devices tab and its add picker.
+- **Measure** opens Tape, Dimension and Label in 2D and Split. In 3D it toggles the two-point tape.
+- **View options** at bottom right include Hand, Grid, Snap to Grid, Measurements and Layers in
+  the plan, and Move, Cutaway, Ceilings and Save as Dashboard View in 3D. In smaller windows
+  click the sliders beside the zoom buttons to see these options.
+- The inspector has Duplicate, Rotate and Delete. The title bar has Undo, Redo, Export and
+  the **More** menu (⋯) with Arrange, Copy, Paste, Import Scan and export options.
+- The bottom-left hint explains the active tool. Hover to read the full text.
+
+Zoom to Fit (⌘0) keeps the house clear of the cards.
 
 - **Drawing walls** — choose the **Draw Walls** tool, then click each corner of the room in turn.
   - The line snaps to existing corners, to 45° and 90° angles, and into line with other corners
@@ -104,7 +133,7 @@ side instead, choose **Mapper → Settings… → General → Toolbar → Left**
 - **Selecting several things** — furniture and devices can be selected together. Drag a box
   across them, or **Shift-click** to add or remove one; **⌘A** selects everything in view.
   - Drag any one of them to move the whole group; the arrow keys nudge it.
-  - **Arrange** on the toolbar lines the group up (left, right, top, bottom or centres), spaces
+  - **Arrange** in the **More** menu (⋯, top right) lines the group up (left, right, top, bottom or centres), spaces
     three or more evenly, or flips it left-to-right or top-to-bottom. Flipping also swaps the side
     of an L-shaped desk or sectional sofa.
   - **⌘C / ⌘V** copy and paste. Pasting puts the copies beside the originals; click another room
@@ -130,7 +159,7 @@ side instead, choose **Mapper → Settings… → General → Toolbar → Left**
   (picture), single/double-hung, casement, sliding. In the inspector you can change the style,
   flip the hinge side, make a door swing out of the room, set width, height, sill height and
   position, or reset to that style's standard size. Each style has its own plan symbol and 3D shape.
-- **Furniture** — click the **Furniture** tool to open a picture gallery with a search box (sofas,
+- **Furniture** — click **Furnish** to open a picture gallery with a search box (sofas,
   chairs, tables, desks, beds, dressers, cabinets, shelving, appliances, lamps), click a piece,
   then click where it goes. Afterwards you can move, rotate, resize by number, recolour, duplicate or delete.
   Some pieces are *adjustable*: select one and use the **Shape** section of the inspector. An
@@ -218,7 +247,7 @@ exports or dashboard pictures.
 
 ### Explore in 3D
 
-Open **3D Model**. The menu at the top left of the canvas starts in **Dollhouse**.
+Open **3D**. The menu at the top left of the canvas starts in **Dollhouse**.
 
 - **Dollhouse** — drag to orbit, Option-drag to pan, and pinch or scroll to zoom toward
   the pointer. Turn **Move** off to navigate. Click the cube's Top, Front or Right face to
@@ -283,7 +312,7 @@ Each floor has its own picture. It is saved with the house and never appears in 
 
 ### Door and window types, shapes and details
 
-The **Door** and **Window** buttons in the tool rail open a menu grouped by how the thing works
+The **Door** and **Window** buttons in the tool dock open a menu grouped by how the thing works
 (Swinging, Sliding, Folding, Garage; Fixed, Opening, Projecting, Shaped). Pick one, then click a wall.
 There are 16 kinds of door and 14 kinds of window, including Dutch, pivot, café, double pocket,
 double barn, folding patio and roll-up doors, and awning, hopper, bay, bow, round, half-round,
@@ -303,10 +332,34 @@ round top (deeper for round), a dashed line for a transom, and small ticks acros
 Bay and bow windows stand out from the outside of the wall in both. In a wall shared by two rooms
 they are drawn flat, because there is no outside to project into.
 
+### Importing furniture on Mac
+
+Open **Furnish → Import 3D Model…**. Choose a static USDZ, triangulated OBJ, GLB or
+glTF 2.0 file. For glTF, embed the buffers and export uncompressed triangles without
+skins or required extensions. Keep the file under 32 MB and at most 100,000 triangles.
+
+Drag the preview to inspect the shape. Check the width against a real measurement,
+especially for OBJ files, which often lack units. Entering a width such as `90cm`
+scales all three dimensions together. Models with a longest side outside 5 cm to 10 m
+start with that side scaled to 1 m. Give the piece a name and click **Import**.
+
+- In 2D or Split, click in a room to place it. In 3D, it goes in the current room.
+  With no room yet, the model stays in **Project models** for later.
+- Select a piece to edit its size, height above the floor, color or finish. A plan
+  shows its rectangular footprint. The 3D view and 3D dashboard renders use the
+  imported shape with one Mapper finish. Original textures and animations are omitted.
+- To fit a model to an existing scan, select the scanned item and choose **Replace With…**.
+  The scanned dimensions and device links stay in place.
+- Each imported shape travels with the house file. Choose it again from **Project models**
+  to reuse it, or copy and paste a placed piece into another house. Remove all placements
+  before removing the model from the gallery.
+
 ### Stairs, structure pieces, fixtures and outdoors
 
 The furniture library (the sofa button) has these extra groups:
 
+- **Office & Media** includes a monitor, laptop, printer, PC tower, turntable, tower speaker,
+  soundbar and projection screen. Adjust **Above floor** to match your actual desk or shelf.
 - **Stairs**: straight, L-shaped, U-shaped and spiral, plus short steps and a ramp. An arrow and
   "UP" show which way they climb; L, U and spiral stairs have a setting for which way they turn.
   With more than one floor, a full-height staircase also appears on the floor above as a dashed
@@ -349,7 +402,7 @@ size, height above the floor and top shape (square, arched or round) like any op
 
 ### Closets
 
-A closet is part of a room, not a room of its own. Choose the **Closet** tool in the toolbar (or
+A closet is part of a room, not a room of its own. Choose the **Closet** tool in the tool dock (or
 **Add → Closet** under the list, or **Add a Closet** in a room's inspector), pick a kind, then
 click the wall it goes against:
 
@@ -414,6 +467,47 @@ type gives the room:
 - that type's usual floor, the first time you choose a type, if you haven't changed the room's
   floor yourself (tile for a kitchen or bathroom, carpet for a bedroom, concrete for a garage).
 
+### Furniture inspector
+
+Select a piece and click its name or the pencil in the inspector header to rename it.
+Press Return to keep the name or Escape to cancel. The room name appears underneath.
+
+- **Dimensions** controls width, depth and height. **Lock proportions** keeps the current
+  ratio between all three when you change a number or drag a corner on the plan. The
+  opposite corner stays fixed during a drag. Mapper saves this setting with each piece.
+  **Reset** restores the catalog or imported model size.
+- **Appearance** has a custom colour picker, preset colours and six material samples.
+  Choosing a material preserves the colour. **Reset Finish** restores each piece’s
+  default colour and material. Shift-click multiple pieces on the plan to apply a
+  colour or material to all of them in one undo step. Selected devices are unaffected.
+- Expand **Position** to edit coordinates, elevation or rotation. **Shape** and
+  **Attached devices** appear when the selected piece has those settings.
+- The 3D editor outlines opaque furniture in blue so you can see its finish. Transparent
+  parts retain a selection tint. Selection effects do not appear in dashboard exports.
+
+### Placing furniture and using quick actions
+
+Drag a tile from **Library** to the plan or onto the floor in **Dollhouse** or **Isometric**.
+Both panes of **Split** accept drops. The translucent preview shows where the piece will
+land. Drop indoors over a visible room. Outdoor pieces can also go outside. Dragging away
+from a canvas cancels the preview without editing the house.
+
+You can still click a tile. In 2D, move the pointer over the plan, press **R** to turn
+the preview by 90° or use the rotate button in the hint, then click to place. In 3D,
+clicking a tile adds it in the current room.
+
+- **Layers → Smart placement** snaps aligned furniture within 12 cm of a straight wall.
+  It skips open edges and avoids snapping across a doorway. A monitor, laptop, table lamp
+  or other small accessory that fits on a compatible tabletop takes its height. This sets
+  the height once. Moving the table later does not move the objects on it.
+- Hold **Option** while placing or moving a piece to bypass snapping. Green marks a
+  snap or support. Orange warns of a possible overlap with another piece in the room.
+  The warning uses rectangular footprints and heights, so check irregular shapes visually.
+  You can still place the piece. **⌘Z** undoes the drop.
+- With **Select**, choose furniture, a room or a wall to see quick actions beside it in
+  the plan or above the dock in 3D and Split. For example, use **Replace** to swap a sofa,
+  **Isolate** to focus on a room, or **Split** to add a corner at a wall’s midpoint.
+
 ### Moving furniture between rooms
 
 Drag a piece of furniture (or a selected group) onto another room's floor and let go: it now
@@ -428,7 +522,7 @@ plan the opening is the dashed "DN" outline. Short steps and ramps do not cut an
 
 ### Labels, dimension lines and layers
 
-- **Label** (the *Aa* button in the tool rail): click where the text should go and type it.
+- **Measure → Label**: click where the text should go and type it.
   Drag a label to move it, double-click it to retype it, and use the panel on the right for its
   size, colour, bold and backing. Text size is a real height on the plan, so it zooms and prints
   with the drawing.
@@ -446,7 +540,7 @@ move a room, move its labels too. They never appear on the Home Assistant dashbo
 
 ### Printing a plan to scale (PDF or PNG)
 
-Choose **File → Export Plan as PDF or PNG…** (⇧⌘P), or the printer button in the tool rail.
+Choose **File → Export Plan as PDF or PNG…** (⇧⌘P), or **More → Export Plan as PDF or PNG**.
 The sheet shows the page as it will come out. Choose:
 
 - **Show**: a whole floor or one room.
@@ -466,11 +560,11 @@ ruler on the paper reads true. **Save PNG…** makes one picture of the whole pl
 
 ### Home Assistant devices
 
-1. Optional: **Mapper → Settings… → Home Assistant**, enter your Home Assistant address and a *long-lived access
+1. Optional: **Mapper → Settings…**, enter your Home Assistant address and a *long-lived access
    token* (create one in Home Assistant under your profile → Security). The token is kept in the
    Mac's Keychain and never written into projects or exports.
 2. Add a device, choose its room, and pick its entity — search the live list when connected, or
-   type an ID such as `light.kitchen_ceiling` when offline. The Device button opens a gallery of
+   type an ID such as `light.kitchen_ceiling` when offline. The **Devices** dock button opens a gallery of
    kinds in five families, and each kind accepts its own entity types:
 
    | Family | Kinds | Entity types | On the dashboard |
@@ -491,6 +585,15 @@ ruler on the paper reads true. **Save PNG…** makes one picture of the whole pl
 The device list flags entity IDs that are empty, malformed, duplicated, or (when connected)
 missing or unavailable in Home Assistant.
 
+**Live states on Mac.** Save and test your connection in **Mapper → Settings…**. Switch on
+**Live states** in the Devices sidebar or the 3D lighting panel (sun icon). This is read-only
+and shared across open windows until you switch it off or quit Mapper. The sidebar, inspector,
+and 3D markers show readings, including units when available. Mapped lights follow on/off
+and reported brightness. **Interior lights** scales the preview. Unlinked lamps stay simulated.
+Turn off **Show device markers** to hide readings while keeping the lighting. If the connection
+drops, Mapper clears readings and returns to preview lighting while it retries. Turning Live
+off also clears readings. Live data stays out of saved projects and exports.
+
 **Locks and garage doors.** By default a tap on one opens Home Assistant's pop-up, where you press
 Lock/Unlock or Open/Close, so a stray touch on a wall tablet can't unlock your door. To make one tap
 operate them straight away, click empty space so nothing is selected and switch on **One tap operates
@@ -501,7 +604,7 @@ locks and garage doors** in the panel on the right. The choice is saved with the
 A zone is an area of floor linked to an on/off entity. On the dashboard the area glows while the
 entity is on: the pool of light under a lamp, or the area a motion sensor watches.
 
-1. Choose the **Zone** tool on the toolbar and click each corner of the area, starting inside a
+1. Choose **Build → Zone** and click each corner of the area, starting inside a
    room. Click the first corner again (or press Return, or double-click) to finish. Delete removes
    the last corner; Esc cancels.
 2. In the panel on the right, name it, pick the **entity** it follows (`light.`, `switch.`,
@@ -521,6 +624,7 @@ icon size. The preview shows exactly the picture that will be exported with the 
 
 - Control positions are calculated from the camera. **Drag a control** to nudge it; the nudge is
   remembered and survives re-exports.
+- With **Simulated states** off, the preview uses live states or the last manual snapshot.
 - **Simulated states** lets you click controls to see on / off / unavailable styling. This is a
   preview only; nothing is sent to Home Assistant.
 - **Zones** show as dashed outlines and glow when their entity is on; with simulated states, click a

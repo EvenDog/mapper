@@ -79,6 +79,7 @@ struct DashboardView: View {
             Toggle("Simulated states", isOn: $model.useSimulatedStates).toggleStyle(.switch).controlSize(.small)
             Text(model.useSimulatedStates
                  ? "SIMULATED — click a control to flip its pretend state (Option-click: unavailable). Drag to nudge."
+                 : homeAssistant.live ? "Live states · read only. Drag a control to nudge it."
                  : (homeAssistant.isConnected ? "Showing states last fetched from Home Assistant. Drag a control to nudge it."
                                               : "Not connected — states unknown. Drag a control to nudge it."))
                 .font(.callout).foregroundStyle(.secondary)

@@ -112,6 +112,7 @@ struct ColorRow: View {
     let label: String
     let value: RGBA
     var swatches: [RGBA] = []
+    var showSelection = true
     let onChange: (RGBA) -> Void
 
     var body: some View {
@@ -121,12 +122,21 @@ struct ColorRow: View {
             if !swatches.isEmpty {
                 HStack(spacing: 5) {
                     ForEach(swatches, id: \.self) { swatch in
+                        let active = showSelection && value == swatch
                         Button { onChange(swatch) } label: {
                             RoundedRectangle(cornerRadius: 4).fill(swatch.color)
-                                .frame(width: 22, height: 22)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary.opacity(0.4)))
+                                .frame(maxWidth: 32).frame(height: 24)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.35)))
+                                .overlay {
+                                    if active {
+                                        Image(systemName: "checkmark").font(.caption.bold())
+                                            .foregroundStyle(swatch.r * 0.3 + swatch.g * 0.6 + swatch.b * 0.1 > 0.6 ? Color.black : Color.white)
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(String(format: "Colour #%02X%02X%02X", Int(swatch.r * 255), Int(swatch.g * 255), Int(swatch.b * 255)))
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
             }

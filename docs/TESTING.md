@@ -215,3 +215,50 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
 - A manually nudged control keeps its offset from its device; after a big camera change you may want **Reset Nudged Positions**.
 - The dashboard picture doesn't scroll: a tall picture on a wide screen runs below the fold. Pick a size that matches the device.
 - With a free Apple ID the iPhone app must be reinstalled from Xcode every 7 days.
+
+## Floating layout (19 December 2026)
+
+The Mac window was rebuilt so the drawing fills it and the room list, inspector and tools float on top.
+
+- **Automated:** one new canvas check (Zoom to Fit keeps the house inside the area the cards leave
+  uncovered). The package tests and the other canvas checks still pass.
+- **Hands-on:** the new build was opened with the sample house on macOS 27 in Dark appearance, at the
+  smallest window size (1100 × 732). Looked at: 2D Plan, a piece of furniture selected, Split,
+  3D Model, Dashboard, and the gear button's house settings. In each, the cards did not overlap and
+  the house sat clear of them.
+- **Not tested:** Light appearance; macOS 14 and 15 (where the title bar buttons are not drawn as
+  glass capsules); full screen; a very wide window; hiding the room list; the More menu; the
+  furniture and device pop-ups opening above the dock; dragging in the gaps between cards. Please click through these once by hand.
+
+### Furniture placement and workspace (19 December 2026)
+
+- Package tests use generated OBJ, USDZ, GLB and embedded glTF shapes. They cover saving,
+  duplication, replacement, copy between houses, and the geometry produced after reopening.
+- Placement tests cover aligned corners, rotated footprints, doorways, open edges, a sofa
+  wider than its destination room, tabletop height and possible overlap warnings.
+- The Mac checks exercise both AppKit drop destinations using a private pasteboard,
+  including preview cleanup, plus placement undo, rotated rooms, sidebar filters and
+  panel width limits. Offscreen sample windows show the four sidebar tabs, the contextual
+  actions and an orange overlap warning.
+- The pasteboard checks simulate the destination callbacks. The complete gesture from a
+  SwiftUI library tile with a physical mouse or trackpad still needs a manual check.
+
+### Furniture inspector and selection (19 December 2026)
+
+Package tests check linked width, depth and height edits, minimum sizes, off-diagonal
+corner dragging and decoding old furniture without a proportions setting. Offscreen Mac
+checks cover the fixed corner, group finish undo and reset, and removal of a furniture
+outline without replacing the original material or scene. Sample renders were reviewed
+for the single and group inspectors and a selected sofa. Transition timing and keyboard
+focus in a live document still need a hands-on check.
+
+### Live Home Assistant states on Mac
+
+The offscreen canvas checks feed synthetic authentication, subscription, snapshot, dimming,
+unavailable and removal messages into the stream decoder. They check sensor units, marker
+visibility, lamp intensity and restoration of the preview with unchanged camera and project.
+A separate temporary loopback server exercised the WebSocket handshake, initial state and
+a change using a dummy token. A real installation still needs a manual check. Enable Live
+in Devices, change a light from Home Assistant, disconnect the network and reconnect. Check
+that the preview clears readings while offline, recovers current states, and stops updating
+when Live is disabled. Confirm that selecting and moving markers never operates devices.

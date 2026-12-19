@@ -1,6 +1,23 @@
 import SceneKit
 
 extension PlanCanvasView {
+    /// "Zoom to fit" puts the house in the part of the view that the floating panels leave uncovered.
+    func checkClearInsets() {
+        _ = model.document.project.addRectangularRoom(name: "A", center: .zero, width: 4, depth: 4)
+        model.planTransform = nil
+        let whole = transform
+        clearInsets = EdgeInsets(top: 50, leading: 260, bottom: 70, trailing: 320)
+        let fitted = transform
+        // The uncovered area is 220 wide (260...480) and 680 tall (50...730); its middle is (370, 390).
+        precondition(fitted.scale < whole.scale)
+        precondition(abs(fitted.offset.x - 370) < 1 && abs(fitted.offset.y - 390) < 1)
+        for corner in [-2.0, 2.0] {
+            let x = fitted.offset.x + corner * fitted.scale, y = fitted.offset.y + corner * fitted.scale
+            precondition(x >= 260 && x <= 480 && y >= 50 && y <= 730)
+        }
+        print("Zoom to fit clear of the floating panels passed")
+    }
+
     func checkCanvas() {
         let doc = model.document
         let id = doc.project.addRectangularRoom(name: "A", center: .zero, width: 4.003, depth: 4)
@@ -142,6 +159,17 @@ extension PlanCanvasView {
         let grown = doc.project.furniture(left.id)!
         precondition(abs(grown.size.width - table.size.width - 0.5) < 0.02 && abs(grown.size.depth - table.size.depth - 0.5) < 0.02)
         precondition((grown.position - Point2(grown.size.width / 2, grown.size.depth / 2)).distance(to: fixed) < 1e-9)
+        // Linked resizing also changes height, even on an off-diagonal drag.
+        doc.project.updateFurniture(table.id) { $0.lockProportions = true }
+        let next = grown.position + Point2(grown.size.width/2, grown.size.depth/2)
+        press(next); dragTo(next + Point2(0.9, 0.15)); release(next + Point2(0.9, 0.15))
+        let linked = doc.project.furniture(table.id)!
+        let scale = linked.size.width / grown.size.width
+        precondition(scale > 1 && abs(linked.size.height / grown.size.height - scale) < 1e-8)
+        precondition(abs(linked.size.depth / grown.size.depth - scale) < 1e-8)
+        precondition((linked.position - Point2(linked.size.width/2, linked.size.depth/2)).distance(to: fixed) < 1e-8)
+        doc.project.updateFurniture(table.id) { $0 = grown }
+        print("Linked corner resize and fixed anchor passed")
         // Knob: dragging it round to the right of the table turns the table a quarter turn.
         let knob = handles(of: grown, in: room, transform).knob
         mouse(.leftMouseDown, at: knob); dragTo(grown.position + Point2(1, 0)); release(grown.position + Point2(1, 0))
@@ -626,12 +654,67 @@ extension PlanCanvasView {
         let bulb = marker.childNodes.compactMap(\.light).first!
         precondition(furniture.childNodes.first?.geometry?.firstMaterial?.lightingModel == .physicallyBased)
         precondition(sun.intensity > 0 && bulb.intensity > 0 && canvas.pointOfView!.camera!.screenSpaceAmbientOcclusionIntensity > 0)
+        let pose = nav.pose
+        let fullPower = bulb.intensity
+        var stream = HAStream()
+        func packet(_ input: String) -> HAStream.Action { try! stream.receive(Data(input.utf8)) }
+        precondition(HomeAssistantStore.endpoint("https://ha.example/home/", live: true)?.absoluteString == "wss://ha.example/home/api/websocket")
+        precondition(HomeAssistantStore.endpoint("https://user:pass@ha.example", live: true) == nil)
+        guard case .authenticate = packet(#"{"type":"auth_required"}"#) else { fatalError() }
+        var denied = stream
+        do {
+            _ = try denied.receive(Data(#"{"type":"auth_invalid"}"#.utf8))
+            fatalError("Accepted invalid token")
+        } catch HAStream.Failure.credentials {} catch { fatalError() }
+        guard case .subscribe = packet(#"{"type":"auth_ok"}"#),
+              case .fetch = packet(#"{"type":"result","id":1,"success":true,"result":null}"#),
+              case .snapshot(var states) = packet(#"{"type":"result","id":2,"success":true,"result":[{"entity_id":"light.pendant","state":"off","attributes":{}},{"entity_id":"sensor.hall","state":"21.5","attributes":{"unit_of_measurement":"°C","brightness":"invalid"}}]}"#)
+        else { fatalError("Unexpected subscription sequence") }
+        precondition(states["sensor.hall"]?.reading == "21.5 °C")
+        driver.updateLive(states)
+        precondition(bulb.intensity == 0 && marker.childNode(withName: "live-reading", recursively: true) != nil)
+        guard case .change(let key, let light) = packet(#"{"id":1,"type":"event","event":{"data":{"entity_id":"light.pendant","new_state":{"entity_id":"light.pendant","state":"on","attributes":{"brightness":128}}}}}"#) else { fatalError() }
+        states[key] = light
+        driver.updateLive(states)
+        precondition(abs(bulb.intensity / fullPower - 128.0 / 255) < 0.001)
+        nav.lighting.markers = false
+        precondition(marker.childNode(withName: "live-reading", recursively: true)?.parent?.isHidden == true && bulb.intensity > 0)
+        nav.lighting.markers = true
+        states[key]?.state = "unavailable"
+        driver.updateLive(states)
+        precondition(bulb.intensity == 0 && states[key]?.reading == "Unavailable")
+        guard case .change(let removed, nil) = packet(#"{"id":1,"type":"event","event":{"data":{"entity_id":"light.pendant","new_state":null}}}"#) else { fatalError() }
+        states[removed] = nil
+        driver.updateLive(states)
+        precondition(bulb.intensity == 0)
+        driver.updateLive(nil)
+        precondition(bulb.intensity == fullPower && marker.childNode(withName: "live-reading", recursively: true) == nil)
+        precondition(model.project == original && nav.pose == pose && canvas.scene === scene)
+        print("Live Home Assistant state stream and 3D lighting passed")
         nav.lighting.hour = 22
         nav.lighting.markers = false
         precondition(sun.intensity == 0 && bulb.intensity > 0 && marker.geometry!.firstMaterial!.transparency == 0)
         nav.lighting.lamps = 0
         precondition(bulb.intensity == 0 && canvas.scene === scene && model.project == original)
         print("Studio lighting and preview isolation passed")
+        let beforeMaterial = furniture.childNodes.first!.geometry!.firstMaterial!
+        let emission = beforeMaterial.emission.contents
+        model.select(.furniture(sofa))
+        driver.refresh()
+        let edge = furniture.childNode(withName: "selection-outline", recursively: true)
+        precondition(edge != nil && edge!.castsShadow == false && edge!.geometry!.firstMaterial !== beforeMaterial)
+        precondition(beforeMaterial.emission.contents as AnyObject? === emission as AnyObject?)
+        model.select(nil)
+        driver.refresh()
+        precondition(edge!.parent == nil && canvas.scene === scene && model.project == original)
+        print("3D outline creation, removal and finish isolation passed")
+        let cursor = canvas.projectPoint(SCNVector3(1,0,0))
+        let preview = driver.preview(kind: "desk", at: CGPoint(x: cursor.x, y: cursor.y), bypass: false)
+        precondition(preview?.roomID == room && model.project == original)
+        precondition(root.childNode(withName: "placement", recursively: false) != nil)
+        driver.clearPlacement()
+        precondition(root.childNode(withName: "placement", recursively: false) == nil && model.project == original)
+        print("3D placement projection and ghost removal passed")
 
         model.planTransform = PlanTransform(scale: 100, offset: CGPoint(x: 400, y: 400))
         func event(_ type: NSEvent.EventType, _ point: Point2) -> NSEvent {
@@ -660,7 +743,138 @@ extension PlanCanvasView {
 }
 
 @main struct Check {
+    @MainActor static func checkPlacement() {
+        let doc = HouseDocument()
+        let room = doc.project.addRectangularRoom(name: "Study", center: Point2(5,6), width: 6, depth: 4)
+        doc.project.floors[0].rooms[0].rotation = .pi/2
+        let editor = EditorModel(document: doc)
+        let before = editor.project
+        let point = before.room(room)!.toWorld(Point2(0, -1.6))
+        let proposal = editor.placement(kind: "desk", atWorld: point, requireFloor: true)!
+        precondition(proposal.roomID == room && abs(proposal.item.position.y + 1.65) < 1e-8)
+        precondition(editor.placement(kind: "desk", atWorld: point, bypass: true)?.wallIDs.isEmpty == true)
+        precondition(editor.placement(kind: "desk", atWorld: .zero, requireFloor: true) == nil)
+        precondition(editor.placement(kind: "tree", atWorld: .zero, requireFloor: true) != nil)
+        precondition(editor.placement(kind: "unknown", atWorld: point) == nil)
+        precondition(editor.project == before)
+        let undo = UndoManager()
+        editor.undoManager = undo
+        undo.beginUndoGrouping()
+        precondition(editor.place(proposal))
+        undo.endUndoGrouping()
+        precondition(editor.selection == .furniture(proposal.item.id))
+        undo.undo()
+        precondition(editor.project == before)
+        print("Placement scope, rotated snap, cancel and undo passed")
+        let canvas = PlanCanvasView(model: editor)
+        canvas.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
+        let transform = PlanTransform(scale: 100, offset: CGPoint(x: -100, y: -200))
+        editor.planTransform = transform
+        editor.pickFurniture("desk")
+        let rotate = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                      context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15)!
+        canvas.keyDown(with: rotate)
+        precondition(editor.placementRotation == .pi/2 && editor.project == before)
+        editor.tool = .select
+        precondition(editor.placementRotation == 0)
+        let drop = LibraryDrop()
+        defer { drop.draggingPasteboard.releaseGlobally() }
+        drop.draggingLocation = canvas.convert(transform.toView(point), to: nil)
+        drop.draggingPasteboard.declareTypes([FurnitureDrag.type], owner: nil)
+        precondition(drop.draggingPasteboard.setData(Data("desk".utf8), forType: FurnitureDrag.type))
+        precondition(canvas.draggingEntered(drop) == .copy)
+        canvas.draggingExited(drop)
+        precondition(editor.project == before)
+        precondition(canvas.draggingEntered(drop) == .copy && canvas.performDragOperation(drop))
+        precondition(editor.project.room(room)!.furniture.count == 1)
+        let desk = editor.project.room(room)!.furniture[0]
+        precondition(desk.kind == "desk" && desk.position.distance(to: proposal.item.position) < 0.02)
+        print("Plan pasteboard preview, cancellation and drop passed")
+        editor.mode = .model3D
+        let scene = ExplorationView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let driver = Scene3DView.Coordinator(model: editor)
+        scene.driver = driver
+        driver.view = scene
+        editor.navigation3D.driver = driver
+        driver.refresh()
+        editor.navigation3D.go(driver.framed(.orbit), record: false, animate: false)
+        let projected = scene.projectPoint(SCNVector3(5, 0, 6))
+        drop.draggingLocation = scene.convert(CGPoint(x: projected.x, y: projected.y), to: nil)
+        precondition(scene.draggingEntered(drop) == .copy)
+        precondition(scene.performDragOperation(drop))
+        precondition(editor.project.room(room)!.furniture.count == 2 && editor.placementHint == nil)
+        print("3D pasteboard preview and drop passed")
+    }
+
+    @MainActor static func checkSidebar() {
+        let doc = HouseDocument()
+        let roomID = doc.project.addRectangularRoom(name: "Study", center: .zero, width: 5, depth: 4)
+        let editor = EditorModel(document: doc)
+        editor.showSidebar = false
+        editor.tool = .drawWall
+        editor.openBrowser(.library)
+        precondition(editor.showSidebar && editor.sidebarTab == .library && editor.tool == .select)
+        let filter = LibraryFilter(search: " SOFA ", category: "Seating", favoritesOnly: true)
+        precondition(filter.includes("sofa", name: "Sofa", group: "Seating", favorites: ["sofa"]))
+        precondition(!filter.includes("sofa", name: "Sofa", group: "Seating", favorites: []))
+        precondition(!filter.includes("sofa", name: "Sofa", group: "Tables", favorites: ["sofa"]))
+        precondition(!LibraryFilter().includes("box", name: "Box", group: "Other", favorites: []))
+        editor.libraryFilter = filter
+        editor.pickFurniture("sofa")
+        precondition(editor.tool == .addFurniture("sofa") && doc.project.room(roomID)!.furniture.isEmpty)
+        editor.addFurniture(kind: "sofa", atWorld: .zero)
+        precondition(editor.sidebarTab == .library && editor.libraryFilter == filter)
+        editor.openBrowser(.devices)
+        editor.pickDevice(.lamp)
+        precondition(editor.tool == .addDevice(.lamp))
+        editor.addDevice(kind: .lamp, atWorld: .zero)
+        doc.project.devices[0].entityID = "light.reading_corner"
+        let device = doc.project.devices[0]
+        let room = doc.project.room(roomID)!
+        let matches = HouseMatch.results(in: room, project: doc.project, query: "study")
+        precondition(matches.contains { $0.id == .device(device.id) })
+        precondition(matches.contains { $0.id == .furniture(room.furniture[0].id) })
+        let entity = HouseMatch.results(in: room, project: doc.project, query: "READING_corner")
+        precondition(entity.map(\.id) == [.device(device.id)])
+        editor.mode = .model3D
+        editor.openBrowser(.library)
+        editor.pickFurniture("desk")
+        precondition(doc.project.room(roomID)!.furniture.count == 2 && editor.libraryFilter == filter)
+        print("Sidebar search, filtering and persistent placement passed")
+        let before = editor.project
+        let ids = before.room(roomID)!.furniture.map(\.id)
+        let history = UndoManager()
+        editor.undoManager = history
+        history.beginUndoGrouping()
+        editor.changeFinish(ids, color: .white, material: .stone)
+        history.endUndoGrouping()
+        precondition(editor.project.room(roomID)!.furniture.allSatisfy { $0.color == .white && $0.material == .stone })
+        precondition(editor.project.devices == before.devices)
+        history.undo()
+        precondition(editor.project == before && !history.canUndo)
+        history.redo()
+        editor.resetFinish(ids)
+        precondition(editor.project == before)
+        print("Group finish, undo and individual defaults passed")
+    }
+
     @MainActor static func main() {
+        checkPlacement()
+        checkSidebar()
+        for width: CGFloat in [1100, 1280, 1500] {
+            for sidebar in [true, false] {
+                for inspector in [true, false] {
+                    let layout = WorkspacePanels(width: width, sidebar: 360, inspector: 400,
+                                                 showSidebar: sidebar, reserveInspector: inspector)
+                    precondition(width - layout.sidebar - layout.inspector >= 500)
+                    precondition(sidebar ? WorkspacePanels.sidebarRange.contains(layout.sidebar) : layout.sidebar == 0)
+                    precondition(inspector ? WorkspacePanels.inspectorRange.contains(layout.inspector) : layout.inspector == 0)
+                }
+            }
+        }
+        precondition(DockGroup(tool: .drawRoom) == .build && DockGroup(tool: .addLabel) == .measure)
+        precondition(DockGroup(tool: .select) == nil && DockGroup(tool: .addFurniture("desk")) == nil)
+        print("Workspace panel sizing and dock groups passed")
         checkExploration()
         let split = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         split.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
@@ -737,6 +951,9 @@ extension PlanCanvasView {
         let view = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         view.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         view.checkCanvas()
+        let covered = PlanCanvasView(model: EditorModel(document: HouseDocument()))
+        covered.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
+        covered.checkClearInsets()
         let arranging = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         arranging.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         arranging.checkArranging()
@@ -759,4 +976,26 @@ extension PlanCanvasView {
         roomTools.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         roomTools.checkRoomTools()
     }
+}
+
+/// A private pasteboard and cursor position for exercising AppKit's destination
+/// callbacks without moving the system pointer or changing the user's clipboard.
+@MainActor private final class LibraryDrop: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+    var draggingLocation: NSPoint = .zero
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    nonisolated var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    var draggingFormation: NSDraggingFormation = .none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
+    func slideDraggedImage(to point: NSPoint) {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
 }

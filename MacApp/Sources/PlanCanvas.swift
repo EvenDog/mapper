@@ -14,12 +14,16 @@ import SwiftUI
 struct PlanCanvas: NSViewRepresentable {
     @ObservedObject var model: EditorModel
     @ObservedObject var document: HouseDocument
+    /// How much of each edge is covered by the window's floating panels (see ContentView.swift).
+    var clearInsets = EdgeInsets()
 
     func makeNSView(context: Context) -> PlanCanvasView {
         PlanCanvasView(model: model)
     }
 
     func updateNSView(_ view: PlanCanvasView, context: Context) {
+        view.clearInsets = clearInsets
+        view.updatePlacementTool()
         if model.tool != .drawWall || view.drawingScope != model.scope {
             view.cancelWallDrawing()
             view.drawingScope = model.scope
@@ -33,6 +37,8 @@ struct PlanCanvas: NSViewRepresentable {
 
 final class PlanCanvasView: NSView {
     private let model: EditorModel
+    /// The edges of this view that floating panels cover. "Zoom to fit" keeps the house out from under them.
+    var clearInsets = EdgeInsets()
 
     /// What the current mouse drag is doing.
     private enum Drag {
@@ -113,6 +119,7 @@ final class PlanCanvasView: NSView {
     init(model: EditorModel) {
         self.model = model
         super.init(frame: .zero)
+        registerForDraggedTypes([FurnitureDrag.type])
         // Lets the tool rail's zoom buttons zoom around the middle of the canvas.
         // ([weak self] stops this stored code from keeping the canvas alive after its window closes.)
         model.zoomPlan = { [weak self] factor in
@@ -133,15 +140,7 @@ final class PlanCanvasView: NSView {
 
     /// The current pan/zoom; if none is set yet, one that fits the whole house in the view.
     private var transform: PlanTransform {
-        if let t = model.planTransform { return t }
-        // Fit what is being shown; on a floor with no rooms yet, fit its tracing picture or the floor below.
-        let floor = project.floor(for: model.scope)
-        let below = model.floorIndex > 0 ? project.floors[model.floorIndex - 1].worldBounds : nil
-        let bounds = (project.bounds(of: model.scope)?.bounds ?? floor?.worldBounds ?? floor?.traceImage?.bounds ?? below
-                      ?? Bounds2(min: Point2(-4, -3), max: Point2(4, 3))).expanded(by: 0.8)
-        let scale = max(5, min(self.bounds.width / bounds.width, self.bounds.height / bounds.height))
-        return PlanTransform(scale: scale, offset: CGPoint(x: self.bounds.midX - bounds.center.x * scale,
-                                                           y: self.bounds.midY - bounds.center.y * scale))
+        PlanCanvas.fitted(model: model, viewport: bounds, clearInsets: clearInsets)
     }
 
     private func zoom(by factor: Double, around point: CGPoint) {
@@ -247,6 +246,7 @@ final class PlanCanvasView: NSView {
         }
         drawOutlineInProgress(ctx, t)
         drawMeasurement(ctx, t)
+        drawPlacement(ctx, t)
     }
 
     /// Draws the tape measure: a line with a tick at each end and the distance in the middle.
@@ -643,6 +643,92 @@ final class PlanCanvasView: NSView {
         return best
     }
 
+    // MARK: Library placement
+
+    private var dragPreview: FurniturePlacement?
+    private var hoverPoint: CGPoint?
+    private var pendingKind: String?
+
+    /// Transfer keyboard control from a library search field only when placement starts.
+    func updatePlacementTool() {
+        guard case .addFurniture(let kind) = model.tool else {
+            pendingKind = nil
+            hoverPoint = nil
+            return
+        }
+        guard pendingKind != kind, let window else { return }
+        pendingKind = kind
+        window.makeFirstResponder(self)
+    }
+
+    private func proposal(_ kind: String, at point: CGPoint, bypass: Bool, drop: Bool) -> FurniturePlacement? {
+        let world = transform.toWorld(point)
+        let target = bypass || model.snapToGrid ? world : snap(world)
+        return model.placement(kind: kind, atWorld: target, bypass: bypass, requireFloor: drop,
+                               rotation: drop ? 0 : model.placementRotation)
+    }
+
+    private func drawPlacement(_ ctx: CGContext, _ t: PlanTransform) {
+        var preview = dragPreview
+        if preview == nil, case .addFurniture(let kind) = model.tool, let point = hoverPoint {
+            preview = proposal(kind, at: point, bypass: NSEvent.modifierFlags.contains(.option), drop: false)
+        }
+        guard let preview, let room = project.room(preview.roomID) else { return }
+        let item = preview.item
+        let p = t.toView(room.toWorld(item.position))
+        let m = CGAffineTransform(translationX: p.x, y: p.y).scaledBy(x: t.scale, y: t.scale)
+            .rotated(by: room.rotation + item.rotation)
+        let color = preview.overlap != nil ? NSColor.systemOrange : preview.support != nil || !preview.wallIDs.isEmpty ? .systemGreen : .systemBlue
+        ctx.saveGState()
+        ctx.setAlpha(0.58)
+        PlanRenderer.drawFurnitureParts(ctx, item, transform: m)
+        ctx.setAlpha(1)
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(2)
+        let path = CGMutablePath()
+        path.addRect(CGRect(x: -item.size.width/2, y: -item.size.depth/2, width: item.size.width, height: item.size.depth), transform: m)
+        ctx.addPath(path)
+        ctx.strokePath()
+        for wall in room.walls where preview.wallIDs.contains(wall.id) {
+            ctx.move(to: t.toView(room.toWorld(wall.start)))
+            ctx.addLine(to: t.toView(room.toWorld(wall.end)))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+        if let hint = preview.hint {
+            let text = NSAttributedString(string: hint, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium),
+                .foregroundColor: NSColor.white])
+            let size = text.size()
+            let origin = CGPoint(x: p.x - size.width/2, y: path.boundingBox.maxY + 10)
+            color.withAlphaComponent(0.95).setFill()
+            NSBezierPath(roundedRect: CGRect(origin: origin, size: size).insetBy(dx: -6, dy: -3), xRadius: 5, yRadius: 5).fill()
+            text.draw(at: origin)
+        }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let point = convert(sender.draggingLocation, from: nil)
+        hoverPoint = nil
+        dragPreview = FurnitureDrag.kind(sender).flatMap {
+            proposal($0, at: point, bypass: NSEvent.modifierFlags.contains(.option), drop: true)
+        }
+        needsDisplay = true
+        return dragPreview == nil ? [] : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { dragPreview = nil; needsDisplay = true }
+    override func draggingEnded(_ sender: NSDraggingInfo) { draggingExited(sender) }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { draggingExited(sender) }
+        guard draggingUpdated(sender) == .copy, let dragPreview else { return false }
+        return model.place(dragPreview)
+    }
+
+    override func mouseExited(with event: NSEvent) { hoverPoint = nil; needsDisplay = true }
+    override func flagsChanged(with event: NSEvent) { needsDisplay = true }
+
     // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
@@ -695,7 +781,9 @@ final class PlanCanvasView: NSView {
                 model.addCloset(toWall: hit.wall.id, at: hit.wall.offset(along: hit.room.toLocal(world)), inside: inside, walkIn: walkIn)
             }
         case .addFurniture(let kind):
-            model.addFurniture(kind: kind, atWorld: snap(world))
+            if let candidate = proposal(kind, at: point, bypass: event.modifierFlags.contains(.option), drop: false) {
+                model.place(candidate)
+            } else { model.addFurniture(kind: kind, atWorld: world) }
         case .addDevice(let kind):
             model.addDevice(kind: kind, atWorld: world)
         case .drawZone:
@@ -896,12 +984,11 @@ final class PlanCanvasView: NSView {
             drag = .pan(lastPoint: point)
 
         case .furniture(let id, let grabOffset):
-            model.drag { p in
-                guard let loc = p.furnitureLocation(id) else { return }
-                let room = p.floors[loc.path.floor].rooms[loc.path.room]
-                let target = room.toLocal(world) - grabOffset
-                p.updateFurniture(id) { $0.position = self.snap(target, in: room) }
-            }
+            guard let loc = project.furnitureLocation(id) else { return }
+            let room = project.floors[loc.path.floor].rooms[loc.path.room]
+            let target = room.toLocal(world) - grabOffset
+            let bypass = event.modifierFlags.contains(.option)
+            model.movePiece(id, to: bypass ? target : snap(target, in: room), bypass: bypass)
 
         case .device(let id):
             model.drag { p in
@@ -999,10 +1086,10 @@ final class PlanCanvasView: NSView {
                 let anchor = f.position + Point2(-sx * f.size.width / 2, -sy * f.size.depth / 2).rotated(by: f.rotation)
                 // How far the mouse is from that fixed corner, measured along the piece's own width and depth.
                 let reach = (room.toLocal(world) - anchor).rotated(by: -f.rotation)
-                let width = max(0.1, self.snap(sx * reach.x)), depth = max(0.1, self.snap(sy * reach.y))
+                let width = self.snap(sx * reach.x), depth = self.snap(sy * reach.y)
                 p.updateFurniture(id) {
-                    $0.size.width = width; $0.size.depth = depth
-                    $0.position = anchor + Point2(sx * width / 2, sy * depth / 2).rotated(by: f.rotation)
+                    $0.resizeFootprint(width: width, depth: depth)
+                    $0.position = anchor + Point2(sx * $0.size.width / 2, sy * $0.size.depth / 2).rotated(by: f.rotation)
                 }
             }
 
@@ -1094,6 +1181,10 @@ final class PlanCanvasView: NSView {
 
     /// Mouse movement without a button held: keeps the rubber band (wall tool or tape measure) following the mouse.
     override func mouseMoved(with event: NSEvent) {
+        if case .addFurniture = model.tool {
+            hoverPoint = convert(event.locationInWindow, from: nil)
+            needsDisplay = true
+        } else { hoverPoint = nil }
         let t = transform
         if model.tool == .measure, measureStart != nil, !measureIsFinished {
             measureEnd = measurePoint(near: t.toWorld(convert(event.locationInWindow, from: nil)), scale: t.scale)
@@ -1121,7 +1212,7 @@ final class PlanCanvasView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
     }
 
     /// Every existing corner worth snapping to: both ends of every wall, on its room face and its outer face
@@ -1246,6 +1337,12 @@ final class PlanCanvasView: NSView {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        if case .addFurniture = model.tool, event.charactersIgnoringModifiers?.lowercased() == "r",
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            model.placementRotation = (model.placementRotation + .pi/2).truncatingRemainder(dividingBy: 2 * .pi)
+            needsDisplay = true
+            return
+        }
         if handleOutlineKey(event) || handleZoneKey(event) { return }
         let step = (event.modifierFlags.contains(.shift) ? 12 : 1) * (project.units == .imperial ? LengthFormatter.metresPerInch : 0.01)
         let nudge: Point2?
@@ -1328,5 +1425,54 @@ extension PlanCanvasView: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField, field === dimensionField else { return }
         endDimensionEditing(commit: true, restoreFocus: false)
+    }
+}
+
+extension PlanCanvas {
+    static func fitted(model: EditorModel, viewport: CGRect, clearInsets: EdgeInsets) -> PlanTransform {
+        let project = model.project
+        if let t = model.planTransform { return t }
+        // Fit what is being shown; on a floor with no rooms yet, fit its tracing picture or the floor below.
+        let floor = project.floor(for: model.scope)
+        let below = model.floorIndex > 0 ? project.floors[model.floorIndex - 1].worldBounds : nil
+        let bounds = (project.bounds(of: model.scope)?.bounds ?? floor?.worldBounds ?? floor?.traceImage?.bounds ?? below
+                      ?? Bounds2(min: Point2(-4, -3), max: Point2(4, 3))).expanded(by: 0.8)
+        // Fit into the part of the view no panel covers (the whole view if that part is too small to be useful).
+        var area = CGRect(x: clearInsets.leading, y: clearInsets.top,
+                          width: viewport.width - clearInsets.leading - clearInsets.trailing,
+                          height: viewport.height - clearInsets.top - clearInsets.bottom)
+        if area.width < 120 || area.height < 120 { area = viewport }
+        let scale = max(5, min(area.width / bounds.width, area.height / bounds.height))
+        return PlanTransform(scale: scale, offset: CGPoint(x: area.midX - bounds.center.x * scale,
+                                                           y: area.midY - bounds.center.y * scale))
+    }
+
+    /// Place the action strip beyond the projected selection, leaving handles and
+    /// dimensions clear. Prefer the other side if the selection is near the dock.
+    func actionCenter(in size: CGSize) -> CGPoint? {
+        let t = Self.fitted(model: model, viewport: CGRect(origin: .zero, size: size), clearInsets: clearInsets)
+        let points: [Point2]
+        switch model.selection {
+        case .furniture(let id):
+            guard !model.hiddenLayers.contains(.furniture), let box = model.project.bounds(of: ArrangeItem.furniture(id)) else { return nil }
+            points = [box.min, box.max]
+        case .wall(let id):
+            guard let location = model.project.wallLocation(id) else { return nil }
+            let room = model.project.floors[location.path.floor].rooms[location.path.room]
+            let wall = room.walls[location.wall]
+            points = [wall.start, wall.midpoint, wall.end].map(room.toWorld)
+        case .room(let id):
+            guard let room = model.project.room(id) else { return nil }
+            points = room.floorPolygon.map(room.toWorld)
+        default: return nil
+        }
+        guard let box = Bounds2(points: points) else { return nil }
+        let top = t.toView(box.min), bottom = t.toView(box.max)
+        let left = clearInsets.leading, right = size.width - clearInsets.trailing
+        let low = clearInsets.top + 24, high = size.height - clearInsets.bottom - 24
+        guard bottom.x > left, top.x < right, bottom.y > low, top.y < high, right - left > 384 else { return nil }
+        let x = min(right - 190, max(left + 190, (top.x + bottom.x)/2))
+        let y = bottom.y + 60 <= high ? bottom.y + 60 : top.y - 60 >= low ? top.y - 60 : high
+        return CGPoint(x: x, y: y)
     }
 }

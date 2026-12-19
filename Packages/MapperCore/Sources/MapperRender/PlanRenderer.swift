@@ -347,6 +347,8 @@ public struct PlanRenderer {
         if selected {
             let outline = CGMutablePath()
             outline.addRect(CGRect(x: -item.size.width / 2, y: -item.size.depth / 2, width: item.size.width, height: item.size.depth), transform: m)
+            // A white keyline keeps the blue edge legible over dark or blue upholstery.
+            ctx.addPath(outline); ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.92)); ctx.setLineWidth(5); ctx.strokePath()
             ctx.addPath(outline); ctx.setStrokeColor(Self.highlight); ctx.setLineWidth(2.5); ctx.strokePath()
             // A short tick shows which way the furniture faces (its front).
             let front = CGPoint(x: 0, y: item.size.depth / 2).applying(m), tip = CGPoint(x: 0, y: item.size.depth / 2 + 0.25).applying(m)

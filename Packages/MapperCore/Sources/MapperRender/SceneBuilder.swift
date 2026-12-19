@@ -92,7 +92,7 @@ public enum SceneBuilder {
                 }
             }
             for item in room.furniture {
-                roomNode.addChildNode(furnitureNode(item, selected: options.selection.contains(item.id)))
+                roomNode.addChildNode(furnitureNode(item, model: project.furnitureModel(item.assetRef), selected: options.selection.contains(item.id)))
             }
         }
 
@@ -619,11 +619,54 @@ public enum SceneBuilder {
 
     // MARK: Furniture
 
-    private static func furnitureNode(_ item: Furniture, selected: Bool) -> SCNNode {
+    /// An isolated catalog piece, using the same geometry as the full house.
+    public static func libraryScene(kind: String, model: FurnitureModel? = nil) -> SCNScene {
+        let scene = SCNScene()
+        var item = model?.make(at: .zero) ?? FurnitureCatalog.make(kind, at: .zero)
+        item.elevation = 0
+        let node = furnitureNode(item, model: model, selected: false)
+        scene.rootNode.addChildNode(node)
+        let camera = SCNNode()
+        camera.camera = SCNCamera()
+        camera.camera?.usesOrthographicProjection = true
+        let size = item.size
+        let extent = max(size.width, size.height, size.depth)
+        camera.position = SCNVector3(extent * 1.5, size.height/2 + extent * 1.6, extent * 3)
+        camera.look(at: SCNVector3(0, size.height/2, 0))
+        camera.camera?.zFar = extent * 10
+        camera.camera?.zNear = extent * 0.01
+        // Project the bounding box onto the camera’s right and up axes. SceneKit's
+        // orthographic scale is half the visible height. Leave a margin around the tile.
+        let right = camera.simdWorldRight, up = camera.simdWorldUp
+        func span(_ axis: SIMD3<Float>) -> Double {
+            abs(Double(axis.x)) * size.width + abs(Double(axis.y)) * size.height + abs(Double(axis.z)) * size.depth
+        }
+        camera.camera?.orthographicScale = 0.61 * max(span(up), span(right) * 56 / 76)
+        scene.rootNode.addChildNode(camera)
+        return scene
+    }
+
+    public static func placementNode(_ item: Furniture, model: FurnitureModel?) -> SCNNode {
+        let node = furnitureNode(item, model: model, selected: false)
+        node.name = "placement"
+        node.opacity = 0.6
+        for child in node.childNodes {
+            child.name = "placement"
+            child.castsShadow = false
+        }
+        return node
+    }
+
+    private static func furnitureNode(_ item: Furniture, model: FurnitureModel?, selected: Bool) -> SCNNode {
         let node = SCNNode()
         node.name = "furniture:\(item.id.uuidString)"
         node.position = SCNVector3(item.position.x, item.elevation, item.position.y)
         node.eulerAngles.y = SCNFloat(-item.rotation)
+        if let model, let piece = model.renderNode(item, selected: selected) {
+            piece.name = node.name
+            node.addChildNode(piece)
+            return node
+        }
         let shiny = [.metal, .plastic, .stone, .glass].contains(item.material)
         for part in FurnitureCatalog.item(item.kind).parts(for: item) {
             let w = part.size.x * item.size.width, h = part.size.y * item.size.height, d = part.size.z * item.size.depth

@@ -161,6 +161,22 @@ final class ExplorationView: SCNView {
         }
     }
 
+    private func proposal(_ sender: NSDraggingInfo) -> FurniturePlacement? {
+        guard let kind = FurnitureDrag.kind(sender) else { driver?.clearPlacement(); return nil }
+        return driver?.preview(kind: kind, at: convert(sender.draggingLocation, from: nil),
+                               bypass: NSEvent.modifierFlags.contains(.option))
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { proposal(sender) == nil ? [] : .copy }
+    override func draggingExited(_ sender: NSDraggingInfo?) { driver?.clearPlacement() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { driver?.clearPlacement() }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { driver?.clearPlacement() }
+        guard let candidate = proposal(sender) else { return false }
+        return driver?.model.place(candidate) ?? false
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         dragged = false
@@ -237,6 +253,7 @@ final class ExplorationView: SCNView {
 }
 
 struct ExplorationControls: View {
+    @EnvironmentObject private var homeAssistant: HomeAssistantStore
     @ObservedObject var model: EditorModel
     @ObservedObject var navigation: Navigation3D
     @State private var saving = false
@@ -316,6 +333,15 @@ struct ExplorationControls: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 Spacer()
                 if !compact { ViewCube(navigation: navigation) }
+            }
+            if homeAssistant.streaming {
+                Button { showingLight = true } label: {
+                    Label(homeAssistant.live ? "Live · read only" : "Preview · reconnecting",
+                          systemImage: homeAssistant.live ? "wave.3.right" : "wifi.slash")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.regularMaterial, in: Capsule())
+                }.buttonStyle(.plain).help(homeAssistant.statusMessage)
             }
             if navigation.measuring {
                 HStack {

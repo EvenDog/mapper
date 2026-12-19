@@ -1,8 +1,8 @@
 // Catalog.swift
 // The built-in furniture library. Each entry describes a piece of furniture as a handful of
 // simple parts (boxes and cylinders). The 2D plan and the 3D view both draw from the same
-// parts, so a sofa looks like a sofa in both. A future "custom 3D model" feature would add
-// entries that point at a model file instead of parts (see `Furniture.assetRef`).
+// parts, so a sofa looks like a sofa in both. Imported models use the box footprint on plans
+// and a project mesh in 3D (see `Furniture.assetRef`).
 
 import Foundation
 
@@ -302,7 +302,7 @@ public enum FurnitureCatalog {
 
     /// Every piece in the library: the furniture below, then the stairs, structure pieces, fixtures
     /// and outdoor items from CatalogExtras.swift.
-    public static let all: [CatalogItem] = furniture + extras
+    public static let all: [CatalogItem] = furniture + officeAndMedia + extras
 
     private static let furniture: [CatalogItem] = [
         // ---- Seating ----
@@ -558,5 +558,62 @@ public enum FurnitureCatalog {
         CatalogItem(id: "box", name: "Box (placeholder)", category: "Lamps & Decor",
                     size: Size3(width: 0.8, depth: 0.8, height: 0.8), color: RGBA(hex: 0xBFC3C8), material: .plastic,
                     parts: [box((0, 0.5, 0), (1, 1, 1))]),
+    ]
+}
+
+extension FurnitureCatalog {
+    private static let officeAndMedia: [CatalogItem] = [
+        CatalogItem(id: "monitor", name: "Desktop Monitor", category: "Office & Media",
+                    size: Size3(width: 0.62, depth: 0.22, height: 0.46), color: RGBA(hex: 0x424750), material: .metal, parts: [
+                        box((0, 0.025, 0), (0.44, 0.05, 1)),
+                        box((0, 0.28, -0.2), (0.1, 0.46, 0.18), .metal),
+                        box((0, 0.61, 0), (1, 0.78, 0.2)),
+                        box((0, 0.62, 0.11), (0.96, 0.71, 0.02), .dark),
+                    ], elevation: 0.75),
+        CatalogItem(id: "laptop", name: "Laptop", category: "Office & Media",
+                    size: Size3(width: 0.34, depth: 0.24, height: 0.22), color: RGBA(hex: 0xADB2BA), material: .metal, parts: [
+                        box((0, 0.04, 0), (1, 0.08, 1)),
+                        box((0, 0.54, -0.48), (1, 0.92, 0.04)),
+                        box((0, 0.54, -0.45), (0.94, 0.82, 0.02), .dark),
+                        box((0, 0.09, -0.15), (0.9, 0.02, 0.44), .dark),
+                        box((0, 0.085, 0.24), (0.36, 0.01, 0.28), .secondary),
+                    ], elevation: 0.75),
+        CatalogItem(id: "printer", name: "Printer", category: "Office & Media",
+                    size: Size3(width: 0.44, depth: 0.38, height: 0.23), color: whiteGoods, material: .plastic, parts: [
+                        box((0, 0.42, -0.08), (1, 0.84, 0.84)),
+                        box((0, 0.93, -0.08), (0.98, 0.14, 0.8)),
+                        box((0, 0.35, 0.35), (0.8, 0.26, 0.02), .dark),
+                        box((0, 0.2, 0.42), (0.8, 0.04, 0.16), .secondary),
+                    ], elevation: 0.75),
+        CatalogItem(id: "pcTower", name: "PC Tower", category: "Office & Media",
+                    size: Size3(width: 0.22, depth: 0.46, height: 0.47), color: RGBA(hex: 0x414650), material: .metal, parts: [
+                        box((0, 0.5, -0.02), (1, 1, 0.96)),
+                        box((0, 0.49, 0.48), (0.88, 0.9, 0.04), .dark),
+                        box((-0.32, 0.91, 0.5), (0.08, 0.025, 0.01), .metal),
+                    ]),
+        CatalogItem(id: "recordPlayer", name: "Turntable", category: "Office & Media",
+                    size: Size3(width: 0.44, depth: 0.36, height: 0.12), color: wood, material: .wood, parts: [
+                        box((0, 0.32, 0), (1, 0.64, 1)),
+                        cyl((-0.09, 0.72, 0), (0.74, 0.16, 0.9), .dark),
+                        cyl((-0.09, 0.82, 0), (0.22, 0.04, 0.27), .light),
+                        cyl((0.38, 0.8, -0.32), (0.12, 0.32, 0.15), .metal),
+                        box((0.38, 0.96, 0), (0.04, 0.08, 0.68), .metal),
+                    ], elevation: 0.6),
+        CatalogItem(id: "towerSpeaker", name: "Tower Speaker", category: "Office & Media",
+                    size: Size3(width: 0.24, depth: 0.32, height: 1.02), color: wood, material: .wood, parts: [
+                        box((0, 0.5, -0.02), (1, 1, 0.96)),
+                        box((0, 0.53, 0.48), (0.94, 0.92, 0.04), .dark),
+                    ]),
+        CatalogItem(id: "soundbar", name: "Soundbar", category: "Office & Media",
+                    size: Size3(width: 0.95, depth: 0.11, height: 0.08), color: RGBA(hex: 0x444750), material: .metal, parts: [
+                        box((0, 0.5, -0.05), (1, 1, 0.9)),
+                        box((0, 0.5, 0.45), (0.99, 0.92, 0.1), .dark),
+                    ], elevation: 0.6),
+        CatalogItem(id: "projectionScreen", name: "Projection Screen", category: "Office & Media",
+                    size: Size3(width: 2.3, depth: 0.09, height: 1.36), color: whiteGoods, material: .fabric, parts: [
+                        box((0, 0.49, 0), (0.98, 0.94, 0.12)),
+                        box((0, 0.975, 0), (1, 0.05, 1), .dark),
+                        box((0, 0.012, 0), (0.99, 0.024, 0.35), .dark),
+                    ], elevation: 0.8),
     ]
 }

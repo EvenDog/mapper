@@ -6,13 +6,17 @@ import SceneKit
 import SwiftUI
 
 struct Scene3DView: NSViewRepresentable {
+    @EnvironmentObject private var homeAssistant: HomeAssistantStore
     @ObservedObject var model: EditorModel
     @ObservedObject var document: HouseDocument
+    /// How much of each edge is covered by the window's floating panels (see ContentView.swift).
+    var clearInsets = EdgeInsets()
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeNSView(context: Context) -> ExplorationView {
         let view = ExplorationView()
+        view.registerForDraggedTypes([FurnitureDrag.type])
         view.antialiasingMode = .multisampling4X
         let c = context.coordinator
         view.driver = c
@@ -26,7 +30,9 @@ struct Scene3DView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: ExplorationView, context: Context) {
+        context.coordinator.setClearInsets(clearInsets)
         context.coordinator.refresh()
+        context.coordinator.updateLive(homeAssistant.live ? homeAssistant.states : nil)
     }
 
     static func dismantleNSView(_ view: ExplorationView, coordinator: Coordinator) {
@@ -50,6 +56,17 @@ struct Scene3DView: NSViewRepresentable {
         private var ceilings = false
         private let studio = StudioLighting()
         private var detailed = true
+
+        func updateLive(_ states: [String: HAEntity]?) {
+            let mapped = states.map { index in
+                var subset = [String: HAEntity]()
+                for device in model.project.devices where device.hasValidEntityID {
+                    subset[device.entityID] = index[device.entityID]
+                }
+                return subset
+            }
+            if studio.setLive(mapped) { updateLighting() }
+        }
 
         func updateLighting() {
             if detailed != navigation.lighting.detailed {
@@ -110,7 +127,7 @@ struct Scene3DView: NSViewRepresentable {
             stacked = stack
             detailed = navigation.lighting.detailed
             ceilings = model.showCeilings
-            lastSelection = []; highlighted = []
+            lastSelection = []; highlighted = []; outlines = []
             lastTextures = model.document.textures
             lastProject = project
             normals = [:]; walls = []; rooms = []; shared = []
@@ -164,9 +181,41 @@ struct Scene3DView: NSViewRepresentable {
         }
         private var builtScope: ViewScope?
 
+        // Draw only the back faces of a slightly expanded shell. The original
+        // geometry hides the interior, preserving the finish and lamp emission.
+        private var outlines: [SCNNode] = []
+
+        private func outline(_ part: SCNNode) {
+            guard let original = part.geometry, let shell = original.copy() as? SCNGeometry else { return }
+            let paint = SCNMaterial()
+            paint.lightingModel = .constant
+            paint.diffuse.contents = NSColor.systemBlue
+            paint.cullMode = .front
+            paint.writesToDepthBuffer = false
+            paint.readsFromDepthBuffer = true
+            shell.materials = [paint]
+            let edge = SCNNode(geometry: shell)
+            edge.castsShadow = false
+            edge.name = "selection-outline"
+            edge.renderingOrder = 100
+            let (low, high) = original.boundingBox
+            let center = SIMD3<Float>(Float(low.x + high.x), Float(low.y + high.y), Float(low.z + high.z)) / 2
+            let span = SIMD3<Float>(Float(high.x - low.x), Float(high.y - low.y), Float(high.z - low.z))
+            let extent = simd_abs(span * part.simdScale)
+            // Thin pieces need less expansion to avoid a solid blue halo.
+            let width = min(0.025, max(0.005, extent.max() * 0.018))
+            let growth = simd_min(SIMD3<Float>(repeating: 0.32), (2 * width) / simd_max(extent, SIMD3<Float>(repeating: 0.001)))
+            edge.simdScale = 1 + growth
+            edge.simdPosition = -center * growth
+            part.addChildNode(edge)
+            outlines.append(edge)
+        }
+
         // Selection is transient. Restore the original materials, including glowing lamps.
         private func updateSelection() {
             guard lastSelection != model.selectionIDs, let root = view?.scene?.rootNode else { return }
+            outlines.forEach { $0.removeFromParentNode() }
+            outlines.removeAll()
             for (property, value) in highlighted { property.contents = value }
             if !highlighted.isEmpty { studio.updateShades(navigation.lighting) }
             highlighted = []
@@ -182,7 +231,7 @@ struct Scene3DView: NSViewRepresentable {
                     for wall in room.walls where wall.openings.contains(where: { $0.id == id }) { selected.insert(wall.id) }
                 }
             }
-            let tint = NSColor.systemBlue
+            var partsToOutline: [SCNNode] = []
             var seen = Set<ObjectIdentifier>()
             root.enumerateChildNodes { node, _ in
                 guard let part = SceneBuilder.parse(nodeName: node.name), selected.contains(part.id) else { return }
@@ -191,10 +240,10 @@ struct Scene3DView: NSViewRepresentable {
                     property.contents = NSColor(srgbRed: 0.015, green: 0.11, blue: 0.24, alpha: 1)
                 } else if part.type == "device" {
                     node.scale = SCNVector3(1.3,1.3,1.3)
-                    if let property = node.geometry?.firstMaterial?.diffuse {
-                        self.highlighted.append((property, property.contents))
-                        property.contents = tint
-                    }
+                    partsToOutline.append(node)
+                } else if part.type == "furniture", let geometry = node.geometry,
+                          geometry.firstMaterial?.transparency == 1 {
+                    partsToOutline.append(node)
                 } else if part.type == "wall" || part.type == "furniture" {
                     for material in node.geometry?.materials ?? [] where seen.insert(ObjectIdentifier(material)).inserted {
                         self.highlighted.append((material.emission, material.emission.contents))
@@ -202,6 +251,7 @@ struct Scene3DView: NSViewRepresentable {
                     }
                 }
             }
+            partsToOutline.forEach(outline)
         }
 
         // A live drag only changes the item and its attached markers. Reconcile the
@@ -214,7 +264,8 @@ struct Scene3DView: NSViewRepresentable {
                       let node = root.childNode(withName: "furniture:\(item.id)", recursively: true) else { continue }
                 node.position = SCNVector3(item.position.x, item.elevation, item.position.y)
                 node.eulerAngles.y = -item.rotation
-                node.scale = SCNVector3(item.size.width / max(0.001, original.size.width), 1,
+                node.scale = SCNVector3(item.size.width / max(0.001, original.size.width),
+                                        item.size.height / max(0.001, original.size.height),
                                         item.size.depth / max(0.001, original.size.depth))
             }
             let elevation = project.floor(for: model.scope)?.elevation ?? 0
@@ -270,6 +321,19 @@ struct Scene3DView: NSViewRepresentable {
             if next != pose { navigation.go(next, record: false, animate: false) }
         }
 
+        /// The edges of the view that floating panels cover.
+        private var clearInsets = EdgeInsets()
+
+        /// Called when panels appear or go away: if the camera was still on its automatic framing,
+        /// frame the house again for the new uncovered area. A camera the user has moved is left alone.
+        func setClearInsets(_ new: EdgeInsets) {
+            guard new != clearInsets else { return }
+            let pose = navigation.pose
+            let wasAutomatic = pose.mode != .walk && pose == framed(pose.mode, room: pose.focus)
+            clearInsets = new
+            if wasAutomatic { navigation.go(framed(pose.mode, room: pose.focus), record: false, animate: false) }
+        }
+
         func framed(_ mode: ExplorationMode, room: UUID? = nil, viewport: CGSize? = nil) -> CameraPose {
             let project = model.project
             var pose = CameraPose()
@@ -302,7 +366,11 @@ struct Scene3DView: NSViewRepresentable {
             }
             if mode == .iso { pose.pitch = 35.26438968; pose.yaw = 45 }
             if mode == .stack { pose.pitch = 24 }
-            let size = viewport ?? view?.bounds.size ?? CGSize(width: 800, height: 600)
+            var size = viewport ?? view?.bounds.size ?? CGSize(width: 800, height: 600)
+            // The camera always looks at the middle of the view, so to keep the house out from under the
+            // floating panels it is fitted into a centred area that clears the wider panel on each axis.
+            size.width = max(120, size.width - 2 * max(clearInsets.leading, clearInsets.trailing))
+            size.height = max(120, size.height - 2 * max(clearInsets.top, clearInsets.bottom))
             let aspect = max(0.1, size.width / max(size.height, 1))
             // Fit the projected corners including their depth. A sphere leaves too much
             // empty space in a narrow split pane, especially on a long thin floor.
@@ -342,6 +410,7 @@ struct Scene3DView: NSViewRepresentable {
                 model.camera3DPitch = min(89, pose.pitch)
             }
             SCNTransaction.begin()
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             SCNTransaction.animationDuration = animate && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.38 : 0
             camera.camera?.usesOrthographicProjection = pose.mode == .iso
             camera.camera?.orthographicScale = max(0.1, pose.distance * 0.25)
@@ -366,7 +435,8 @@ struct Scene3DView: NSViewRepresentable {
 
         private func visibleHits(_ point: CGPoint) -> [SCNHitTestResult] {
             (view?.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue]) ?? []).filter { hit in
-                if hit.node.name == "tape" { return false }
+                if hit.node.name == "tape" || hit.node.name == "placement" || hit.node.name == "selection-outline" { return false }
+                if hit.node.name == "live-reading" { return false }
                 if !navigation.lighting.markers && hit.node.name?.hasPrefix("device:") == true { return false }
                 var node: SCNNode? = hit.node
                 while let current = node {
@@ -474,6 +544,49 @@ struct Scene3DView: NSViewRepresentable {
             return Point2(Double(near.x) + Double(far.x - near.x) * t, Double(near.z) + Double(far.z - near.z) * t)
         }
 
+        private var ghost: SCNNode?
+        private var ghostKind: String?
+
+        func clearPlacement() {
+            ghost?.removeFromParentNode()
+            ghost = nil
+            ghostKind = nil
+            if model.placementHint != nil { model.placementHint = nil }
+        }
+
+        /// Position a temporary mesh in house coordinates. It lives outside the room
+        /// hierarchy, so it cannot enter the saved model or affect selection.
+        func preview(kind: String, at point: CGPoint, bypass: Bool) -> FurniturePlacement? {
+            guard let root = view?.scene?.rootNode, navigation.pose.mode != .stack, navigation.pose.mode != .walk,
+                  var world = floorPoint(at: point, height: 0) else { clearPlacement(); return nil }
+            if model.smartPlacement && !bypass {
+                // A ray through a desk top can meet the floor well behind the desk.
+                if let hit = visibleHits(point).first, let part = SceneBuilder.parse(nodeName: hit.node.name),
+                   part.type == "furniture", let surface = model.project.furniture(part.id), surface.isSupportSurface,
+                   let top = floorPoint(at: point, height: surface.elevation + surface.size.height),
+                   let test = model.placement(kind: kind, atWorld: top, requireFloor: true), test.support != nil {
+                    world = top
+                }
+            }
+            guard let proposal = model.placement(kind: kind, atWorld: world, bypass: bypass, requireFloor: true),
+                  let room = model.project.room(proposal.roomID) else { clearPlacement(); return nil }
+            let item = proposal.item
+            if ghostKind != kind || ghost?.parent !== root {
+                clearPlacement()
+                let node = SceneBuilder.placementNode(item, model: model.project.furnitureModel(item.assetRef))
+                root.addChildNode(node)
+                ghost = node
+                ghostKind = kind
+            }
+            let center = room.toWorld(item.position)
+            ghost?.position = SCNVector3(center.x, item.elevation + 0.002, center.y)
+            ghost?.eulerAngles.y = -item.rotation - room.rotation
+            let tint: NSColor = proposal.overlap != nil ? .systemOrange : proposal.hint == nil ? .systemBlue : .systemGreen
+            for child in ghost?.childNodes ?? [] { child.geometry?.firstMaterial?.emission.contents = tint }
+            if model.placementHint != proposal.hint { model.placementHint = proposal.hint }
+            return proposal
+        }
+
         @objc func panned(_ gesture: NSPanGestureRecognizer) {
             guard let view else { return }
             let location = gesture.location(in: view)
@@ -495,11 +608,13 @@ struct Scene3DView: NSViewRepresentable {
                 model.beginDrag(moving: [hit.id])
             case .changed:
                 guard let dragging, let world = floorPoint(at: location, height: dragging.height) else { return }
+                if dragging.type == "furniture", let loc = model.project.furnitureLocation(dragging.id) {
+                    let room = model.project.floors[loc.path.floor].rooms[loc.path.room]
+                    model.movePiece(dragging.id, to: room.toLocal(world) - dragging.grabOffset, bypass: NSEvent.modifierFlags.contains(.option))
+                    return
+                }
                 model.drag { p in
-                    if dragging.type == "furniture", let loc = p.furnitureLocation(dragging.id) {
-                        let room = p.floors[loc.path.floor].rooms[loc.path.room]
-                        p.updateFurniture(dragging.id) { $0.position = room.toLocal(world) - dragging.grabOffset }
-                    } else if let i = p.devices.firstIndex(where: { $0.id == dragging.id }),
+                    if let i = p.devices.firstIndex(where: { $0.id == dragging.id }),
                               let roomID = p.roomID(at: world, onFloor: self.model.floorIndex) ?? p.devices[i].roomID, let room = p.room(roomID) {
                         p.devices[i].furnitureID = nil
                         p.devices[i].roomID = roomID
@@ -507,6 +622,10 @@ struct Scene3DView: NSViewRepresentable {
                     }
                 }
             case .ended, .cancelled:
+                if let dragging, dragging.type == "furniture" {
+                    let shown = Set(model.project.rooms(in: model.scope).map(\.id))
+                    model.drag { $0.rehomeFurniture(dragging.id, among: shown) }
+                }
                 if let dragging { model.endDrag(dragging.type == "furniture" ? "Move Furniture" : "Move Device") }
                 dragging = nil
             default: break

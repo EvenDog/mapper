@@ -568,6 +568,7 @@ public extension HouseProject {
     mutating func replaceFurniture(_ furnitureID: UUID, withKind kind: String, keepSize: Bool) {
         let item = FurnitureCatalog.item(kind)
         updateFurniture(furnitureID) { f in
+            f.assetRef = nil
             f.kind = item.id
             f.name = item.name
             f.color = item.color
@@ -639,5 +640,40 @@ public extension HouseProject {
             }
         }
         return out.sorted()
+    }
+}
+
+
+public extension Furniture {
+    /// Linked resizing uses the current proportions, including any earlier user edits.
+    mutating func resize(_ dimension: WritableKeyPath<Size3, Double>, to metres: Double) {
+        guard metres.isFinite, metres > 0 else { return }
+        if lockProportions == true {
+            scaleProportionally(by: metres / size[keyPath: dimension])
+        } else {
+            size[keyPath: dimension] = max(dimension == \.height ? 0.01 : 0.05, metres)
+        }
+    }
+
+    /// Project the dragged diagonal onto the original one so both axes contribute,
+    /// even if the mouse is moving almost horizontally or vertically.
+    mutating func resizeFootprint(width: Double, depth: Double) {
+        if lockProportions == true {
+            let diagonal = Point2(size.width, size.depth)
+            scaleProportionally(by: Point2(width, depth).dot(diagonal) / diagonal.dot(diagonal))
+        } else {
+            size.width = max(0.1, width)
+            size.depth = max(0.1, depth)
+        }
+    }
+
+    private mutating func scaleProportionally(by requested: Double) {
+        guard requested.isFinite, min(size.width, size.depth, size.height) > 0 else { return }
+        // Imported models may be smaller than the catalog's ordinary editing limits.
+        let minimum = min(1, max(0.05 / size.width, 0.05 / size.depth, 0.01 / size.height))
+        let factor = max(minimum, requested)
+        let scaled = Size3(width: size.width * factor, depth: size.depth * factor, height: size.height * factor)
+        guard [scaled.width, scaled.depth, scaled.height].allSatisfy({ $0.isFinite && $0 <= 1_000_000 }) else { return }
+        size = scaled
     }
 }

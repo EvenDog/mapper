@@ -78,9 +78,10 @@ enum Tool: Equatable {
         case .addCloset(let inside, let walkIn):
             "Click a wall of the room the closet belongs to. The \(walkIn ? "walk-in closet" : "closet") is built \(inside ? "inside the room, against that wall" : "behind that wall")."
         case .addFurniture(let kind):
+            UUID(uuidString: kind) != nil ? "R to rotate · Click to place the imported model." :
             FurnitureCatalog.item(kind).category == "Outdoors"
                 ? "Click where the \(FurnitureCatalog.item(kind).name.lowercased()) should go, inside or outside the house."
-                : "Click in a room to place the \(FurnitureCatalog.item(kind).name.lowercased())."
+                : "R to rotate · Click to place the \(FurnitureCatalog.item(kind).name.lowercased())."
         case .addDevice(let kind): "Click in a room to place the \(kind.label.lowercased())."
         case .drawZone: "Click each corner of the area inside a room. Click the first corner again (or press Return) to finish; Delete removes the last corner; Esc cancels."
         case .addLabel: "Click where the text should go, then type it. Double-click a label later to change its text. Esc finishes."
@@ -142,7 +143,56 @@ final class EditorModel: ObservableObject {
     func showPlan() {
         if !mode.showsPlan { mode = .plan }
     }
-    @Published var tool: Tool = .select
+    @Published var tool: Tool = .select {
+        didSet { if tool != oldValue { placementRotation = 0 } }
+    }
+    @Published var placementRotation = 0.0
+    @Published var smartPlacement = true
+    @Published var placementHint: String?
+
+    @Published var sidebarTab: WorkspaceTab = .house
+    @Published var showSidebar = true
+    @Published var showDeviceGallery = false
+    @Published var importingModel = false
+    @Published var modelDraft: FurnitureModel?
+    @Published var libraryFilter = LibraryFilter()
+
+    func openBrowser(_ tab: WorkspaceTab) {
+        showSidebar = true
+        sidebarTab = tab
+        if tab == .library || tab == .devices {
+            tool = .select
+            navigation3D.setMeasuring(false)
+            moveIn3D = false
+        }
+    }
+
+    func pickFurniture(_ kind: String) {
+        if mode == .dashboard { showPlan() }
+        if mode.showsPlan { tool = .addFurniture(kind) }
+        else { addFurniture(kind: kind, atWorld: nil) }
+    }
+
+    func pickDevice(_ kind: DeviceKind) {
+        showDeviceGallery = false
+        if mode == .dashboard { showPlan() }
+        if mode.showsPlan { tool = .addDevice(kind) }
+        else { addDevice(kind: kind, atWorld: nil) }
+    }
+
+    func importModel() async {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["usdz", "obj", "glb", "gltf"].compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Choose a static USDZ, OBJ, GLB or embedded glTF model."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importingModel = true
+        defer { importingModel = false }
+        do {
+            modelDraft = try await Task.detached { try ModelImport.read(url) }.value
+        } catch {
+            alert = AlertInfo(title: "Couldn’t import model", message: error.localizedDescription)
+        }
+    }
     /// Show the whole house or just one room.
     @Published var scope: ViewScope = .wholeHouse
     /// Pan/zoom of the 2D canvas. nil means "fit everything" on the next draw.
@@ -234,6 +284,7 @@ final class EditorModel: ObservableObject {
     func endDrag(_ actionName: String) {
         guard let start = dragStart else { return }
         dragStart = nil
+        placementHint = nil
         movingItemIDs = []
         let final = document.project
         guard final != start else { return }
@@ -456,16 +507,92 @@ final class EditorModel: ObservableObject {
         planTransform = nil
     }
 
+    /// Resolve the room before converting the pointer into local coordinates. A hidden
+    /// floor or a stale selection must never receive a drop.
+    func placement(kind: String, atWorld world: Point2?, bypass: Bool = false,
+                   requireFloor: Bool = false, rotation: Double = 0) -> FurniturePlacement? {
+        let asset = project.furnitureModel(kind)
+        let entry = FurnitureCatalog.item(kind)
+        guard asset != nil || entry.id == kind else { return nil }
+        let rooms = project.rooms(in: scope)
+        let hit = world.flatMap { point in rooms.last { polygonContains($0.floorPolygon, $0.toLocal(point)) } }
+        if requireFloor && hit == nil && entry.category != "Outdoors" { return nil }
+        let context = contextRoomID
+        guard let room = hit ?? rooms.first(where: { $0.id == context }) ?? rooms.first else { return nil }
+        var position = world.map(room.toLocal) ?? room.floorPolygon.reduce(.zero, +) * (1 / Double(max(1, room.floorPolygon.count)))
+        if let world, snapToGrid && !bypass {
+            let step = PlanRenderer.gridStep(units: project.units)
+            position = room.toLocal(Point2((world.x / step).rounded() * step, (world.y / step).rounded() * step))
+        }
+        var item = asset?.make(at: position) ?? FurnitureCatalog.make(kind, at: position)
+        item.rotation = rotation
+        let smart = smartPlacement && !bypass && hit != nil
+        return room.placement(of: item, tolerance: smart ? 0.12 : 0, surfaces: smart)
+    }
+
+    @discardableResult
+    func place(_ proposal: FurniturePlacement) -> Bool {
+        let item = proposal.item
+        guard project.rooms(in: scope).contains(where: { $0.id == proposal.roomID }),
+              item.assetRef == nil || project.furnitureModel(item.assetRef) != nil else { return false }
+        edit("Add \(item.name)") { $0.addFurniture(item, toRoom: proposal.roomID) }
+        guard project.furniture(item.id) != nil else { return false }
+        hiddenLayers.remove(.furniture)
+        selection = .furniture(item.id)
+        tool = .select
+        return true
+    }
+
     func addFurniture(kind: String, atWorld world: Point2?) {
-        guard let roomID = world.flatMap({ project.roomID(at: $0, onFloor: floorIndex) }) ?? contextRoomID ?? project.floors[floorIndex].rooms.first?.id,
-              let room = project.room(roomID) else {
+        guard let proposal = placement(kind: kind, atWorld: world, rotation: placementRotation) else {
             alert = AlertInfo(title: "No room to put it in", message: "Draw or import a room first, then add furniture.")
             return
         }
-        let item = FurnitureCatalog.make(kind, at: world.map(room.toLocal) ?? room.floorPolygon.reduce(.zero, +) * (1 / Double(max(1, room.floorPolygon.count))))
-        edit("Add \(item.name)") { $0.addFurniture(item, toRoom: roomID) }
-        selection = .furniture(item.id)
-        tool = .select
+        place(proposal)
+    }
+
+    func changeFinish(_ ids: [UUID], color: RGBA? = nil, material: FurnitureMaterial? = nil) {
+        edit(color == nil ? "Change Material" : "Recolour Furniture") { project in
+            for id in ids {
+                project.updateFurniture(id) { item in
+                    if let color { item.color = color }
+                    if let material { item.material = material }
+                }
+            }
+        }
+    }
+
+    func resetFinish(_ ids: [UUID]) {
+        edit("Reset Finish") { project in
+            for id in ids {
+                guard let item = project.furniture(id) else { continue }
+                let standard = project.furnitureModel(item.assetRef)?.make(at: .zero) ?? FurnitureCatalog.make(item.kind, at: .zero)
+                project.updateFurniture(id) {
+                    $0.color = standard.color
+                    $0.material = standard.material
+                }
+            }
+        }
+    }
+
+    func movePiece(_ id: UUID, to local: Point2, bypass: Bool) {
+        guard let loc = project.furnitureLocation(id) else { return }
+        let source = project.floors[loc.path.floor].rooms[loc.path.room]
+        let world = source.toWorld(local)
+        let destination = project.rooms(in: scope).last { polygonContains($0.floorPolygon, $0.toLocal(world)) } ?? source
+        var item = source.furniture[loc.index]
+        item.position = destination.toLocal(world)
+        item.rotation += source.rotation - destination.rotation
+        item.elevation = dragStart?.furniture(id)?.elevation ?? item.elevation
+        let smart = smartPlacement && !bypass
+        let proposal = destination.placement(of: item, tolerance: smart ? 0.12 : 0, surfaces: smart)
+        if placementHint != proposal.hint { placementHint = proposal.hint }
+        drag { project in
+            project.updateFurniture(id) {
+                $0.position = source.toLocal(destination.toWorld(proposal.item.position))
+                $0.elevation = proposal.item.elevation
+            }
+        }
     }
 
     func addDevice(kind: DeviceKind, atWorld world: Point2?) {

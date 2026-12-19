@@ -25,6 +25,7 @@ public enum ArrangeAxis: Sendable {
 public struct ArrangeClipboard: Sendable {
     struct CopiedFurniture: Sendable { var item: Furniture; var roomID: UUID; var world: Point2; var worldRotation: Double }
     struct CopiedDevice: Sendable { var device: Device; var roomID: UUID?; var world: Point2 }
+    var models: [String: FurnitureModel] = [:]
     var furniture: [CopiedFurniture] = []
     var devices: [CopiedDevice] = []
     public var isEmpty: Bool { furniture.isEmpty && devices.isEmpty }
@@ -144,6 +145,7 @@ public extension HouseProject {
             case .furniture(let id):
                 guard let loc = furnitureLocation(id) else { continue }
                 let room = floors[loc.path.floor].rooms[loc.path.room], f = room.furniture[loc.index]
+                if let ref = f.assetRef { clip.models[ref] = furnitureModel(ref) }
                 clip.furniture.append(.init(item: f, roomID: room.id, world: room.toWorld(f.position), worldRotation: room.rotation + f.rotation))
             case .device(let id):
                 guard var device = devices.first(where: { $0.id == id }), let p = worldPosition(of: device) else { continue }
@@ -179,6 +181,9 @@ public extension HouseProject {
         var pasted: [ArrangeItem] = []
         for copied in clip.furniture {
             guard let room = target ?? room(copied.roomID) else { continue }
+            if let ref = copied.item.assetRef, furnitureModel(ref) == nil, let model = clip.models[ref] {
+                furnitureModels = (furnitureModels ?? []) + [model]
+            }
             var item = copied.item
             item.id = UUID()
             item.scanObjectID = nil

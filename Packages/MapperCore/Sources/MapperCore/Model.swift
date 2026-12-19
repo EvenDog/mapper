@@ -66,6 +66,13 @@ public struct HouseProject: Codable, Equatable, Sendable {
     public var views: [SavedView] = []
     /// Image files (stored in the project's `textures/` folder) that floors can use.
     public var textures: [TextureAsset] = []
+    /// One portable mesh per import, shared by every placement across all floors.
+    public var furnitureModels: [FurnitureModel]?
+
+    public func furnitureModel(_ ref: String?) -> FurnitureModel? {
+        guard let ref else { return nil }
+        return furnitureModels?.first { $0.id.uuidString == ref }
+    }
     /// A record of each scan that was imported (the original file is kept in `scans/`).
     public var scans: [ScanRecord] = []
     public var homeAssistant = HASettings()
@@ -542,8 +549,10 @@ public struct Furniture: Codable, Equatable, Identifiable, Sendable {
     public var material: FurnitureMaterial
     /// The RoomPlan object this came from, if it was scanned.
     public var scanObjectID: UUID?
-    /// Reserved for a future "import custom 3D model" feature: a file name inside the project's `assets/` folder.
+    /// UUID of a project furniture model, with the catalog kind as its plan symbol and fallback.
     public var assetRef: String?
+    /// Optional so older houses keep independent width, depth and height editing.
+    public var lockProportions: Bool?
     /// Shape settings for adjustable pieces, e.g. `["returnDepth": 0.6, "side": 1]` for an L-shaped desk.
     /// Which settings exist, and what they mean, is defined per kind in `Catalog.swift`. A missing entry
     /// (or `nil`, as in files saved before this existed) means "use the catalogue's default".

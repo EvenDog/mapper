@@ -1,78 +1,109 @@
 // ToolRail.swift
-// The tool rail: the strip of icon buttons beside the drawing area. It holds every editing
-// action (undo, drawing tools, furniture and devices, view options, zoom, import/export) in
-// named groups. It can run along the top of the window or down the left side; the choice is
-// made in Mapper → Settings… and remembered between launches.
+// The tool buttons that float over the drawing. They come in three strips, each placed by
+// ContentView: the dock (drawing tools, furniture and devices) at the bottom middle, the view
+// options (grid, layers, zoom…) at the bottom right, and the selection buttons (duplicate,
+// rotate, delete) at the top of the properties card.
 
 import MapperCore
 import SwiftUI
 
-/// Where the tool rail sits in the window.
-enum ToolRailPosition: String, CaseIterable {
-    case top = "Top", left = "Left"
-    /// The name the choice is saved under in the app's preferences.
-    static let storageKey = "toolRailPosition"
+enum DockGroup {
+    case build, measure
+
+    init?(tool: Tool) {
+        switch tool {
+        case .drawRoom, .drawWall, .addOpening, .addCloset, .drawZone: self = .build
+        case .measure, .drawDimension, .addLabel: self = .measure
+        default: return nil
+        }
+    }
 }
 
 struct ToolRail: View {
+    /// Which strip of buttons to show.
+    enum Part { case dock(Binding<DockGroup?>), tools(DockGroup), viewOptions, selection }
+
     @ObservedObject var model: EditorModel
-    /// Watched so the Undo and Redo buttons switch on and off as the house changes.
+    /// Watched so the buttons switch on and off as the house changes.
     @ObservedObject var document: HouseDocument
-    /// true = down the left side (two buttons wide); false = along the top (one row).
-    let isVertical: Bool
-    @State private var showFurnitureGallery = false
-    @State private var showDeviceGallery = false
+    let part: Part
+    @State private var measuringIn3D = false
 
     private var isPlan: Bool { model.mode.showsPlan }
 
     var body: some View {
-        // AnyLayout lets one piece of code lay its contents out as a row or as a column.
-        let layout = isVertical ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-        // The scroll view is only a safety net: if the window is too small to show every button, the rail scrolls.
-        ScrollView(isVertical ? .vertical : .horizontal, showsIndicators: false) {
-            layout {
-                group { historyButtons }
-                separator
-                group { drawingTools }.disabled(!isPlan)
-                separator
-                group { libraryButtons }.disabled(model.mode == .dashboard)
-                separator
+        HStack(spacing: 6) {
+            switch part {
+            case .dock(let group):
+                dock(group)
+                    .onReceive(model.navigation3D.$measuring) { measuringIn3D = $0 }
+            case .tools(.build):
+                drawingTools
+            case .tools(.measure):
+                measuringTools
+            case .viewOptions:
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        options
+                        separator
+                        group { zoomButtons }
+                    }.fixedSize()
+                    HStack {
+                        Button { showOptions.toggle() } label: { RailIcon(systemImage: "slider.horizontal.3") }
+                            .buttonStyle(.plain).help("View options")
+                            .popover(isPresented: $showOptions) { HStack { options }.padding(8) }
+                        separator
+                        group { zoomButtons }
+                    }
+                }
+            case .selection:
                 group { selectionButtons }
-                separator
-                if isPlan {
-                    group { planViewOptions }
-                    separator
-                }
-                if model.mode.showsScene {
-                    group { model3DViewOptions }
-                    separator
-                }
-                group { zoomButtons }
-                separator
-                group { fileButtons }
             }
-            .padding(6)
         }
-        // A vertical scroll view takes all the width it is offered, so the left rail is pinned to
-        // exactly two buttons wide (plus the gap between them and the padding on each side).
-        .frame(width: isVertical ? RailIcon.width * 2 + 2 + 12 : nil)
-        .background(.bar)
     }
 
     // MARK: Groups
 
-    @ViewBuilder private var historyButtons: some View {
-        RailButton(title: "Undo (⌘Z)", systemImage: "arrow.uturn.backward") { model.undoManager?.undo() }
-            .disabled(!(model.undoManager?.canUndo ?? false))
-        RailButton(title: "Redo (⇧⌘Z)", systemImage: "arrow.uturn.forward") { model.undoManager?.redo() }
-            .disabled(!(model.undoManager?.canRedo ?? false))
+    @State private var showOptions = false
+
+    @ViewBuilder private var options: some View {
+        if isPlan {
+            RailButton(title: "Hand: drag to pan, or hold Space", systemImage: "hand.raised", isActive: model.tool == .pan) {
+                model.tool = model.tool == .pan ? .select : .pan
+            }
+            group { planViewOptions }
+        }
+        if model.mode.showsScene { group { model3DViewOptions } }
+    }
+
+    @ViewBuilder private func dock(_ expanded: Binding<DockGroup?>) -> some View {
+        let group = expanded.wrappedValue
+        DockButton("Select", "cursorarrow", active: group == nil && model.tool == .select && !libraryActive && !devicesActive && !measuringIn3D && !(model.mode.showsScene && model.moveIn3D)) {
+            expanded.wrappedValue = nil
+            if libraryActive || devicesActive { model.sidebarTab = .house }
+            model.tool = .select
+            model.navigation3D.setMeasuring(false)
+            model.moveIn3D = false
+        }
+        DockButton("Build", "cube", active: group == .build) {
+            model.showPlan()
+            model.tool = .select
+            expanded.wrappedValue = group == .build ? nil : .build
+        }
+        libraryButtons
+        if isPlan {
+            DockButton("Measure", "ruler", active: group == .measure) {
+                model.tool = .select
+                expanded.wrappedValue = group == .measure ? nil : .measure
+            }
+        } else {
+            TapeButton(navigation: model.navigation3D)
+        }
     }
 
     @ViewBuilder private var drawingTools: some View {
-        RailButton(title: "Select: click to select, Shift-click or drag a box for several, drag to move", systemImage: "cursorarrow", isActive: isPlan && model.tool == .select) { model.tool = .select }
-        RailButton(title: "Hand: drag to slide the plan around (or hold Space in any tool)", systemImage: "hand.raised", isActive: model.tool == .pan) { model.tool = .pan }
-        RailButton(title: "Draw Walls: click corner to corner", systemImage: "pencil.line", isActive: model.tool == .drawWall) { model.tool = .drawWall }
-        RailButton(title: "Draw Rectangular Room: drag out a box", systemImage: "rectangle.dashed", isActive: model.tool == .drawRoom) { model.tool = .drawRoom }
+        RailButton(caption: "Wall", title: "Draw Walls: click corner to corner", systemImage: "pencil.line", isActive: model.tool == .drawWall) { model.tool = .drawWall }
+        RailButton(caption: "Room", title: "Draw Rectangular Room: drag out a box", systemImage: "rectangle.dashed", isActive: model.tool == .drawRoom) { model.tool = .drawRoom }
         // Doors and windows come in several styles: pick one from the menu, then click the wall it goes in.
         Menu {
             ForEach(OpeningStyle.menuGroups(for: .door), id: \.name) { group in
@@ -80,7 +111,7 @@ struct ToolRail: View {
                     ForEach(group.styles, id: \.self) { style in Button(style.label) { model.tool = .addOpening(.door, style) } }
                 }
             }
-        } label: { RailIcon(systemImage: "door.left.hand.open", isActive: isAdding(.door)) }
+        } label: { RailIcon(caption: "Door", systemImage: "door.left.hand.open", isActive: isAdding(.door)) }
             .railMenu(help: "Door: choose a type, then click a wall")
         Menu {
             ForEach(OpeningStyle.menuGroups(for: .window), id: \.name) { group in
@@ -88,13 +119,13 @@ struct ToolRail: View {
                     ForEach(group.styles, id: \.self) { style in Button(style.label) { model.tool = .addOpening(.window, style) } }
                 }
             }
-        } label: { RailIcon(systemImage: "window.vertical.closed", isActive: isAdding(.window)) }
+        } label: { RailIcon(caption: "Window", systemImage: "window.vertical.closed", isActive: isAdding(.window)) }
             .railMenu(help: "Window: choose a type, then click a wall")
         Menu {
             Button("Plain Opening") { model.tool = .addOpening(.opening, nil) }
             Button("Arched Opening") { model.tool = .addOpening(.opening, .archway) }
             Button("Wall Niche (Recess)") { model.tool = .addOpening(.opening, .niche) }
-        } label: { RailIcon(systemImage: "rectangle.portrait.split.2x1", isActive: isAdding(.opening)) }
+        } label: { RailIcon(caption: "Opening", systemImage: "rectangle.portrait.split.2x1", isActive: isAdding(.opening)) }
             .railMenu(help: "Opening with no door: choose plain or arched, then click a wall")
         // A closet belongs to a room: pick where it is built, then click the wall it goes against.
         Menu {
@@ -106,30 +137,36 @@ struct ToolRail: View {
                 Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false) }
                 Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true) }
             }
-        } label: { RailIcon(systemImage: "cabinet", isActive: isAddingCloset) }
+        } label: { RailIcon(caption: "Closet", systemImage: "cabinet", isActive: isAddingCloset) }
             .railMenu(help: "Closet: choose inside the room or behind a wall, then click the wall")
-        RailButton(title: "Zone: outline an area of floor that lights up on the dashboard while a light or sensor is on", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) { model.tool = .drawZone }
-        RailButton(title: "Tape Measure: click two points to read the distance", systemImage: "ruler", isActive: model.tool == .measure) { model.tool = .measure }
-        RailButton(title: "Dimension Line: click two points to leave a measurement on the plan", systemImage: "arrow.left.and.line.vertical.and.arrow.right", isActive: model.tool == .drawDimension) { model.tool = .drawDimension }
-        RailButton(title: "Label: click to write text on the plan", systemImage: "textformat", isActive: model.tool == .addLabel) { model.tool = .addLabel }
+        RailButton(caption: "Zone", title: "Zone: outline an area of floor that lights up on the dashboard while a light or sensor is on", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) { model.tool = .drawZone }
+    }
+
+    @ViewBuilder private var measuringTools: some View {
+        RailButton(caption: "Tape", title: "Tape Measure: click two points to read the distance", systemImage: "ruler", isActive: model.tool == .measure) { model.tool = .measure }
+        RailButton(caption: "Dimension", title: "Dimension Line: click two points to leave a measurement on the plan", systemImage: "arrow.left.and.line.vertical.and.arrow.right", isActive: model.tool == .drawDimension) { model.tool = .drawDimension }
+        RailButton(caption: "Label", title: "Label: click to write text on the plan", systemImage: "textformat", isActive: model.tool == .addLabel) { model.tool = .addLabel }
+    }
+
+    private var libraryActive: Bool { browsing(.library) }
+    private var devicesActive: Bool { browsing(.devices) }
+
+    private func browsing(_ tab: WorkspaceTab) -> Bool {
+        guard case .dock(let expanded) = part else { return false }
+        return expanded.wrappedValue == nil && model.showSidebar && model.sidebarTab == tab && model.tool == .select
+            && !measuringIn3D && !(model.mode.showsScene && model.moveIn3D)
     }
 
     @ViewBuilder private var libraryButtons: some View {
-        RailButton(title: "Furniture: pick a piece from the library", systemImage: "sofa", isActive: isAddingFurniture) { showFurnitureGallery = true }
-            .popover(isPresented: $showFurnitureGallery, arrowEdge: isVertical ? .trailing : .bottom) {
-                FurnitureGallery { item in
-                    showFurnitureGallery = false
-                    // In 2D you click where it goes; in 3D it lands in the middle of the current room.
-                    if isPlan { model.tool = .addFurniture(item.id) } else { model.addFurniture(kind: item.id, atWorld: nil) }
-                }
-            }
-        RailButton(title: "Device: place a Home Assistant light, sensor, thermostat, lock, camera, TV and more", systemImage: "lightbulb", isActive: isAddingDevice) { showDeviceGallery = true }
-            .popover(isPresented: $showDeviceGallery, arrowEdge: isVertical ? .trailing : .bottom) {
-                DeviceGallery { kind in
-                    showDeviceGallery = false
-                    if isPlan { model.tool = .addDevice(kind) } else { model.addDevice(kind: kind, atWorld: nil) }
-                }
-            }
+        DockButton("Furnish", "sofa", active: isAddingFurniture || libraryActive) {
+            if case .dock(let expanded) = part { expanded.wrappedValue = nil }
+            model.openBrowser(.library)
+        }
+        DockButton("Devices", "powerplug", active: isAddingDevice || devicesActive) {
+            if case .dock(let expanded) = part { expanded.wrappedValue = nil }
+            model.openBrowser(.devices)
+            model.showDeviceGallery = true
+        }
     }
 
     @ViewBuilder private var selectionButtons: some View {
@@ -139,34 +176,6 @@ struct ToolRail: View {
             .disabled(!canRotate)
         RailButton(title: "Delete (⌫)", systemImage: "trash") { model.deleteSelection() }
             .disabled(model.selected.isEmpty)
-        // Lining up, spacing out and flipping the selected furniture and devices.
-        Menu {
-            let count = model.arrangeItems.count
-            Section("Align") {
-                Button { model.alignSelection(.left) } label: { Label("Left Edges", systemImage: "align.horizontal.left") }
-                Button { model.alignSelection(.centerX) } label: { Label("Centres (Left to Right)", systemImage: "align.horizontal.center") }
-                Button { model.alignSelection(.right) } label: { Label("Right Edges", systemImage: "align.horizontal.right") }
-                Button { model.alignSelection(.top) } label: { Label("Top Edges", systemImage: "align.vertical.top") }
-                Button { model.alignSelection(.centerY) } label: { Label("Centres (Top to Bottom)", systemImage: "align.vertical.center") }
-                Button { model.alignSelection(.bottom) } label: { Label("Bottom Edges", systemImage: "align.vertical.bottom") }
-            }
-            .disabled(count < 2)
-            Section("Space Evenly") {
-                Button { model.distributeSelection(.horizontal) } label: { Label("Left to Right", systemImage: "distribute.horizontal.center") }
-                Button { model.distributeSelection(.vertical) } label: { Label("Top to Bottom", systemImage: "distribute.vertical.center") }
-            }
-            .disabled(count < 3)
-            Section("Flip") {
-                Button { model.flipSelection(.horizontal) } label: { Label("Left to Right", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") }
-                Button { model.flipSelection(.vertical) } label: { Label("Top to Bottom", systemImage: "arrow.up.and.down.righttriangle.up.righttriangle.down") }
-            }
-            Section("Clipboard") {
-                Button("Copy (⌘C)") { model.copySelection() }
-                Button("Paste (⌘V)") { model.pasteClipboard() }.disabled(EditorModel.clipboard == nil)
-            }
-        } label: { RailIcon(systemImage: "align.horizontal.left") }
-            .railMenu(help: "Arrange: line up, space out, flip, copy and paste the selected furniture and devices")
-            .disabled(model.arrangeItems.isEmpty && EditorModel.clipboard == nil)
     }
 
     @ViewBuilder private var planViewOptions: some View {
@@ -180,13 +189,17 @@ struct ToolRail: View {
                                                   set: { show in if show { model.hiddenLayers.remove(layer) } else { model.hiddenLayers.insert(layer) } }))
             }
             Divider()
+            Toggle("Smart Furniture Placement", isOn: $model.smartPlacement)
             Button("Show Everything") { model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty)
         } label: { RailIcon(systemImage: "square.3.layers.3d", isActive: !model.hiddenLayers.isEmpty) }
             .railMenu(help: "Layers: show or hide furniture, devices, zones, names, room type colours, labels and the tracing picture")
     }
 
     @ViewBuilder private var model3DViewOptions: some View {
-        RailButton(title: "Move: when on, dragging moves furniture instead of orbiting the camera", systemImage: "hand.draw", isActive: model.moveIn3D) { model.moveIn3D.toggle() }
+        RailButton(title: "Move: when on, dragging moves furniture instead of orbiting the camera", systemImage: "hand.draw", isActive: model.moveIn3D) {
+            model.navigation3D.setMeasuring(false)
+            model.moveIn3D.toggle()
+        }
             .disabled(model.explorationMode == .walk || model.explorationMode == .stack)
         RailButton(title: "Cutaway: lower the walls that block the view", systemImage: "square.3.layers.3d.down.right", isActive: model.cutaway) { model.cutaway.toggle() }
             .disabled(model.explorationMode == .walk)
@@ -204,27 +217,16 @@ struct ToolRail: View {
             .disabled(model.mode == .dashboard)
     }
 
-    @ViewBuilder private var fileButtons: some View {
-        RailButton(title: "Import Scan… (⇧⌘I)", systemImage: "square.and.arrow.down") { model.importScanFromPanel() }
-        RailButton(title: "Export Home Assistant Dashboard… (⇧⌘E)", systemImage: "square.and.arrow.up") { model.exportDashboard(views: nil) }
-        RailButton(title: "Export Plan as PDF or PNG, to scale… (⇧⌘P)", systemImage: "printer") { model.showPlanExport = true }
-    }
-
     // MARK: Helpers
 
-    /// Lays a group's buttons out in one row (top rail) or two columns (left rail).
-    @ViewBuilder private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        if isVertical {
-            LazyVGrid(columns: [GridItem(.fixed(RailIcon.width), spacing: 2), GridItem(.fixed(RailIcon.width))], spacing: 2, content: content)
-        } else {
-            HStack(spacing: 2, content: content)
-        }
+    /// One group of buttons, side by side.
+    private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 2, content: content)
     }
 
     /// The thin line between two groups.
     private var separator: some View {
-        Rectangle().fill(.separator)
-            .frame(width: isVertical ? RailIcon.width * 2 : 1, height: isVertical ? 1 : 20)
+        Rectangle().fill(.separator).frame(width: 1, height: 20)
     }
 
     /// Whether the current tool is "add a door / window / opening" of the given kind.
@@ -253,9 +255,42 @@ struct ToolRail: View {
     }
 }
 
+/// The Arrange choices (line up, space out, flip, copy and paste the selected furniture and devices).
+/// Shown inside the window's More menu.
+struct ArrangeMenuItems: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        let count = model.arrangeItems.count
+        Section("Align") {
+            Button { model.alignSelection(.left) } label: { Label("Left Edges", systemImage: "align.horizontal.left") }
+            Button { model.alignSelection(.centerX) } label: { Label("Centres (Left to Right)", systemImage: "align.horizontal.center") }
+            Button { model.alignSelection(.right) } label: { Label("Right Edges", systemImage: "align.horizontal.right") }
+            Button { model.alignSelection(.top) } label: { Label("Top Edges", systemImage: "align.vertical.top") }
+            Button { model.alignSelection(.centerY) } label: { Label("Centres (Top to Bottom)", systemImage: "align.vertical.center") }
+            Button { model.alignSelection(.bottom) } label: { Label("Bottom Edges", systemImage: "align.vertical.bottom") }
+        }
+        .disabled(count < 2)
+        Section("Space Evenly") {
+            Button { model.distributeSelection(.horizontal) } label: { Label("Left to Right", systemImage: "distribute.horizontal.center") }
+            Button { model.distributeSelection(.vertical) } label: { Label("Top to Bottom", systemImage: "distribute.vertical.center") }
+        }
+        .disabled(count < 3)
+        Section("Flip") {
+            Button { model.flipSelection(.horizontal) } label: { Label("Left to Right", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") }
+            Button { model.flipSelection(.vertical) } label: { Label("Top to Bottom", systemImage: "arrow.up.and.down.righttriangle.up.righttriangle.down") }
+        }
+        Section("Clipboard") {
+            Button("Copy (⌘C)") { model.copySelection() }
+            Button("Paste (⌘V)") { model.pasteClipboard() }.disabled(EditorModel.clipboard == nil)
+        }
+    }
+}
+
 /// The look of one rail icon: a fixed-size picture that gets a coloured background when its tool is in use.
 struct RailIcon: View {
     static let width: CGFloat = 32
+    var caption: String? = nil
     let systemImage: String
     var isActive = false
     var isHovering = false
@@ -263,9 +298,11 @@ struct RailIcon: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 15))
-            .frame(width: Self.width, height: 28)
+        VStack(spacing: 3) {
+            Image(systemName: systemImage).font(.system(size: 15)).frame(height: 18)
+            if let caption { Text(caption).font(.caption).lineLimit(1) }
+        }
+            .frame(width: caption == nil ? Self.width : 58, height: caption == nil ? 28 : 42)
             .foregroundStyle(isActive ? Color.white : Color.primary)
             .background(isActive ? Color.accentColor : Color.primary.opacity(isHovering && isEnabled ? 0.1 : 0),
                         in: RoundedRectangle(cornerRadius: 6))
@@ -276,6 +313,7 @@ struct RailIcon: View {
 
 /// One icon button on the rail. `title` is shown as the tooltip when the mouse rests on the button.
 struct RailButton: View {
+    var caption: String? = nil
     let title: String
     let systemImage: String
     var isActive = false
@@ -283,7 +321,7 @@ struct RailButton: View {
     @State private var isHovering = false
 
     var body: some View {
-        Button(action: action) { RailIcon(systemImage: systemImage, isActive: isActive, isHovering: isHovering) }
+        Button(action: action) { RailIcon(caption: caption, systemImage: systemImage, isActive: isActive, isHovering: isHovering) }
             .buttonStyle(.plain)
             .onHover { isHovering = $0 }
             .help(title)
@@ -300,5 +338,106 @@ private extension View {
             .fixedSize()
             .help(help)
             .accessibilityLabel(help)
+    }
+}
+
+private struct DockButton: View {
+    let title: String
+    let icon: String
+    let active: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    init(_ title: String, _ icon: String, active: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.active = active
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 17)).frame(height: 20)
+                Text(title).font(.system(size: 12, weight: .medium))
+            }
+            .frame(width: 72, height: 50)
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .background(active ? Color.accentColor : Color.primary.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+private struct TapeButton: View {
+    @ObservedObject var navigation: Navigation3D
+
+    var body: some View {
+        DockButton("Measure", "ruler", active: navigation.measuring) {
+            navigation.setMeasuring(!navigation.measuring)
+        }
+        .disabled(navigation.pose.mode == .stack)
+        .help("Measure between two points in 3D")
+    }
+}
+
+/// Compact actions shared by the plan and 3D workspace.
+struct SelectionActions: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var document: HouseDocument
+
+    var body: some View {
+        HStack(spacing: 12) {
+            switch model.selection {
+            case .furniture(let id):
+                if let piece = document.project.furniture(id) {
+                    Button("Rotate", systemImage: "rotate.right") { model.rotateSelection(by: .pi / 2) }
+                    Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateSelection() }
+                    Menu {
+                        ReplacementChoices(model: model, item: piece)
+                    } label: { Label("Replace", systemImage: "arrow.left.arrow.right") }
+                        .menuStyle(.borderlessButton).fixedSize()
+                    Button(role: .destructive) { model.deleteSelection() } label: { Image(systemName: "trash") }
+                        .help("Delete furniture")
+                }
+            case .wall(let id):
+                if let wall = document.project.wall(id) {
+                    if !wall.isOpenEdge && wall.railing != true {
+                        Button("Add Door", systemImage: "door.left.hand.open") { model.addOpening(kind: .door, toWall: id) }
+                        Button("Window", systemImage: "window.vertical.closed") { model.addOpening(kind: .window, toWall: id) }
+                    }
+                    Button("Split", systemImage: "scissors") { model.splitWall(id) }
+                        .disabled(wall.geometryLocked == true)
+                    let locked = wall.geometryLocked == true
+                    Button(locked ? "Unlock" : "Lock", systemImage: locked ? "lock.open" : "lock") {
+                        model.edit(locked ? "Unlock Wall" : "Lock Wall") {
+                            $0.updateWall(id) { $0.geometryLocked = locked ? nil : true }
+                        }
+                    }
+                }
+            case .room(let id):
+                if let room = document.project.room(id) {
+                    Button("Rotate", systemImage: "rotate.right") { model.rotateSelection(by: .pi / 2) }
+                    Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateSelection() }
+                    if !room.isCloset {
+                        Button(model.scope == .room(id) ? "Show Floor" : "Isolate", systemImage: "viewfinder") {
+                            model.scope = model.scope == .room(id) ? model.project.scope(forFloor: model.floorIndex) : .room(id)
+                            model.planTransform = nil
+                        }
+                    }
+                }
+            default: EmptyView()
+            }
+        }
+        .font(.callout)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .padding(.horizontal, 13).padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
     }
 }

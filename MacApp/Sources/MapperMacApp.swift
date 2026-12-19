@@ -35,7 +35,7 @@ struct MapperMacApp: App {
             UpdaterCommands(updater: updater)
         }
 
-        // The standard Settings window (Mapper → Settings…): toolbar position and the Home Assistant connection.
+        // The standard Settings window (Mapper → Settings…): the Home Assistant connection.
         Settings {
             SettingsView()
                 .environmentObject(homeAssistant)
