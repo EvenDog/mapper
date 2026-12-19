@@ -53,12 +53,12 @@ struct SidebarView: View {
                     // A closet is added by clicking the wall it goes against, so these switch to the 2D plan.
                     Menu("Closet") {
                         Section("Inside the room") {
-                            Button("Reach-In Closet") { model.tool = .addCloset(inside: true, walkIn: false); model.mode = .plan }
-                            Button("Walk-In Closet") { model.tool = .addCloset(inside: true, walkIn: true); model.mode = .plan }
+                            Button("Reach-In Closet") { model.tool = .addCloset(inside: true, walkIn: false); model.showPlan() }
+                            Button("Walk-In Closet") { model.tool = .addCloset(inside: true, walkIn: true); model.showPlan() }
                         }
                         Section("Behind a wall") {
-                            Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false); model.mode = .plan }
-                            Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true); model.mode = .plan }
+                            Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false); model.showPlan() }
+                            Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true); model.showPlan() }
                         }
                     }
                     Button("Floor…") { model.promptForNewFloor() }
@@ -100,7 +100,8 @@ struct SidebarView: View {
             }
             group("Walls", count: room.walls.count, in: room) { wallRows(of: room) }
         } label: {
-            Label(room.name, systemImage: room.isCloset ? "cabinet" : "square.split.bottomrightquarter")
+            // A room's icon shows its type (a bed for a bedroom…) when it has one.
+            Label(room.name, systemImage: room.isCloset ? "cabinet" : room.resolvedType?.sfSymbol ?? "square.split.bottomrightquarter")
         }
         .tag(Selection.room(room.id))
         .contextMenu {

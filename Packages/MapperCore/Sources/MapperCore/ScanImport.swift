@@ -372,14 +372,14 @@ public extension HouseProject {
     @discardableResult
     mutating func importScan(_ bundle: ScanBundle, originalFileName: String, floor: Int = 0) -> ScanImportReport {
         var (rooms, report) = ScanImporter.rooms(from: bundle, preservingOpeningIDs: false)
+        // Devices are stored relative to their room, so they follow it wherever the shift below puts it.
+        let marked = zip(bundle.rooms, rooms).flatMap { ScanImporter.devices(from: $0, placedIn: $1) }
         if let existing = floors[floor].worldBounds,
            let incoming = rooms.compactMap(\.worldBounds).reduce(nil, { acc, b in acc?.union(b) ?? b }) as Bounds2? {
             let shift = Point2(existing.max.x - incoming.min.x + 1.0, existing.min.y - incoming.min.y)
             for i in rooms.indices { rooms[i].origin = rooms[i].origin + shift }
             report.notes.append("New rooms were placed to the right of the existing house — drag them into position.")
         }
-        // Devices are stored relative to their room, so they follow it wherever the shift above put it.
-        let marked = zip(bundle.rooms, rooms).flatMap { ScanImporter.devices(from: $0, placedIn: $1) }
         devices += marked
         report.devicesImported = marked.count
         floors[floor].rooms += rooms
@@ -413,7 +413,7 @@ public extension HouseProject {
     ///  - a device or room deleted on the Mac is not brought back;
     ///  - a room added to the scan on the phone is imported as a new room.
     @discardableResult
-    mutating func updateFromScan(_ bundle: ScanBundle, previous: ScanBundle?, originalFileName: String) -> ScanUpdateReport {
+    mutating func updateFromScan(_ bundle: ScanBundle, previous: ScanBundle?, originalFileName: String, floor: Int = 0) -> ScanUpdateReport {
         var report = ScanUpdateReport()
         var earlierRooms: [UUID: ScanRoom] = [:]
         for room in previous?.rooms ?? [] { earlierRooms[room.id] = room }
@@ -484,7 +484,7 @@ public extension HouseProject {
             // Import just the new rooms the usual way (it places them beside the house and records the scan).
             var additions = bundle
             additions.rooms = newRooms
-            let imported = importScan(additions, originalFileName: originalFileName)
+            let imported = importScan(additions, originalFileName: originalFileName, floor: floor)
             report.roomsAdded = imported.roomsImported
             report.devicesAdded += imported.devicesImported
             report.notes = imported.notes

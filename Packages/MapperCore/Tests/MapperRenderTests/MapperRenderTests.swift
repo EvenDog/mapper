@@ -274,3 +274,20 @@ final class SharedDoorPlanTests: XCTestCase {
         XCTAssertLessThan(different, linePixels / 20, "the swing moved: \(different) of \(linePixels) line pixels differ")
     }
 }
+
+final class RailingTests: XCTestCase {
+    func testRailingPostsAndHalfWallHeight() {
+        var p = HouseProject(name: "Railing")
+        let id = p.addRectangularRoom(name: "Room", center: .zero, width: 4, depth: 3)
+        let room = p.room(id)!
+        p.updateWall(room.walls[0].id) { $0.railing = true; $0.height = 1 }
+        p.updateWall(room.walls[1].id) { $0.height = 1.1 }
+        XCTAssertNil(p.addOpening(Opening(kind: .door, offset: 1), toWall: room.walls[0].id))
+        let root = SceneBuilder.scene(project: p, textures: [:], options: SceneOptions()).rootNode
+        let rail = root.childNode(withName: "wall:\(room.walls[0].id)", recursively: true)!
+        let low = root.childNode(withName: "wall:\(room.walls[1].id)", recursively: true)!
+        XCTAssertGreaterThan(rail.childNodes.count,10)
+        XCTAssertEqual(rail.boundingBox.max.y,1,accuracy: 0.001)
+        XCTAssertEqual(low.boundingBox.max.y,1.1,accuracy: 0.001)
+    }
+}

@@ -34,6 +34,7 @@ public struct PlanLabel: Codable, Equatable, Identifiable, Sendable {
 
 /// A measurement that stays on the plan: the distance between two points, drawn as a line set off to one side.
 public struct DimensionLine: Codable, Equatable, Identifiable, Sendable {
+    public var measurementLocked: Bool?
     public var id = UUID()
     /// The two measured points, in house coordinates.
     public var start: Point2
@@ -136,7 +137,14 @@ public extension HouseProject {
 
     mutating func updateDimension(_ id: UUID, _ change: (inout DimensionLine) -> Void) {
         for f in floors.indices {
-            if let i = floors[f].dimensionList.firstIndex(where: { $0.id == id }) { change(&floors[f].dimensions![i]); return }
+            if let i = floors[f].dimensionList.firstIndex(where: { $0.id == id }) {
+                let old = floors[f].dimensionList[i]
+                var new = old
+                change(&new)
+                if old.measurementLocked == true { new.start = old.start; new.end = old.end }
+                floors[f].dimensions![i] = new
+                return
+            }
         }
     }
 

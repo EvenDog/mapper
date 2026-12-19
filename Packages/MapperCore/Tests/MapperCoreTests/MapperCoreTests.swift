@@ -2143,3 +2143,211 @@ final class ClosetTests: XCTestCase {
         XCTAssertFalse(old.allRooms[0].walls[0].isOpenEdge)
     }
 }
+
+final class RoomToolTests: XCTestCase {
+
+    /// A 6 m × 4 m room centred on the origin, with a sofa on the left, a table on the right, a door
+    /// in the bottom wall near each end, and a device on each side.
+    private func bigRoom() throws -> (project: HouseProject, roomID: UUID) {
+        var project = HouseProject(name: "Test")
+        let id = project.addRectangularRoom(name: "Living Room", center: .zero, width: 6, depth: 4)
+        project.addFurniture(FurnitureCatalog.make("sofa", at: Point2(-2, 0)), toRoom: id)
+        project.addFurniture(FurnitureCatalog.make("diningTable", at: Point2(2, 0)), toRoom: id)
+        let bottom = try XCTUnwrap(project.room(id)).walls[0]
+        project.addOpening(Opening(kind: .door, offset: 1), toWall: bottom.id)
+        project.addOpening(Opening(kind: .door, offset: 5), toWall: bottom.id)
+        project.devices.append(Device(name: "Left Lamp", entityID: "light.left", kind: .light, roomID: id, position: Point2(-2.5, 1)))
+        project.devices.append(Device(name: "Right Lamp", entityID: "light.right", kind: .light, roomID: id, position: Point2(2.5, 1)))
+        return (project, id)
+    }
+
+    func testAStraightLineSplitsARoomInTwo() throws {
+        var (project, roomID) = try bigRoom()
+        // A line from the bottom wall to the top wall, 1 m right of centre: 4 m on the left, 2 m on the right.
+        let newID = try XCTUnwrap(project.splitRoom(roomID, along: [Point2(1, -2), Point2(1, 2)]))
+        let kept = try XCTUnwrap(project.room(roomID)), added = try XCTUnwrap(project.room(newID))
+        // The bigger (left) part keeps the name; the new wall takes half its thickness from each side.
+        XCTAssertEqual(kept.name, "Living Room"); XCTAssertEqual(added.name, "Living Room 2")
+        XCTAssertEqual(kept.area, (4 - 0.057) * 4, accuracy: 1e-6)
+        XCTAssertEqual(added.area, (2 - 0.057) * 4, accuracy: 1e-6)
+        XCTAssertTrue(kept.hasClosedPerimeter); XCTAssertTrue(added.hasClosedPerimeter)
+        XCTAssertEqual(kept.walls.count, 4); XCTAssertEqual(added.walls.count, 4)
+        // The two new faces are one wall: back to back, a wall's thickness apart.
+        let shared = project.floors[0].sharedWalls()
+        XCTAssertEqual(shared.count, 1)
+        XCTAssertEqual(shared[0].gap, 0.114, accuracy: 1e-6)
+        // Furniture, doors and devices are on the side they were on, and the doors have not moved in the house.
+        XCTAssertEqual(kept.furniture.map(\.kind), ["sofa"]); XCTAssertEqual(added.furniture.map(\.kind), ["diningTable"])
+        func doorPositions(_ room: Room) -> [Point2] { room.walls.flatMap { wall in wall.openings.map { room.toWorld(wall.point(at: $0.offset)) } } }
+        XCTAssertEqual(doorPositions(kept).count, 1); XCTAssertEqual(doorPositions(added).count, 1)
+        XCTAssertEqual(doorPositions(kept)[0].x, -2, accuracy: 1e-6)
+        XCTAssertEqual(doorPositions(added)[0].x, 2, accuracy: 1e-6)
+        XCTAssertEqual(project.devices.map(\.roomID), [roomID, newID])
+        // Nothing else was lost.
+        XCTAssertEqual(project.allRooms.count, 2)
+    }
+
+    func testABentLineAndALineFromACornerAlsoSplit() throws {
+        var (project, roomID) = try bigRoom()
+        // An L-shaped line cutting off the top-right corner: from the top wall down 2 m, then right to the side wall.
+        let newID = try XCTUnwrap(project.splitRoom(roomID, along: [Point2(1, 2), Point2(1, 0), Point2(3, 0)]))
+        let kept = try XCTUnwrap(project.room(roomID)), added = try XCTUnwrap(project.room(newID))
+        XCTAssertTrue(kept.hasClosedPerimeter); XCTAssertTrue(added.hasClosedPerimeter)
+        // The corner piece is 2 × 2 less half a wall on each of its two new sides; the rest is L-shaped with six walls.
+        XCTAssertEqual(added.area, (2 - 0.057) * (2 - 0.057), accuracy: 1e-6)
+        XCTAssertEqual(kept.area, 24 - (2 + 0.057) * (2 + 0.057), accuracy: 1e-6)
+        XCTAssertEqual(added.walls.count, 4); XCTAssertEqual(kept.walls.count, 6)
+        XCTAssertEqual(project.floors[0].sharedWalls().count, 2)
+
+        // A diagonal from one corner to the opposite corner.
+        var square = HouseProject(name: "Square")
+        let squareID = square.addRectangularRoom(name: "Room", center: .zero, width: 4, depth: 4)
+        let half = try XCTUnwrap(square.splitRoom(squareID, along: [Point2(-2, -2), Point2(2, 2)]))
+        XCTAssertEqual(try XCTUnwrap(square.room(half)).walls.count, 3)
+        XCTAssertEqual(try XCTUnwrap(square.room(squareID)).walls.count, 3)
+        XCTAssertEqual(try XCTUnwrap(square.room(half)).area, try XCTUnwrap(square.room(squareID)).area, accuracy: 1e-6)
+    }
+
+    func testALineThatDoesNotCrossTheRoomChangesNothing() throws {
+        let (original, roomID) = try bigRoom()
+        var project = original
+        // Stops short of the far wall; starts outside; runs through a door; both ends at the same corner.
+        XCTAssertNil(project.splitRoom(roomID, along: [Point2(1, -2), Point2(1, 1)]))
+        XCTAssertNil(project.splitRoom(roomID, along: [Point2(1, -5), Point2(1, 2)]))
+        XCTAssertNil(project.splitRoom(roomID, along: [Point2(-2, -2), Point2(-2, 2)]))     // the left door is at x = -2
+        XCTAssertNil(project.splitRoom(roomID, along: [Point2(-3, -2), Point2(-3, -2)]))
+        XCTAssertEqual(project, original)
+    }
+
+    func testSplittingSharesOutClosetsZonesAndPartitions() throws {
+        var (project, roomID) = try bigRoom()
+        let walls = try XCTUnwrap(project.room(roomID)).walls
+        let rightCloset = try XCTUnwrap(project.addCloset(toWall: walls[1].id, at: 2, inside: false, walkIn: false))   // behind the right wall
+        let leftCloset = try XCTUnwrap(project.addCloset(toWall: walls[2].id, at: 5, inside: true, walkIn: false))     // inside, top wall, left end
+        project.addZone(corners: [Point2(2, -1.5), Point2(2.8, -1.5), Point2(2.8, -1), Point2(2, -1)], onFloor: 0)
+        project.addWall(toRoom: roomID, start: Point2(-1, -1), end: Point2(-1, 1))
+        let newID = try XCTUnwrap(project.splitRoom(roomID, along: [Point2(1, -2), Point2(1, 2)]))
+        XCTAssertEqual(project.room(rightCloset)?.parentRoomID, newID)
+        XCTAssertEqual(project.room(leftCloset)?.parentRoomID, roomID)
+        XCTAssertEqual(project.room(newID)?.zoneList.count, 1)
+        XCTAssertEqual(project.room(roomID)?.zoneList.count, 0)
+        XCTAssertEqual(project.room(roomID)?.walls.count, 5)       // four outline walls and the partition
+    }
+
+    func testMergingTwoRoomsMakesOne() throws {
+        // Split, then merge back: the room is whole again (with the new wall's thickness given back).
+        var (project, roomID) = try bigRoom()
+        let newID = try XCTUnwrap(project.splitRoom(roomID, along: [Point2(1, -2), Point2(1, 2)]))
+        XCTAssertEqual(project.mergeCandidates(for: roomID).map(\.id), [newID])
+        project.views.append(SavedView(name: "Right", scope: .room(newID), mode: .plan2D))
+        XCTAssertTrue(project.mergeRooms(roomID, with: newID))
+        let merged = try XCTUnwrap(project.room(roomID))
+        XCTAssertNil(project.room(newID))
+        XCTAssertEqual(project.allRooms.count, 1)
+        XCTAssertTrue(merged.hasClosedPerimeter)
+        XCTAssertEqual(merged.area, 24, accuracy: 1e-6)
+        XCTAssertEqual(Set(merged.furniture.map(\.kind)), ["sofa", "diningTable"])
+        XCTAssertEqual(merged.walls.flatMap(\.openings).count, 2)
+        XCTAssertEqual(project.devices.map(\.roomID), [roomID, roomID])
+        XCTAssertEqual(project.devices[1].position.x, 2.5, accuracy: 1e-6)
+        XCTAssertEqual(project.views.last?.scope, .room(roomID))
+    }
+
+    func testMergingRoomsThatOnlyPartlyTouchAndAreTurned() throws {
+        var project = HouseProject(name: "Test")
+        let big = project.addRectangularRoom(name: "Big", center: .zero, width: 4, depth: 4)
+        // A 2 × 2 room against the right wall (x from 2.114 to 4.114, y from -1 to 1), stored a quarter-turn round.
+        let small = project.addRectangularRoom(name: "Small", center: Point2(3.114, 0), width: 2, depth: 2)
+        project.floors[0].rooms[1].rotation = .pi / 2
+        project.addFurniture(FurnitureCatalog.make("sofa", at: Point2(0.5, 0)), toRoom: small)     // in the house: (3.114, 0.5)
+        let wall = try XCTUnwrap(project.sharedPartner(ofWall: project.floors[0].rooms[0].walls[1].id))
+        XCTAssertEqual(wall.roomID, small)
+        // A door between them goes when they merge.
+        project.addOpening(Opening(kind: .door, offset: 2), toWall: project.floors[0].rooms[0].walls[1].id)
+        XCTAssertTrue(project.mergeRooms(big, with: small))
+        let merged = try XCTUnwrap(project.room(big))
+        XCTAssertTrue(merged.hasClosedPerimeter)
+        // Both floors plus the 2 m × 0.114 m strip where the wall was.
+        XCTAssertEqual(merged.area, 16 + 4 + 2 * 0.114, accuracy: 1e-6)
+        XCTAssertEqual(merged.walls.flatMap(\.openings).count, 0)
+        // The rest of the big room's right wall is still there, above and below the gap (1 m each).
+        XCTAssertEqual(merged.walls.filter { abs($0.length - 1) < 1e-6 }.count, 2)
+        // The sofa is where it was in the house, facing the same way.
+        let sofa = try XCTUnwrap(merged.furniture.first)
+        XCTAssertEqual(merged.toWorld(sofa.position).x, 3.114, accuracy: 1e-6)
+        XCTAssertEqual(merged.toWorld(sofa.position).y, 0.5, accuracy: 1e-6)
+        XCTAssertEqual(sofa.rotation, .pi / 2, accuracy: 1e-9)
+        // Rooms that don't touch can't be merged.
+        let far = project.addRectangularRoom(name: "Far", center: Point2(20, 20), width: 2, depth: 2)
+        let before = project
+        XCTAssertFalse(project.mergeRooms(big, with: far))
+        XCTAssertEqual(project, before)
+    }
+
+    func testOpeningUpKeepsTwoRoomsWithNoWallBetween() throws {
+        var project = HouseProject(name: "Test")
+        let kitchen = project.addRectangularRoom(name: "Kitchen", center: .zero, width: 4, depth: 4)
+        let dining = project.addRectangularRoom(name: "Dining", center: Point2(4.114, 0), width: 4, depth: 4)
+        XCTAssertTrue(project.openUpRooms(kitchen, and: dining))
+        let a = try XCTUnwrap(project.room(kitchen)), b = try XCTUnwrap(project.room(dining))
+        XCTAssertEqual(project.allRooms.count, 2)
+        XCTAssertTrue(a.hasClosedPerimeter); XCTAssertTrue(b.hasClosedPerimeter)
+        // Each floor grows half-way across the old wall, so together they cover it with no gap.
+        XCTAssertEqual(a.area, 16 + 4 * 0.057, accuracy: 1e-6)
+        XCTAssertEqual(b.area, 16 + 4 * 0.057, accuracy: 1e-6)
+        let edgeA = try XCTUnwrap(a.walls.first(where: \.isOpenEdge)), edgeB = try XCTUnwrap(b.walls.first(where: \.isOpenEdge))
+        XCTAssertEqual(a.toWorld(edgeA.midpoint).x, 2.057, accuracy: 1e-6)
+        XCTAssertEqual(b.toWorld(edgeB.midpoint).x, 2.057, accuracy: 1e-6)
+        // Opened-up rooms no longer share a wall, so the offer is not made twice.
+        XCTAssertTrue(project.mergeCandidates(for: kitchen).isEmpty)
+    }
+
+    func testFurnitureMovesToAnotherRoomWithoutMovingInTheHouse() throws {
+        var project = HouseProject(name: "Test")
+        let a = project.addRectangularRoom(name: "A", center: .zero, width: 4, depth: 4)
+        let b = project.addRectangularRoom(name: "B", center: Point2(5, 1), width: 4, depth: 4)
+        project.floors[0].rooms[1].rotation = .pi / 2
+        var sofa = FurnitureCatalog.make("sofa", at: Point2(1.5, 0.5)); sofa.rotation = 0.3
+        let sofaID = try XCTUnwrap(project.addFurniture(sofa, toRoom: a))
+        project.devices.append(Device(name: "Lamp", entityID: "light.lamp", kind: .light, roomID: a, position: .zero))
+        project.devices[0].furnitureID = sofaID
+        project.moveFurniture(sofaID, toRoom: b)
+        XCTAssertTrue(try XCTUnwrap(project.room(a)).furniture.isEmpty)
+        let roomB = try XCTUnwrap(project.room(b)), moved = try XCTUnwrap(roomB.furniture.first)
+        XCTAssertEqual(roomB.toWorld(moved.position).x, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(roomB.toWorld(moved.position).y, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(moved.rotation + roomB.rotation, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(moved.id, sofaID)
+        // The lamp on the sofa is now in room B too.
+        XCTAssertEqual(project.deviceRoomID(project.devices[0]), b)
+    }
+
+    func testRoomTypesAreGuessedFromNamesAndSetFloors() throws {
+        XCTAssertEqual(RoomType.guess(fromName: "Main Bathroom"), .bathroom)
+        XCTAssertEqual(RoomType.guess(fromName: "Bedroom 2"), .bedroom)
+        XCTAssertEqual(RoomType.guess(fromName: "Dining Room"), .dining)
+        XCTAssertEqual(RoomType.guess(fromName: "kitchen"), .kitchen)
+        XCTAssertEqual(RoomType.guess(fromName: "Den"), .office)
+        XCTAssertEqual(RoomType.guess(fromName: "Garden"), .outdoor)        // not "den"
+        XCTAssertEqual(RoomType.guess(fromName: "Guest Room"), .bedroom)
+        XCTAssertNil(RoomType.guess(fromName: "Room 3"))
+        var project = HouseProject(name: "Test")
+        let id = project.addRectangularRoom(name: "Room 1", center: .zero, width: 3, depth: 3)
+        XCTAssertNil(project.room(id)?.resolvedType)
+        // Choosing a type gives an untouched floor that type's usual floor…
+        project.setRoomType(id, to: .bathroom)
+        XCTAssertEqual(project.room(id)?.resolvedType, .bathroom)
+        XCTAssertEqual(project.room(id)?.flooring, RoomType.bathroom.defaultFlooring)
+        // …but leaves a floor that has been changed alone.
+        project.setRoomType(id, to: .garage)
+        XCTAssertEqual(project.room(id)?.flooring, RoomType.bathroom.defaultFlooring)
+        // The chosen type beats the name; clearing it goes back to the name.
+        project.floors[0].rooms[0].name = "Kitchen"
+        XCTAssertEqual(project.room(id)?.resolvedType, .garage)
+        project.setRoomType(id, to: nil)
+        XCTAssertEqual(project.room(id)?.resolvedType, .kitchen)
+        // Old files have no type, and a type survives saving.
+        project.setRoomType(id, to: .office)
+        XCTAssertEqual(try JSONDecoder().decode(HouseProject.self, from: JSONEncoder().encode(project)), project)
+    }
+}

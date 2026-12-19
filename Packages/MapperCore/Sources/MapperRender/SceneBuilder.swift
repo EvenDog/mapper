@@ -19,6 +19,10 @@ public struct SceneOptions {
     public var scope: ViewScope = .wholeHouse
     /// Walls drawn as low stubs so you can see inside.
     public var loweredWalls: Set<UUID> = []
+    /// The interactive editor switches between full walls and these simple base strips.
+    public var includeWallBases = false
+    /// Light the upper face of a floor in the interactive physically based renderer.
+    public var upwardFloorFaces = false
     public var showCeilings = false
     /// Little amber balls where devices are (editor only — never in exported images).
     public var showDeviceMarkers = false
@@ -61,7 +65,7 @@ public enum SceneBuilder {
             // Stairs coming up from the floor below need an opening in this floor; stairs going up need one in the ceiling.
             // A closet built inside this room has its own floor and ceiling, so this room's leave that patch out.
             let closetPatches = project.insideClosetOutlines(of: room)
-            if let floorNode = floorNode(room: room, project: project, textures: textures, y: 0, isCeiling: false,
+            if let floorNode = floorNode(room: room, project: project, textures: textures, y: 0, isCeiling: false, upward: options.upwardFloorFaces,
                                          holes: stairsFromBelow.map { $0.map(room.toLocal) } + closetPatches) {
                 roomNode.addChildNode(floorNode)
             }
@@ -75,6 +79,13 @@ public enum SceneBuilder {
             for original in room.walls where !original.isOpenEdge {      // (no wall is built on an open edge)
                 let wall = project.wallForRendering(original, scope: options.scope, pairs: shared)
                 for facet in wall.facets() {
+                    if options.includeWallBases && !options.loweredWalls.contains(wall.id) {
+                        let base = wallNode(room: faceted, wall: facet, sharedGap: sharedGap[wall.id],
+                                            lowered: true, selected: options.selection.contains(wall.id))
+                        base.name = "base:\(wall.id)"
+                        base.opacity = 0
+                        roomNode.addChildNode(base)
+                    }
                     roomNode.addChildNode(wallNode(room: faceted, wall: facet, sharedGap: sharedGap[wall.id],
                                                    lowered: options.loweredWalls.contains(wall.id),
                                                    selected: options.selection.contains(wall.id) || wall.openings.contains { options.selection.contains($0.id) }))
@@ -88,6 +99,7 @@ public enum SceneBuilder {
         if options.showDeviceMarkers {
             for device in project.devices {
                 guard let p = project.worldPosition(of: device) else { continue }
+                if let id = project.deviceRoomID(device), project.roomPath(id)?.floor != floorIndex { continue }
                 if options.scope.isRoom, !(project.deviceRoomID(device).flatMap { project.room($0) }.map { project.scopeShows(options.scope, $0) } ?? false) { continue }
                 let ball = SCNSphere(radius: options.selection.contains(device.id) ? 0.13 : 0.1)
                 let m = SCNMaterial()
@@ -97,7 +109,8 @@ public enum SceneBuilder {
                 ball.materials = [m]
                 let node = SCNNode(geometry: ball)
                 node.name = "device:\(device.id.uuidString)"
-                node.position = SCNVector3(p.x, p.y, p.z)
+                // This scene is floor-local, while the device position includes its floor elevation.
+                node.position = SCNVector3(p.x, p.y - floor.elevation, p.z)
                 node.castsShadow = false
                 scene.rootNode.addChildNode(node)
             }
@@ -167,7 +180,7 @@ public enum SceneBuilder {
     /// The floor (or ceiling) of one room as a flat mesh. `holes` are outlines, in the room's own
     /// coordinates, to leave open: where a staircase passes through.
     private static func floorNode(room: Room, project: HouseProject, textures: [String: Data], y: Double, isCeiling: Bool,
-                                  holes: [[Point2]] = []) -> SCNNode? {
+                                  upward: Bool = false, holes: [[Point2]] = []) -> SCNNode? {
         // The corner points of the triangles that make up the floor, three per triangle.
         let poly = triangles(of: room.floorPolygon, cuttingOut: holes)
         guard !poly.isEmpty else { return nil }
@@ -181,8 +194,12 @@ public enum SceneBuilder {
             let q = p.rotated(by: -angle)
             return CGPoint(x: q.x / size, y: q.y / size)
         }
-        // (The material below is double-sided, so it does not matter which way round each triangle goes.)
-        let indices = poly.indices.map { Int32($0) }
+        // The plan's positive winding faces down in XZ. SceneKit flips normals on the
+        // back of a double-sided material, so the lit floor must face up.
+        var indices = poly.indices.map { Int32($0) }
+        if upward {
+            for i in stride(from: 0, to: indices.count, by: 3) { indices.swapAt(i+1, i+2) }
+        }
         let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), SCNGeometrySource(normals: normals),
                                              SCNGeometrySource(textureCoordinates: uvs)],
                                    elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
@@ -334,6 +351,18 @@ public enum SceneBuilder {
                 }
             }
             slab(cursor, wall.length + extEnd, 0, height, depthStart: depthStart, depth: depth, color: color)
+        }
+
+        if wall.railing == true && !lowered && wall.openings.isEmpty {
+            let posts = max(1, Int(ceil(min(500, wall.length / 0.18))))
+            let depth = min(0.06, innerThickness + outerThickness)
+            let inset = (innerThickness + outerThickness - depth) / 2
+            for i in 0...posts {
+                let x = Double(i) * wall.length / Double(posts)
+                slab(x-0.015, x+0.015, 0, height-0.05, depthStart: inset, depth: depth, color: wall.interiorColor)
+            }
+            slab(0, wall.length, height-0.05, height, depthStart: 0, depth: innerThickness + outerThickness, color: wall.exteriorColor)
+            return node
         }
 
         // At outside corners the slabs run on a little to fill the corner (see Room.cornerExtensions).

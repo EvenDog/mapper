@@ -154,6 +154,9 @@ public struct Room: Codable, Equatable, Identifiable, Sendable {
     /// For a closet: the room it belongs to. Nil for an ordinary room. Optional so older house files
     /// still open. See Closets.swift.
     public var parentRoomID: UUID?
+    /// What kind of room this is (kitchen, bedroom…), when the user has chosen one. Nil means "work it
+    /// out from the name"; see `resolvedType` in RoomTypes.swift. Optional so older house files still open.
+    public var type: RoomType?
     public init(name: String) { self.name = name }
 
     /// The room's zones as a plain list (empty when there are none).
@@ -185,6 +188,9 @@ public struct Wall: Codable, Equatable, Identifiable, Sendable {
     /// here, but nothing is drawn and it can't hold a door. Used where a closet borrows its room's wall.
     /// Optional so older house files still open; use `isOpenEdge` to read it.
     public var openEdge: Bool?
+    /// Protect the wall in room coordinates, allowing the entire room to move.
+    public var geometryLocked: Bool?
+    public var railing: Bool?
     public init(start: Point2, end: Point2) { self.start = start; self.end = end }
 
     /// Whether this is an open edge (no wall built here).

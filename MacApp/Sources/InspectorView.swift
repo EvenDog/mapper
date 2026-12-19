@@ -120,9 +120,21 @@ struct InspectorView: View {
         let closets = project.closets(of: room.id)
         Section(room.isCloset ? "Closet" : "Room") {
             NameField(label: "Name", value: room.name) { name in editRoom(room.id, "Rename Room") { $0.name = name } }
+            if let spans = room.rectangularSpans {
+                LengthField(label: "Inside width", metres: spans.width, units: units) { model.resizeRoom(room.id, width: $0) }
+                LengthField(label: "Inside depth", metres: spans.depth, units: units) { model.resizeRoom(room.id, depth: $0) }
+                Text("The right or bottom side moves. Adjoining rooms resize with it.").font(.caption).foregroundStyle(.secondary)
+            }
             LabeledContent("Floor area", value: LengthFormatter.area(project.floorArea(of: room), units: units))
             if closets.contains(where: { !project.closetIsInside($0) }) {
                 Text("Includes its closets.").font(.caption).foregroundStyle(.secondary)
+            }
+            if !room.isCloset {
+                // "Automatic" reads the type from the room's name ("Main Bathroom" is a bathroom).
+                Picker("Type", selection: Binding(get: { room.type }, set: { new in model.edit("Change Room Type") { $0.setRoomType(room.id, to: new) } })) {
+                    Text(RoomType.guess(fromName: room.name).map { "Automatic (\($0.label))" } ?? "Automatic (none)").tag(RoomType?.none)
+                    ForEach(RoomType.allCases, id: \.self) { Label($0.label, systemImage: $0.sfSymbol).tag(Optional($0)) }
+                }
             }
             if room.scanRoomID != nil { Label("Imported from a scan", systemImage: "camera.metering.matrix").font(.callout).foregroundStyle(.secondary) }
             // A closet is a room that belongs to another room. (A room that has closets of its own can't become one.)
@@ -146,15 +158,25 @@ struct InspectorView: View {
                 }
                 Menu("Add a Closet") {
                     Section("Inside the room") {
-                        Button("Reach-In Closet") { model.tool = .addCloset(inside: true, walkIn: false); model.mode = .plan }
-                        Button("Walk-In Closet") { model.tool = .addCloset(inside: true, walkIn: true); model.mode = .plan }
+                        Button("Reach-In Closet") { model.tool = .addCloset(inside: true, walkIn: false); model.showPlan() }
+                        Button("Walk-In Closet") { model.tool = .addCloset(inside: true, walkIn: true); model.showPlan() }
                     }
                     Section("Behind a wall") {
-                        Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false); model.mode = .plan }
-                        Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true); model.mode = .plan }
+                        Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false); model.showPlan() }
+                        Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true); model.showPlan() }
                     }
                 }
                 Text("Choose a kind, then click the wall it goes against.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Split or join") {
+                let neighbours = project.mergeCandidates(for: room.id)
+                Menu("Join with a Neighbouring Room") {
+                    ForEach(neighbours) { other in Button(other.name) { model.joinRooms(room.id, with: other.id) } }
+                }
+                .disabled(neighbours.isEmpty)
+                Text(neighbours.isEmpty ? "No room shares a wall with this one. To split this room, draw a wall right across it with the Draw Walls tool."
+                     : "Make one room out of two, or keep both with no wall between them. To split this room, draw a wall right across it with the Draw Walls tool.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         Section("Position (alignment)") {
@@ -214,14 +236,32 @@ struct InspectorView: View {
 
     // MARK: Wall
 
+    private func setProfile(_ wall: Wall, height: Double, railing: Bool = false) {
+        model.edit("Change Wall Style") { p in
+            p.updateWall(wall.id) { $0.railing = railing ? true : nil; $0.height = height }
+        }
+    }
+
     @ViewBuilder private func wallSection(_ wall: Wall) -> some View {
         let shared = project.sharedPartner(ofWall: wall.id)
+        Section("Geometry") {
+            Toggle("Lock wall geometry", isOn: Binding(get: { wall.geometryLocked == true }, set: { locked in
+                model.edit("Lock Wall") { $0.updateWall(wall.id) { $0.geometryLocked = locked ? true : nil } }
+            }))
+            if !wall.isOpenEdge && wall.openings.isEmpty && shared == nil {
+                Menu("Wall style") {
+                    Button("Full wall") { setProfile(wall, height: 2.44) }
+                    Button("Half wall") { setProfile(wall, height: 1.1) }
+                    Button("Railing") { setProfile(wall, height: 1, railing: true) }
+                }.disabled(wall.geometryLocked == true)
+            }
+        }
         Section("Open edge") {
             // An open edge keeps the room's outline but builds no wall: where a closet uses its room's wall, or between two open-plan rooms.
             Toggle("No wall here (open edge)", isOn: Binding(get: { wall.isOpenEdge }, set: { new in
                 model.edit(new ? "Remove the Wall Here" : "Build a Wall Here") { $0.updateWall(wall.id) { $0.openEdge = new ? true : nil } }
             }))
-            .disabled(!wall.isOpenEdge && !wall.openings.isEmpty)
+            .disabled(wall.geometryLocked == true || (!wall.isOpenEdge && !wall.openings.isEmpty))
             Text(wall.isOpenEdge ? "The room’s floor ends here, but there is no wall. Turn this off to build one."
                  : wall.openings.isEmpty ? "Turn this on where two spaces run into each other with no wall between."
                  : "Take the doors and windows off this wall before removing it.")
@@ -233,10 +273,10 @@ struct InspectorView: View {
             LengthField(label: "Height", metres: wall.height, units: units) { v in model.edit("Change Wall Height") { $0.updateWall(wall.id) { $0.height = max(0.3, v) } } }
             LengthField(label: "Thickness", metres: wall.thickness, units: units) { v in model.edit("Change Wall Thickness") { $0.setWallThickness(wall.id, to: v) } }
             if let shared, let other = project.room(shared.roomID) {
-                Label("Shared with \(other.name). Doors and thickness stay in step on both sides.", systemImage: "link")
+                Label("Shared with \(other.name). Drag to resize both rooms. Option-drag moves this side alone.", systemImage: "link")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Text("Changing the length moves the wall’s end corner; the joining wall follows. Drag the square handles on the plan to reshape freely.")
+            Text("Changing the length moves the wall’s end corner; the joining wall follows. Shift-drag a rectangular room’s corner to keep it square.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Add a Corner in the Middle") { model.splitWall(wall.id) }
 Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
@@ -262,6 +302,7 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
             Text("Splits this wall in two so the new corner can be dragged out into a jog or bay. Double-click a wall on the plan to put the corner exactly there.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+        .disabled(wall.geometryLocked == true)
         Section("Paint") {
             ColorRow(label: "Room side", value: wall.interiorColor, swatches: Palette.walls) { c in model.edit("Paint Wall") { $0.updateWall(wall.id) { $0.interiorColor = c } } }
             if shared == nil {
@@ -279,9 +320,9 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                     Button(kind.label) { model.addOpening(kind: kind, toWall: wall.id) }
                 }
             }
+        }.disabled(wall.railing == true)
         }
-        }
-        Section { Button("Delete Wall", role: .destructive) { model.deleteSelection() } }
+        Section { Button("Delete Wall", role: .destructive) { model.deleteSelection() }.disabled(wall.geometryLocked == true) }
     }
 
     // MARK: Opening
@@ -334,8 +375,8 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                                                              set: { new in model.edit("Change Transom") { $0.updateOpening(opening.id) { $0.setTransom(new) } } }))
             }
             if opening.hasGlass {
-                Picker("Glass bars", selection: Binding(get: { opening.grille ?? .none },
-                                                        set: { new in model.edit("Change Glass Bars") { $0.updateOpening(opening.id) { $0.grille = new == .none ? nil : new } } })) {
+                Picker("Glass bars", selection: Binding(get: { opening.grille ?? GrillePattern.none },
+                                                        set: { new in model.edit("Change Glass Bars") { $0.updateOpening(opening.id) { $0.grille = new == GrillePattern.none ? nil : new } } })) {
                     ForEach(GrillePattern.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
@@ -517,7 +558,7 @@ extension InspectorView {
                     }
                 }
                 LabeledContent("Size on plan", value: "\(LengthFormatter.string(trace.bounds.width, units: units)) × \(LengthFormatter.string(trace.bounds.height, units: units))")
-                Button("Set Scale…") { model.mode = .plan; model.tool = .setTraceScale }
+                Button("Set Scale…") { model.showPlan(); model.tool = .setTraceScale }
                 Text("Set Scale: click the two ends of something on the picture whose real length you know, then type that length. After that, walls you draw over the picture are true to size.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Remove Picture", role: .destructive) { model.editFloor("Remove Tracing Picture") { $0.traceImage = nil } }
@@ -554,6 +595,9 @@ extension InspectorView {
 
     @ViewBuilder fileprivate func dimensionSection(_ dimension: DimensionLine) -> some View {
         Section("Dimension line") {
+            Toggle("Lock measured points", isOn: Binding(get: { dimension.measurementLocked == true }, set: { locked in
+                model.edit("Lock Measurement") { $0.updateDimension(dimension.id) { $0.measurementLocked = locked ? true : nil } }
+            }))
             LabeledContent("Measures", value: LengthFormatter.string(dimension.length, units: units))
             LengthField(label: "Distance away", metres: abs(dimension.offset), units: units) { new in
                 // Keep the side it is on; only the distance changes.

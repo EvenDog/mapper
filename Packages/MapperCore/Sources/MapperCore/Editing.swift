@@ -185,6 +185,9 @@ public extension HouseProject {
 
     /// Moves a corner of a room: every wall end sitting at `from` moves to `to` (room-local coordinates).
     mutating func moveCorner(inRoom roomID: UUID, from: Point2, to: Point2) {
+        guard room(roomID)?.walls.contains(where: {
+            $0.geometryLocked == true && min($0.start.distance(to: from), $0.end.distance(to: from)) < 0.02
+        }) == false else { return }
         shiftCorner(inRoom: roomID, from: from, to: to)
         alignOpenings(inRoom: roomID)
     }
@@ -208,25 +211,57 @@ public extension HouseProject {
         let room = floors[loc.path.floor].rooms[loc.path.room]
         let wall = room.walls[loc.wall]
         // A curved wall keeps its shape: its ends move apart and its curve deepens by the same proportion.
+        guard wall.geometryLocked != true, wall.length > 0 else { return }
         let scale = newLength / wall.length
         let newEnd = wall.start + wall.direction * (wall.chordLength * scale)
         moveCorner(inRoom: room.id, from: wall.end, to: newEnd)
-        if wall.isCurved, let bulge = wall.bulge, let moved = wallLocation(wallID) {
+        if self.wall(wallID)?.end == newEnd, wall.isCurved, let bulge = wall.bulge, let moved = wallLocation(wallID) {
             floors[moved.path.floor].rooms[moved.path.room].walls[moved.wall].bulge = bulge * scale
         }
     }
 
     /// Slides a whole wall sideways (perpendicular to itself) by `delta` (room-local), dragging its corners along.
-    mutating func moveWall(_ wallID: UUID, by delta: Point2) {
-        guard let loc = wallLocation(wallID) else { return }
-        let room = floors[loc.path.floor].rooms[loc.path.room]
-        let wall = room.walls[loc.wall]
-        let n = wall.direction.perpendicular
-        let shift = n * delta.dot(n)
-        // Reconcile only after both corners move, not at the intermediate angle.
-        shiftCorner(inRoom: room.id, from: wall.start, to: wall.start + shift)
-        shiftCorner(inRoom: room.id, from: wall.end, to: wall.end + shift)
-        alignOpenings(inRoom: room.id)
+    @discardableResult
+    mutating func moveWall(_ wallID: UUID, by delta: Point2, includeNeighbors: Bool = true) -> Bool {
+        guard let loc = wallLocation(wallID) else { return false }
+        let floor = floors[loc.path.floor], room = floor.rooms[loc.path.room]
+        let normal = room.walls[loc.wall].direction.perpendicular
+        let world = (normal * delta.dot(normal)).rotated(by: room.rotation)
+        // A long wall may back onto several shorter ones. Move the entire connected set once.
+        var ids: Set<UUID> = [wallID]
+        let pairs = includeNeighbors ? floor.sharedWalls() : []
+        var count = 0
+        while count != ids.count {
+            count = ids.count
+            for pair in pairs where ids.contains(pair.a.wallID) || ids.contains(pair.b.wallID) {
+                ids.insert(pair.a.wallID); ids.insert(pair.b.wallID)
+            }
+        }
+        var result = self
+        var affected: [UUID] = []
+        for i in floor.rooms.indices {
+            let original = floor.rooms[i]
+            let ends = original.walls.filter { ids.contains($0.id) }.flatMap { [$0.start, $0.end] }
+            guard !ends.isEmpty else { continue }
+            let shift = world.rotated(by: -original.rotation)
+            var edited = original
+            for j in original.walls.indices {
+                let before = original.walls[j]
+                var after = before
+                if ends.contains(where: { $0.distance(to: before.start) < 0.02 }) { after.start = before.start + shift }
+                if ends.contains(where: { $0.distance(to: before.end) < 0.02 }) { after.end = before.end + shift }
+                guard after != before else { continue }
+                guard before.geometryLocked != true, (after.end - after.start).dot(before.direction) > 0.05,
+                      after.openings.allSatisfy({ $0.width + 0.09999 <= after.length || after.length >= before.length - 1e-8 }) else { return false }
+                edited.walls[j] = after
+            }
+            guard !original.hasClosedPerimeter || (edited.hasClosedPerimeter && !edited.crossesItself) else { return false }
+            result.floors[loc.path.floor].rooms[i] = edited
+            affected.append(original.id)
+        }
+        for id in affected { result.alignOpenings(inRoom: id) }
+        self = result
+        return true
     }
 
     @discardableResult
@@ -243,6 +278,7 @@ public extension HouseProject {
 
     mutating func deleteWall(_ wallID: UUID) {
         guard let loc = wallLocation(wallID) else { return }
+        guard floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall].geometryLocked != true else { return }
         for o in floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall].openings {
             unlinkPartner(of: o)
         }
@@ -257,6 +293,10 @@ public extension HouseProject {
         let before = floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall]
         change(&floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall])
         let after = floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall]
+        if before.geometryLocked == true && !before.sameGeometry(as: after) {
+            floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall] = before
+            return
+        }
         if before.start != after.start || before.end != after.end || before.height != after.height {
             alignOpenings(inRoom: floors[loc.path.floor].rooms[loc.path.room].id)
         }
@@ -264,7 +304,8 @@ public extension HouseProject {
 
     /// Sets wall thickness; if the wall is shared with a neighbouring room, both faces get the same value.
     mutating func setWallThickness(_ wallID: UUID, to thickness: Double) {
-        guard thickness > 0.01 else { return }
+        guard thickness > 0.01, wall(wallID)?.geometryLocked != true else { return }
+        if let partner = sharedPartner(ofWall: wallID), wall(partner.wallID)?.geometryLocked == true { return }
         updateWall(wallID) { $0.thickness = thickness }
         if let partner = sharedPartner(ofWall: wallID) {
             updateWall(partner.wallID) { $0.thickness = thickness }
@@ -349,6 +390,7 @@ public extension HouseProject {
     @discardableResult
     mutating func addOpening(_ opening: Opening, toWall wallID: UUID) -> UUID? {
         guard let loc = wallLocation(wallID) else { return nil }
+        guard floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall].railing != true else { return nil }
         var opening = opening
         opening.linkedOpeningID = nil
         floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall].openings.append(opening)

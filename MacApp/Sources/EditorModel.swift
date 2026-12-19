@@ -39,7 +39,9 @@ extension Selection {
 }
 
 enum EditorMode: String, CaseIterable {
-    case plan = "2D Plan", model3D = "3D Model", dashboard = "Dashboard"
+    case plan = "2D Plan", split = "Split", model3D = "3D Model", dashboard = "Dashboard"
+    var showsPlan: Bool { self == .plan || self == .split }
+    var showsScene: Bool { self == .model3D || self == .split }
 }
 
 /// What a click on the canvas does.
@@ -91,7 +93,7 @@ enum Tool: Equatable {
 
 /// A kind of thing on the plan that can be hidden while you work (the Layers menu).
 enum PlanLayer: String, CaseIterable {
-    case furniture, devices, zones, roomLabels, annotations, tracingPicture
+    case furniture, devices, zones, roomLabels, roomTints, annotations, tracingPicture
 
     var label: String {
         switch self {
@@ -99,6 +101,7 @@ enum PlanLayer: String, CaseIterable {
         case .devices: "Devices"
         case .zones: "Zones"
         case .roomLabels: "Room Names"
+        case .roomTints: "Room Type Colours"
         case .annotations: "Labels and Dimension Lines"
         case .tracingPicture: "Tracing Picture"
         }
@@ -130,7 +133,15 @@ final class EditorModel: ObservableObject {
     }
     /// What was last copied with ⌘C. `static` makes it one clipboard for every window, so copies can cross houses.
     static var clipboard: ArrangeClipboard?
-    @Published var mode: EditorMode = .plan
+    @Published var mode: EditorMode = .plan {
+        didSet {
+            // A saved pixel offset from the full-width plan can put the house outside a split pane.
+            if mode != oldValue && (mode == .split || oldValue == .split) { planTransform = nil }
+        }
+    }
+    func showPlan() {
+        if !mode.showsPlan { mode = .plan }
+    }
     @Published var tool: Tool = .select
     /// Show the whole house or just one room.
     @Published var scope: ViewScope = .wholeHouse
@@ -141,12 +152,23 @@ final class EditorModel: ObservableObject {
     /// Layers switched off in the Layers menu. Hidden things are not drawn and can't be clicked, but are still saved and exported.
     @Published var hiddenLayers: Set<PlanLayer> = []
     /// True while the "Export Plan" sheet is open.
+    @Published var scanReview: ScanReview?
     @Published var showPlanExport = false
     /// When on, things drawn or dragged on the 2D plan land on the grid lines instead of the nearest inch/centimetre.
     @Published var snapToGrid = false
     /// Set by the 2D canvas so the tool rail's zoom buttons can reach it: call with 1.25 to zoom in, 0.8 to zoom out.
     /// (A "closure" is a piece of code stored in a variable so that something else can run it later.)
     var zoomPlan: ((Double) -> Void)?
+    let navigation3D = Navigation3D()
+    @Published var explorationMode = ExplorationMode.orbit
+    var navigationHint: String {
+        switch explorationMode {
+        case .walk: return "WASD to walk · Drag to look around · Esc to return"
+        case .stack: return "Drag to orbit · Double-click a room to visit its floor"
+        default: return moveIn3D ? "Drag furniture or devices. Turn Move off to orbit."
+            : "Drag to orbit · Option-drag to pan · Scroll to zoom · Double-click to focus"
+        }
+    }
     @Published var showCeilings = false
     /// 3D: automatically lower the walls between the camera and the rooms.
     @Published var cutaway = true
@@ -182,16 +204,37 @@ final class EditorModel: ObservableObject {
         var new = old
         change(&new)
         guard new != old else { return }
+        guard new.respectsLocks(in: old) else {
+            alert = AlertInfo(title: "Wall locked", message: "Unlock the affected wall in the inspector before changing its shape or removing it.")
+            return
+        }
         document.apply(new, replacing: old, actionName: actionName, undoManager: undoManager)
     }
 
     /// Mouse drags change the project many times a second. These three functions show each
     /// step live but record only ONE Undo entry for the whole drag.
-    func beginDrag() { dragStart = document.project }
-    func drag(_ change: (inout HouseProject) -> Void) { change(&document.project) }
+    private(set) var movingItemIDs: Set<UUID> = []
+    func beginDrag(moving ids: Set<UUID> = []) {
+        dragStart = document.project
+        movingItemIDs = ids
+    }
+    func drag(_ change: (inout HouseProject) -> Void) {
+        var next = project
+        change(&next)
+        if next.respectsLocks(in: project) { document.project = next }
+    }
+
+    func resizeRoom(_ id: UUID, width: Double? = nil, depth: Double? = nil) {
+        edit("Resize Room") { p in
+            if !p.resizeRectangle(id, width: width, depth: depth) {
+                alert = AlertInfo(title: "Cannot resize room", message: "Check for locked walls, openings that need more space or an adjoining room that would collapse.")
+            }
+        }
+    }
     func endDrag(_ actionName: String) {
         guard let start = dragStart else { return }
         dragStart = nil
+        movingItemIDs = []
         let final = document.project
         guard final != start else { return }
         document.apply(final, replacing: start, actionName: actionName, undoManager: undoManager)
@@ -456,10 +499,80 @@ final class EditorModel: ObservableObject {
 
     func addOpening(kind: OpeningKind, style: OpeningStyle? = nil, toWall wallID: UUID, offset: Double? = nil) {
         guard let wall = project.wall(wallID) else { return }
+        guard wall.railing != true else {
+            alert = AlertInfo(title: "Railing selected", message: "Change the railing back to a wall before adding an opening.")
+            return
+        }
         let opening = Opening(kind: kind, style: style, offset: offset ?? wall.length / 2)
         edit("Add \(style?.label ?? kind.label)") { $0.addOpening(opening, toWall: wallID) }
         selection = .opening(opening.id)
         tool = .select
+    }
+
+    // MARK: Splitting and merging rooms
+
+    /// What to do with a wall drawn right across a room.
+    enum SplitChoice { case split, partition, cancel }
+
+    /// Asks what a wall drawn right across a room should do. A stored closure (a function kept in a
+    /// variable) so the automated checks, which can't click buttons, can answer for the user.
+    var askAboutSplit: (_ roomName: String) -> SplitChoice = { roomName in
+        let prompt = NSAlert()
+        prompt.messageText = "Split “\(roomName)” into two rooms?"
+        prompt.informativeText = "This wall runs from one side of the room to the other. Split makes two rooms, each with its own name, floor and contents. Keep as One Room just adds the wall as a partition inside the room."
+        prompt.addButton(withTitle: "Split into Two Rooms")
+        prompt.addButton(withTitle: "Keep as One Room")
+        prompt.addButton(withTitle: "Cancel")
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn: return .split
+        case .alertSecondButtonReturn: return .partition
+        default: return .cancel
+        }
+    }
+
+    /// Splits a room along a drawn line and selects the new part. Returns false if the line doesn't cross the room.
+    func splitRoom(_ roomID: UUID, along path: [Point2], reach: Double) -> Bool {
+        var newID: UUID?
+        edit("Split Room") { newID = $0.splitRoom(roomID, along: path, reach: reach) }
+        guard let newID else { return false }
+        selection = .room(newID)
+        tool = .select
+        return true
+    }
+
+    /// How two rooms can be joined.
+    enum MergeChoice { case oneRoom, openPlan, cancel }
+
+    /// Asks how to join two rooms (see `askAboutSplit` for why this is a stored closure).
+    var askAboutMerge: (_ room: String, _ other: String) -> MergeChoice = { room, other in
+        let prompt = NSAlert()
+        prompt.messageText = "Join “\(room)” and “\(other)”"
+        prompt.informativeText = "Make One Room removes the wall between them: “\(room)” keeps its name and floor and takes in everything from “\(other)”. Keep Two Rooms leaves both rooms as they are but with no wall between them (open plan). Doors and windows in the wall between them are removed either way."
+        prompt.addButton(withTitle: "Make One Room")
+        prompt.addButton(withTitle: "Keep Two Rooms, No Wall")
+        prompt.addButton(withTitle: "Cancel")
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn: return .oneRoom
+        case .alertSecondButtonReturn: return .openPlan
+        default: return .cancel
+        }
+    }
+
+    /// Joins a room with a neighbour, after asking whether to make one room or keep two with no wall between.
+    func joinRooms(_ roomID: UUID, with otherID: UUID) {
+        guard let room = project.room(roomID), let other = project.room(otherID) else { return }
+        let choice = askAboutMerge(room.name, other.name)
+        guard choice != .cancel else { return }
+        var worked = false
+        edit(choice == .oneRoom ? "Merge Rooms" : "Open Up Rooms") {
+            worked = choice == .oneRoom ? $0.mergeRooms(roomID, with: otherID) : $0.openUpRooms(roomID, and: otherID)
+        }
+        if worked {
+            if scope == .room(otherID), choice == .oneRoom { scope = .room(roomID) }
+            selection = .room(roomID)
+        } else {
+            alert = AlertInfo(title: "These rooms couldn’t be joined", message: "A door or window sits across the end of the wall they share. Move or delete it, then try again.")
+        }
     }
 
     /// Adds a closet against a wall (see `HouseProject.addCloset`) and selects it.
@@ -535,44 +648,44 @@ final class EditorModel: ObservableObject {
             stored = "\(index)-\(fileName)"
             index += 1
         }
-        if project.containsRooms(from: bundle) {
-            updateFromScan(bundle, data: data, storedAs: stored)
+        guard scanReview == nil else {
+            alert = AlertInfo(title: "Review already open", message: "Finish reviewing the first scan, then send this one again.")
             return
         }
-        document.scans[stored] = data
-        var report = ScanImportReport()
-        let floor = floorIndex                  // scanned rooms join the floor being shown
-        edit("Import Scan") { report = $0.importScan(bundle, originalFileName: stored, floor: floor) }
-        planTransform = nil; scope = project.scope(forFloor: floor); resetCamera3D.toggle()
-        var message = "Imported \(report.roomsImported) room(s), \(report.wallsImported) wall(s), \(report.openingsImported) door/window opening(s) and \(report.furnitureImported) furniture item(s)."
-        if !report.notes.isEmpty { message += "\n\nWorth checking:\n• " + report.notes.joined(separator: "\n• ") }
-        alert = AlertInfo(title: "Scan imported", message: message)
-    }
-
-    /// The house already has rooms from this scan, so only bring in what changed on the phone since
-    /// (new, moved, re-linked or deleted devices, and any new rooms). See `updateFromScan` in ScanImport.swift.
-    private func updateFromScan(_ bundle: ScanBundle, data: Data, storedAs stored: String) {
-        // The version of this scan imported last time: the newest kept scan file with the same scan id.
-        // (`lazy` makes the search stop decoding files as soon as one matches.)
         let previous = project.scans.reversed().lazy
             .compactMap { self.document.scans[$0.fileName].flatMap { try? ScanImporter.decode($0) } }
             .first { $0.id == bundle.id }
-        var report = ScanUpdateReport()
-        edit("Update from Scan") { report = $0.updateFromScan(bundle, previous: previous, originalFileName: stored) }
-        if report.nothingChanged {
-            alert = AlertInfo(title: "Already up to date", message: "“\(bundle.name)” has nothing new since it was last sent.")
+        let review = ScanReview(project: project, floor: floorIndex, bundle: bundle, previous: previous, file: stored, data: data)
+        if review.incoming.isEmpty && review.changes.isEmpty {
+            alert = AlertInfo(title: review.notes.isEmpty ? "Already up to date" : "Check scan",
+                              message: review.notes.isEmpty ? "No new rooms, devices or furniture changes." : review.notes.joined(separator: "\n"))
+        } else { scanReview = review }
+    }
+
+    func commitScan(_ review: ScanReview, choices: ScanReview.Choices) {
+        guard scanReview?.id == review.id else { return }
+        scanReview = nil
+        guard project == review.original else {
+            alert = AlertInfo(title: "House changed", message: "Reopen the scan to review it against the current plan.")
             return
         }
-        document.scans[stored] = data
-        if report.roomsAdded > 0 { planTransform = nil; scope = .wholeHouse; resetCamera3D.toggle() }
-        var changes: [String] = []
-        if report.devicesAdded > 0 { changes.append("\(report.devicesAdded) device(s) added") }
-        if report.devicesChanged > 0 { changes.append("\(report.devicesChanged) device(s) updated") }
-        if report.devicesRemoved > 0 { changes.append("\(report.devicesRemoved) device(s) removed") }
-        if report.roomsAdded > 0 { changes.append("\(report.roomsAdded) new room(s) added") }
-        var message = changes.joined(separator: ", ") + ". Rooms you already had were left as they are."
-        if !report.notes.isEmpty { message += "\n\nWorth checking:\n• " + report.notes.joined(separator: "\n• ") }
-        alert = AlertInfo(title: "Updated from “\(bundle.name)”", message: message)
+        let proposal = review.proposal(choices)
+        guard proposal.changed else { return }
+        var next = proposal.project
+        let date = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        let id = project.scans.contains { $0.id == review.bundle.id } ? UUID() : review.bundle.id
+        next.scans.append(ScanRecord(id: id, name: review.bundle.name, importedAt: date, fileName: review.fileName))
+        document.scans[review.fileName] = review.data
+        let updating = review.updating || choices.comparing != nil
+        edit(updating ? "Update from Scan" : "Import Scan") { $0 = next }
+        if !review.incoming.isEmpty && choices.comparing == nil {
+            scope = project.scope(forFloor: review.floor)
+            planTransform = nil
+            resetCamera3D.toggle()
+        }
+        selected = []
+        alert = AlertInfo(title: updating ? "Updated from scan" : "Scan imported",
+                          message: "\(choices.comparing == nil ? review.incoming.count : 0) new room(s) and \(choices.selected.count) selected change(s).")
     }
 
     // MARK: Labels and dimension lines
@@ -743,7 +856,7 @@ final class EditorModel: ObservableObject {
             $0.traceImage = TraceImage(fileName: fileName, origin: origin, pixelWidth: width, pixelHeight: height, metresPerPixel: metresPerPixel)
         }
         planTransform = nil
-        if mode != .plan { mode = .plan }
+        showPlan()
         tool = .setTraceScale       // the natural next step: tell Mapper how big the picture really is
     }
 

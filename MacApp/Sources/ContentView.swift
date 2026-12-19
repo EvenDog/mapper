@@ -40,7 +40,15 @@ struct ContentView: View {
                     ZStack {
                         switch model.mode {
                         case .plan: PlanCanvas(model: model, document: document)
-                        case .model3D: Scene3DView(model: model, document: document)
+                        case .model3D: scene
+                        case .split:
+                            HSplitView {
+                                PlanCanvas(model: model, document: document)
+                                    .frame(minWidth: 210, maxWidth: .infinity, maxHeight: .infinity)
+                                    .clipped()
+                                scene.frame(minWidth: 236, maxWidth: .infinity, maxHeight: .infinity)
+                                    .clipped()
+                            }
                         case .dashboard: DashboardView(model: model, document: document)
                         }
                         if document.project.allRooms.isEmpty && !houseWasStarted && model.mode != .dashboard && model.tool == .select { emptyState }
@@ -69,6 +77,7 @@ struct ContentView: View {
         }
         .onChange(of: undoManager) { _, new in model.undoManager = new }
         // A sheet is a panel that slides down over the window until it is dismissed.
+        .sheet(item: $model.scanReview) { ScanReviewSheet(model: model, review: $0) }
         .sheet(isPresented: $model.showPlanExport) { ExportPlanView(model: model, document: document) }
         .alert(item: $model.alert) { info in
             Alert(title: Text(info.title), message: Text(info.message), dismissButton: .default(Text("OK")))
@@ -84,7 +93,7 @@ struct ContentView: View {
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             HStack {
                 Button("Import Scan…") { model.importScanFromPanel() }
-                Button("Draw a Room") { model.mode = .plan; model.tool = .drawRoom }
+                Button("Draw a Room") { model.showPlan(); model.tool = .drawRoom }
                 Button("Load Sample House") { model.loadSampleHouse() }.buttonStyle(.borderedProminent)
             }
         }
@@ -93,15 +102,20 @@ struct ContentView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
+    private var scene: some View {
+        Scene3DView(model: model, document: document)
+            .overlay { ExplorationControls(model: model, navigation: model.navigation3D) }
+    }
+
     private var statusBar: some View {
         HStack {
-            Text(model.mode == .plan ? model.tool.hint
-                 : model.mode == .model3D ? (model.moveIn3D ? "Move mode: drag furniture or devices across the floor. Turn Move off to orbit."
-                                                            : "Drag to orbit, two-finger drag to pan, pinch or scroll to zoom. Click to select.")
+            Text(model.mode == .split && model.tool == .select ? "Edit the plan on the left · " + model.navigationHint
+                 : model.mode.showsPlan ? model.tool.hint
+                 : model.mode == .model3D ? model.navigationHint
                  : "This is the picture Home Assistant will show. Device controls stay live on top of it.")
                 .font(.callout).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
-            if model.tool != .select && model.mode == .plan {
+            if model.tool != .select && model.mode.showsPlan {
                 Button("Done (Esc)") { model.tool = .select }.controlSize(.small)
             }
         }
@@ -116,7 +130,7 @@ struct ContentView: View {
                 ForEach(EditorMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .help("Switch between the 2D plan, the 3D model and the dashboard preview")
+            .help("Switch between 2D, split editing, 3D and the dashboard preview")
         }
         ToolbarItemGroup(placement: .navigation) {
             Picker("Showing", selection: Binding(get: { model.scope }, set: { model.scope = $0; model.planTransform = nil })) {

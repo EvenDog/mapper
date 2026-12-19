@@ -553,3 +553,75 @@ final class ClosetRenderTests: XCTestCase {
         XCTAssertEqual(alone.rootNode.childNodes.filter { $0.name?.hasPrefix("room:") == true }.count, 3)
     }
 }
+
+final class RoomToolRenderTests: XCTestCase {
+
+    /// Draws the editor's plan (with or without room type colours) to a PNG. Set the environment variable
+    /// MAPPER_SAVE_PICTURES to a folder to keep the pictures for a look.
+    private func editorPlan(_ project: HouseProject, tints: Bool, name: String) throws -> Data {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 900, height: 640, bitsPerComponent: 8, bytesPerRow: 3600,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 640))
+        var options = PlanOptions(); options.showRoomTints = tints; options.showGrid = false
+        PlanRenderer(project: project).draw(in: ctx, transform: PlanTransform(scale: 70, offset: CGPoint(x: 400, y: 320)),
+                                            options: options, visible: CGRect(x: 0, y: 0, width: 900, height: 640))
+        return try keep(try XCTUnwrap(pngData(from: try XCTUnwrap(ctx.makeImage()))), name)
+    }
+
+    private func keep(_ data: Data, _ name: String) throws -> Data {
+        if let folder = ProcessInfo.processInfo.environment["MAPPER_SAVE_PICTURES"] {
+            try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+        }
+        return data
+    }
+
+    private func model3D(_ project: HouseProject, name: String) throws -> Data {
+        var view = SavedView(name: name, scope: .wholeHouse, mode: .dollhouse3D)
+        view.imageWidth = 900; view.imageHeight = 640
+        return try keep(try XCTUnwrap(pngData(from: ViewRenderer.image(project: project, textures: [:], view: view))), name)
+    }
+
+    func testSplitMergedAndOpenedRoomsDrawAndTypeColoursShow() throws {
+        var project = HouseProject(name: "Tools")
+        let living = project.addRectangularRoom(name: "Living Room", center: .zero, width: 6, depth: 4)
+        let whole = try editorPlan(project, tints: false, name: "tools-whole")
+        // Type colours change the picture only when they are switched on.
+        XCTAssertNotEqual(try editorPlan(project, tints: true, name: "tools-tint"), whole)
+
+        // Split with a bent line, and name the new part so it gets its own colour.
+        let newID = try XCTUnwrap(project.splitRoom(living, along: [Point2(1, 2), Point2(1, 0), Point2(3, 0)]))
+        project.floors[0].rooms[1].name = "Kitchen"
+        project.setRoomType(newID, to: .kitchen)
+        let split = try editorPlan(project, tints: true, name: "tools-split")
+        XCTAssertNotEqual(split, try editorPlan(project, tints: false, name: "tools-split-plain"))
+        _ = try model3D(project, name: "tools-split-3d")
+
+        // Open plan: still two rooms, and the two open edges between them are not built in the 3D model.
+        func builtWalls(_ project: HouseProject) -> Set<String> {
+            Set(SceneBuilder.scene(project: project, textures: [:], options: SceneOptions()).rootNode.childNodes
+                .filter { $0.name?.hasPrefix("room:") == true }
+                .flatMap { $0.childNodes.compactMap(\.name).filter { $0.hasPrefix("wall:") } })
+        }
+        var open = project
+        XCTAssertEqual(builtWalls(open).count, 10)                 // 6 walls round the L-shaped part + 4 round the corner part
+        XCTAssertTrue(open.openUpRooms(living, and: newID))
+        XCTAssertNotEqual(try editorPlan(open, tints: true, name: "tools-open"), split)
+        _ = try model3D(open, name: "tools-open-3d")
+        let openEdges = open.allRooms.flatMap(\.walls).filter(\.isOpenEdge)
+        XCTAssertEqual(openEdges.count, 4)                         // both stretches of the bent wall, on both sides
+        XCTAssertTrue(openEdges.allSatisfy { !builtWalls(open).contains("wall:\($0.id.uuidString)") })
+        XCTAssertEqual(open.allRooms.count, 2)
+        XCTAssertTrue(open.allRooms.allSatisfy(\.hasClosedPerimeter))
+
+        // One room: a single floor again.
+        XCTAssertTrue(project.mergeRooms(living, with: newID))
+        _ = try editorPlan(project, tints: true, name: "tools-merged")
+        _ = try model3D(project, name: "tools-merged-3d")
+        XCTAssertEqual(project.allRooms.count, 1)
+        // Splitting along a bent line and merging again leaves the plain rectangle: four walls, the whole floor.
+        XCTAssertEqual(project.allRooms[0].walls.count, 4)
+        XCTAssertEqual(project.allRooms[0].area, 24, accuracy: 1e-6)
+        // The two open-plan floors meet along the middle of the old wall with no gap or overlap.
+        XCTAssertEqual(open.allRooms.map(\.area).reduce(0, +), 24, accuracy: 1e-6)
+    }
+}

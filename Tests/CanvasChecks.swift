@@ -1,3 +1,5 @@
+import SceneKit
+
 extension PlanCanvasView {
     func checkCanvas() {
         let doc = model.document
@@ -441,12 +443,237 @@ extension PlanCanvasView {
         draw(bounds)
         print("Closets passed")
     }
+
+    /// Splitting a room by drawing a wall across it, dragging furniture into the other part, and joining rooms.
+    func checkRoomTools() {
+        let doc = model.document
+        let id = doc.project.addRectangularRoom(name: "Living Room", center: .zero, width: 6, depth: 4)
+        let sofa = doc.project.addFurniture(FurnitureCatalog.make("sofa", at: Point2(-1.5, 0)), toRoom: id)!
+        model.planTransform = PlanTransform(scale: 100, offset: CGPoint(x: 400, y: 400))
+        func event(_ type: NSEvent.EventType, _ world: Point2, clicks: Int = 1) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: convert(transform.toView(world), to: nil), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)!
+        }
+        func drawAcross() {
+            model.tool = .drawWall
+            mouseDown(with: event(.leftMouseDown, Point2(1, -2)))
+            mouseDown(with: event(.leftMouseDown, Point2(1, 2)))
+            mouseDown(with: event(.leftMouseDown, Point2(1, 2), clicks: 2))
+        }
+        // Answer "keep as one room": the wall is added as a partition and there is still one room.
+        var asked = 0
+        model.askAboutSplit = { _ in asked += 1; return .partition }
+        drawAcross()
+        precondition(asked == 1 && doc.project.allRooms.count == 1 && doc.project.room(id)!.walls.count == 5)
+        doc.project.deleteWall(doc.project.room(id)!.walls[4].id)
+        // Answer "cancel": nothing changes and the outline is still there to adjust.
+        model.askAboutSplit = { _ in .cancel }
+        drawAcross()
+        precondition(doc.project.allRooms.count == 1 && doc.project.room(id)!.walls.count == 4 && outline.count == 2)
+        cancelWallDrawing()
+        // Answer "split": two rooms, the new one selected, and the tool back to Select.
+        model.askAboutSplit = { name in precondition(name == "Living Room"); return .split }
+        drawAcross()
+        precondition(doc.project.allRooms.count == 2 && model.tool == .select && outline.isEmpty)
+        guard case .room(let newID) = model.selection, newID != id else { preconditionFailure("the new room should be selected") }
+        precondition(doc.project.room(id)!.furniture.count == 1 && doc.project.room(newID)!.furniture.isEmpty)
+        draw(bounds)
+        print("Splitting a room passed")
+
+        // Drag the sofa from the left room into the right one: it changes rooms and stays where it was dropped.
+        model.selection = .furniture(sofa)
+        mouseDown(with: event(.leftMouseDown, Point2(-1.5, 0)))
+        mouseDragged(with: event(.leftMouseDragged, Point2(0, 0)))
+        mouseDragged(with: event(.leftMouseDragged, Point2(2, 0.5)))
+        mouseUp(with: event(.leftMouseUp, Point2(2, 0.5)))
+        let moved = doc.project.room(newID)!.furniture.first!
+        precondition(doc.project.room(id)!.furniture.isEmpty && moved.id == sofa)
+        precondition(doc.project.room(newID)!.toWorld(moved.position).distance(to: Point2(2, 0.5)) < 0.05)
+        // A drag that stays in the same room does not change rooms.
+        mouseDown(with: event(.leftMouseDown, Point2(2, 0.5)))
+        mouseDragged(with: event(.leftMouseDragged, Point2(2.2, 0)))
+        mouseUp(with: event(.leftMouseUp, Point2(2.2, 0)))
+        precondition(doc.project.room(newID)!.furniture.count == 1)
+        print("Dragging furniture between rooms passed")
+
+        // Join the two rooms again: first as open plan (still two rooms), then, in a fresh pair, as one room.
+        let split = doc.project
+        model.askAboutMerge = { _, _ in .cancel }
+        model.joinRooms(id, with: newID)
+        precondition(doc.project == split)
+        model.askAboutMerge = { _, _ in .openPlan }
+        model.joinRooms(id, with: newID)
+        precondition(doc.project.allRooms.count == 2 && doc.project.room(id)!.walls.contains(where: \.isOpenEdge) && model.alert == nil)
+        draw(bounds)
+        doc.project = split
+        model.askAboutMerge = { _, _ in .oneRoom }
+        model.joinRooms(id, with: newID)
+        precondition(doc.project.allRooms.count == 1 && doc.project.room(id)!.furniture.count == 1 && model.selection == .room(id))
+        precondition(abs(doc.project.room(id)!.area - 24) < 1e-6)
+        // Room type colours are a layer that can be hidden; drawing works either way.
+        doc.project.setRoomType(id, to: .kitchen)
+        draw(bounds)
+        model.hiddenLayers.insert(.roomTints)
+        draw(bounds)
+        print("Joining rooms passed")
+    }
+}
+
+@MainActor
+private func checkExploration() {
+    let model = EditorModel(document: HouseDocument())
+    let room = model.document.project.addRectangularRoom(name: "Study", center: .zero, width: 6, depth: 4)
+    _ = model.document.project.addRectangularRoom(name: "Hall", center: Point2(5,0), width: 4, depth: 4)
+    _ = model.document.project.addFloor(name: "Upstairs", copyingLayoutOf: 0)
+    let marker = Device(name: "Desk lamp", entityID: "light.study", kind: .lamp,
+                        roomID: model.project.floors[1].rooms[0].id, position: .zero)
+    model.document.project.devices.append(marker)
+    let project = model.project
+    let nav = model.navigation3D
+    let driver = Scene3DView.Coordinator(model: model)
+    let canvas = ExplorationView(frame: CGRect(x: 0, y: 0, width: 900, height: 600))
+    canvas.driver = driver
+    driver.view = canvas
+    nav.driver = driver
+    driver.refresh()
+    nav.go(driver.framed(.orbit), record: false, animate: false)
+    let scene = canvas.scene!
+    precondition(scene.rootNode.childNode(withName: "device:\(marker.id)", recursively: false) == nil)
+    model.select(.wall(project.allRooms[0].walls[0].id))
+    driver.refresh()
+    precondition(canvas.scene === scene)
+    nav.setMeasuring(true)
+    nav.measure(.zero)
+    nav.measure(SIMD3(2,3,6))
+    precondition(nav.distance3D == 7 && scene.rootNode.childNodes.filter { $0.name == "tape" }.count == 3)
+    nav.setMeasuring(false)
+    precondition(scene.rootNode.childNodes.allSatisfy { $0.name != "tape" })
+    print("3D tape passed")
+    let initial = nav.pose
+    nav.snap(90, 20)
+    precondition(canvas.scene === scene && nav.pose.yaw == 90)
+    nav.history(back: true)
+    precondition(nav.pose == initial)
+    nav.history(back: false)
+    precondition(nav.pose.yaw == 90)
+    let anchor = SIMD3<Double>(1,0,2)
+    let before = nav.pose.eye
+    nav.zoom(2)
+    var zoom = initial
+    zoom.zoom(2, toward: anchor)
+    precondition(abs(zoom.eye.x - (initial.eye.x + anchor.x)/2) < 1e-6 && before != nav.pose.eye)
+    driver.choose(.iso)
+    precondition(canvas.pointOfView?.camera?.usesOrthographicProjection == true && canvas.scene === scene)
+    driver.focusRoom(room)
+    precondition(nav.pose.focus == room && scene.rootNode.childNodes.contains { $0.opacity < 0.2 })
+    driver.choose(.walk)
+    var pose = nav.pose
+    precondition(pose.eye.y == 1.6 && pose.center == pose.eye && pose.planPoint == .zero)
+    pose.walk(keys: ["w","d"], seconds: 1)
+    precondition(abs(pose.planPoint.length - 2.2) < 1e-6 && pose.eye.y == 1.6)
+    print("Camera history, anchored zoom, focus, isometric and walking passed")
+    driver.choose(.stack)
+    let levels = canvas.scene!.rootNode.childNodes.filter { $0.name?.hasPrefix("room:") == true }.map { $0.position.y }
+    precondition(levels.count == 4 && Set(levels).count == 2)
+    let markers = canvas.scene!.rootNode.childNodes.filter { $0.name == "device:\(marker.id)" }
+    precondition(markers.count == 1 && abs(markers[0].position.y - levels.max()! - marker.height) < 0.001)
+    driver.choose(.orbit)
+    let bases = canvas.scene!.rootNode.childNodes.flatMap(\.childNodes).filter { $0.name?.hasPrefix("base:") == true }
+    precondition(bases.count == 8 && bases.contains { $0.opacity == 1 })
+    nav.snap(0, 90)
+    precondition(bases.allSatisfy { $0.opacity == 0 })
+    nav.wallStyle = .low
+    precondition(bases.allSatisfy { $0.opacity == 1 && abs($0.scale.y * loweredWallHeight - 1.1) < 0.001 })
+    nav.wallStyle = .glass
+    precondition(bases.allSatisfy { $0.opacity == 0 })
+    precondition(model.project == project)
+    print("Exploded floors and dynamic cutaway passed")
+}
+
+extension PlanCanvasView {
+    func checkSplitStudio() {
+        let doc = model.document
+        let room = doc.project.addRectangularRoom(name: "Studio", center: .zero, width: 6, depth: 4)
+        let sofa = doc.project.addFurniture(FurnitureCatalog.make("sofa", at: .zero), toRoom: room)!
+        let lamp = Device(name: "Pendant", entityID: "light.pendant", kind: .ceilingLight,
+                          roomID: room, position: Point2(1,1))
+        doc.project.devices.append(lamp)
+        model.mode = .split
+        model.showPlan()
+        precondition(model.mode == .split && model.mode.showsPlan && model.mode.showsScene)
+        let nav = model.navigation3D
+        let driver = Scene3DView.Coordinator(model: model)
+        let canvas = ExplorationView(frame: CGRect(x: 0, y: 0, width: 340, height: 600))
+        driver.view = canvas
+        nav.driver = driver
+        driver.refresh()
+        nav.go(driver.framed(.orbit), record: false, animate: false)
+        let scene = canvas.scene!
+        let root = scene.rootNode
+        let original = model.project
+        let narrow = nav.pose
+        let oldSize = canvas.bounds.size
+        canvas.setFrameSize(CGSize(width: 700, height: 600))
+        driver.resize(from: oldSize)
+        precondition(nav.pose.distance < narrow.distance)
+        nav.zoom(1.5)
+        let manual = nav.pose
+        canvas.setFrameSize(oldSize)
+        driver.resize(from: CGSize(width: 700, height: 600))
+        precondition(nav.pose == manual)
+        let furniture = root.childNode(withName: "furniture:\(sofa)", recursively: true)!
+        let marker = root.childNode(withName: "device:\(lamp.id)", recursively: false)!
+        let sun = root.childNodes.compactMap(\.light).first { $0.type == .directional }!
+        let bulb = marker.childNodes.compactMap(\.light).first!
+        precondition(furniture.childNodes.first?.geometry?.firstMaterial?.lightingModel == .physicallyBased)
+        precondition(sun.intensity > 0 && bulb.intensity > 0 && canvas.pointOfView!.camera!.screenSpaceAmbientOcclusionIntensity > 0)
+        nav.lighting.hour = 22
+        nav.lighting.markers = false
+        precondition(sun.intensity == 0 && bulb.intensity > 0 && marker.geometry!.firstMaterial!.transparency == 0)
+        nav.lighting.lamps = 0
+        precondition(bulb.intensity == 0 && canvas.scene === scene && model.project == original)
+        print("Studio lighting and preview isolation passed")
+
+        model.planTransform = PlanTransform(scale: 100, offset: CGPoint(x: 400, y: 400))
+        func event(_ type: NSEvent.EventType, _ point: Point2) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: convert(transform.toView(point), to: nil), modifierFlags: [],
+                              timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        let undo = UndoManager()
+        model.undoManager = undo
+        undo.beginUndoGrouping()
+        mouseDown(with: event(.leftMouseDown, .zero))
+        mouseDragged(with: event(.leftMouseDragged, Point2(1,0)))
+        driver.refresh()
+        precondition(model.selection == .furniture(sofa) && canvas.scene === scene)
+        precondition(abs(furniture.position.x - 1) < 0.05)
+        mouseUp(with: event(.leftMouseUp, Point2(1,0)))
+        undo.endUndoGrouping()
+        driver.refresh()
+        precondition(model.movingItemIDs.isEmpty && undo.canUndo)
+        undo.undo()
+        driver.refresh()
+        precondition(model.project == original && !undo.canUndo)
+        nav.lighting.detailed = false
+        precondition(canvas.pointOfView!.camera!.screenSpaceAmbientOcclusionIntensity == 0)
+        print("Split live drag and shared undo passed")
+    }
 }
 
 @main struct Check {
     @MainActor static func main() {
+        checkExploration()
+        let split = PlanCanvasView(model: EditorModel(document: HouseDocument()))
+        split.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
+        split.checkSplitStudio()
         let model = EditorModel(document: HouseDocument())
-        for _ in 1...3 { model.importSampleScan() }
+        func accept(_ editor: EditorModel) {
+            guard let review = editor.scanReview else { preconditionFailure("Expected a scan preview") }
+            editor.commitScan(review, choices: review.initial)
+        }
+        model.importSampleScan()
+        precondition(model.scanReview != nil && model.project.allRooms.isEmpty && model.document.scans.isEmpty)
+        model.scanReview = nil
+        for _ in 1...3 { model.importSampleScan(); accept(model) }
         precondition(model.document.scans.count == 3)
         print("Three archives passed")
         // Sending a scan again after marking one more device on the phone adds just that device.
@@ -454,14 +681,59 @@ extension PlanCanvasView {
         var scan = SampleHouse.makeScan()
         let firstData = try! ScanImporter.encode(scan)
         house.importReceivedScan(scan, data: firstData)
+        accept(house)
         let roomsBefore = house.project.allRooms, devicesBefore = house.project.devices.count
         scan.rooms[0].devices = (scan.rooms[0].devices ?? []) + [ScanDevice(name: "New Lamp", kind: .lamp, position: Point3(0, 1, 0))]
         house.importReceivedScan(scan, data: try! ScanImporter.encode(scan))
+        accept(house)
         precondition(house.project.allRooms == roomsBefore && house.project.devices.count == devicesBefore + 1)
         precondition(house.document.scans.count == 2 && house.alert!.title.hasPrefix("Updated"))
         house.importReceivedScan(scan, data: try! ScanImporter.encode(scan))
         precondition(house.project.devices.count == devicesBefore + 1 && house.document.scans.count == 2 && house.alert!.title == "Already up to date")
+        let old = house.project.allRooms[0].furniture[0]
+        house.document.project.updateFurniture(old.id) { $0.name = "Custom desk"; $0.material = .metal }
+        scan.rooms[0].objects[0].transform[12] += 0.4
+        scan.rooms[0].objects.removeLast()
+        house.importReceivedScan(scan, data: try! ScanImporter.encode(scan))
+        let revision = house.scanReview!
+        precondition(revision.changes.count == 2 && revision.initial.selected.isEmpty)
+        var choices = revision.initial
+        choices.selected.insert(old.id)
+        house.commitScan(revision, choices: choices)
+        let changed = house.project.furniture(old.id)!
+        precondition(changed.name == "Custom desk" && changed.material == .metal && abs(changed.position.x-old.position.x-0.4) < 1e-6)
+        precondition(house.project.allRooms[0].furniture.count == roomsBefore[0].furniture.count)
+        let fresh = SampleHouse.makeScan()
+        house.importReceivedScan(fresh, data: try! ScanImporter.encode(fresh))
+        let comparison = house.scanReview!
+        var compare = comparison.initial
+        compare.comparing = house.project.allRooms[0].id
+        compare.selected = []
+        let beforeCompare = comparison.proposal(compare)
+        precondition(!beforeCompare.changed && beforeCompare.edits.contains { $0.id == old.id })
+        compare.selected = [old.id]
+        house.commitScan(comparison, choices: compare)
+        precondition(house.project.allRooms.count == 1 && house.project.furniture(old.id)?.name == "Custom desk")
+        print("Scan review, cancel and selective furniture update passed")
         print("Scan update passed")
+        let placement = EditorModel(document: HouseDocument())
+        let host = placement.document.project.addRectangularRoom(name: "Bedroom", center: .zero, width: 4, depth: 4)
+        let east = placement.project.room(host)!.walls[1]
+        _ = placement.document.project.addOpening(Opening(kind: .door, offset: 2, width: 0.81), toWall: east.id)
+        var closetScan = SampleHouse.makeScan()
+        closetScan.rooms[0].name = "Closet"
+        placement.importReceivedScan(closetScan, data: try! ScanImporter.encode(closetScan))
+        let closetReview = placement.scanReview!
+        let closet = closetReview.incoming[0].id
+        var options = closetReview.initial
+        let proposed = closetReview.proposal(options)
+        precondition(proposed.suggestedParents[closet] == host && proposed.matchDetails[closet] != nil)
+        options.parents[closet] = host
+        options.cleanup = true
+        placement.commitScan(closetReview, choices: options)
+        precondition(placement.project.room(closet)?.parentRoomID == host)
+        precondition(placement.project.wall(east.id)?.openings[0].linkedOpeningID != nil)
+        print("Door alignment and closet suggestion passed")
         let view = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         view.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         view.checkCanvas()
@@ -483,5 +755,8 @@ extension PlanCanvasView {
         let closets = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         closets.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         closets.checkClosets()
+        let roomTools = PlanCanvasView(model: EditorModel(document: HouseDocument()))
+        roomTools.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
+        roomTools.checkRoomTools()
     }
 }

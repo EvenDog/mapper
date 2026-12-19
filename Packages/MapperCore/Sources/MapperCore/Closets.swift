@@ -61,7 +61,7 @@ public extension HouseProject {
     mutating func addCloset(toWall wallID: UUID, at offset: Double, inside: Bool, walkIn: Bool) -> UUID? {
         guard let loc = wallLocation(wallID) else { return nil }
         let parent = floors[loc.path.floor].rooms[loc.path.room], host = parent.walls[loc.wall]
-        guard !host.isCurved, !host.isOpenEdge, host.length >= 0.6 else { return nil }
+        guard !host.isCurved, !host.isOpenEdge, host.railing != true, host.length >= 0.6 else { return nil }
 
         // Size: 5 ft × 2 ft for a reach-in closet, 6 ft × 5 ft for a walk-in, and never wider than the wall.
         let width = min(walkIn ? 1.83 : 1.52, host.length), depth = walkIn ? 1.52 : 0.61

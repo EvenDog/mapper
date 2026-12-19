@@ -45,6 +45,8 @@ public struct PlanOptions: Sendable {
     public var showAnnotations = true
     /// Rooms outside the scope are drawn faintly instead of being left out (used by the editor's single-room view).
     public var ghostOtherRooms = false
+    /// Lay each room type's colour faintly over its floor (kitchen orange, bedroom purple…). Off for exported pictures.
+    public var showRoomTints = false
     public init() {}
 }
 
@@ -87,6 +89,9 @@ public struct PlanRenderer {
             ctx.saveGState()
             if !inScope(room) { ctx.setAlpha(0.25) }
             drawFloor(ctx, t, room)
+            if options.showRoomTints, let type = room.resolvedType {
+                fillPolygon(ctx, room.floorPolygon.map { t.toView(room.toWorld($0)) }, type.tint.cgColor.copy(alpha: 0.16) ?? type.tint.cgColor)
+            }
             if options.showZones {
                 for zone in room.zoneList { drawZone(ctx, t, room, zone, selected: options.selection.contains(zone.id)) }
             }
@@ -392,6 +397,7 @@ public struct PlanRenderer {
 
         ctx.saveGState()
         if wall.isHidden { ctx.setAlpha(0.35) }
+        if wall.railing == true { ctx.setLineDash(phase: 0, lengths: [5, 3]); ctx.setAlpha(0.65) }
         fillPolygon(ctx, footprint, Self.wallCore)
         // Paint strips: a band of the interior colour on the room side, the exterior colour on the far side.
         let band = thickness * 0.3

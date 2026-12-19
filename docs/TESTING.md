@@ -153,6 +153,38 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
   closet by a corner; delete the room. In the list, open a room and click a door, a window, a
   device and an open edge; fold and unfold a group. Select a room made by a scan and set
   Belongs to.
+- **Scan review and architectural tools** — simulated captures exercise rigid rotation,
+  doorway linking and ambiguous matches, overlap rejection, cleanup, marker positioning and
+  upper-floor additions. Tests cover resizing shared rooms, geometry and dimension locks,
+  railing and half-wall geometry, selective furniture updates, independent comparisons,
+  cancelling a review, and a known 3D distance. The Mac scan sheet was rendered offscreen.
+  Try the workflow with real LiDAR captures, multiple identical doors and a rescan with changed
+  object IDs. Check Shift-dragging a corner, Option-dragging a shared wall and picking two
+  surfaces in Walkthrough by hand.
+- **Split editor and lighting** — offscreen checks drag furniture in the plan, verify its live
+  3D position before mouse-up, and undo the edit in one step. They also check automatic framing
+  versus manual zoom, daylight and lamp controls, marker visibility, material quality and that
+  lighting adjustments leave the house unchanged. Try dragging the divider, editing from both
+  sides, moving the sun and reopening the project in a running window.
+- **3D navigation** — offscreen checks cover camera history, cursor zoom, orthographic projection,
+  room focus, diagonal walking speed, floor separation, marker height, wall styles, scene reuse
+  during navigation and selection, and preserving the original house data. For a hands-on pass,
+  try the cube, trackpad zoom, double-clicking furniture, walking after using the inspector,
+  returning from an upstairs room, and restoring a favorite after reopening a project.
+- **Splitting and joining rooms, room types, furniture between rooms (after 0.6.0):** automated tests
+  (a straight, a bent and a corner-to-corner split, with areas, shared walls and doors checked; a
+  line that doesn't cross the room changing nothing; closets, zones and partitions shared out;
+  merging back to exactly the original room; merging rooms that only partly touch and are turned;
+  open plan with the two floors meeting; furniture changing rooms without moving; room types
+  guessed from names and setting floors), offscreen mouse checks (draw a wall across a room and
+  answer the question each of the three ways; drag a sofa into the other room; join as open plan
+  and as one room; hide the colour layer) and test pictures inspected by eye. The two question
+  boxes themselves were never shown: the checks answer in their place. Not clicked through in the
+  running app; undo is not covered.
+  To try by hand: Draw Walls from one wall of a room to the opposite wall and choose each answer;
+  rename the new room; drag a chair across into it; select a room → Join with a Neighbouring Room
+  and try both answers; change a room's Type and watch its icon, colour and floor; switch
+  Layers → Room Type Colours off.
 - **Dashboard controls at the picture's edge:** several controls pushed against the left or right
   edge used to land on top of each other; they now spread along the edge (automated test).
 - **Phone review screen:** the plan preview's label now follows the name field. Built and covered
@@ -169,12 +201,13 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
 - A stair opening is the staircase's whole rectangle, with no railing round it, and the stairs below are not shown through it.
 - The download's disk image (Mapper.dmg) is not itself notarized; the app inside it is.
 
-- Drawing a wall across an existing room adds a partition but does not split it into two rooms.
+- A room can't be split along a curved line, or from or to a curved wall. Merging removes doors and windows in the wall between the rooms without asking about each.
+- A room's type colour is only shown on the 2D plan in the editor, not in 3D, on exported plans or on the dashboard.
 - Dimensions appear for the selected item only; there are no permanent dimension lines you place yourself.
 
-- Each floor is drawn and exported on its own; there is no stacked 3D view of all floors together.
+- Exploded Floors is an editor preview. Exports still show a single floor or room.
 - Zone glows and the non-light device kinds (locks, sensors, thermostats…) have not been tried in a real Home Assistant.
-- Furniture can't be dragged from one room into another; delete and re-add instead.
+- Furniture can be dragged into another room on the same floor, but not to another floor.
 - No multi-select.
 - Walls shared for only part of their length are detected but the non-overlapping part may draw imperfectly.
 - Furniture is simple shapes. The catalogue is built so custom 3D models can be added, but there is no importer yet.

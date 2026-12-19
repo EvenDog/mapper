@@ -358,11 +358,11 @@ public extension Floor {
         for i in rooms.indices {
             for j in rooms.indices where j > i {
                 let ra = rooms[i], rb = rooms[j]
-                for wa in ra.walls where !wa.isCurved && !wa.isOpenEdge {       // (a curved wall or an open edge is never shared)
+                for wa in ra.walls where !wa.isCurved && !wa.isOpenEdge && wa.railing != true {       // (a curved wall or an open edge is never shared)
                     let a0 = ra.toWorld(wa.start), a1 = ra.toWorld(wa.end)
                     let dir = (a1 - a0).normalized
                     let outA = ra.outwardNormal(of: wa).rotated(by: ra.rotation)
-                    for wb in rb.walls where !wb.isCurved && !wb.isOpenEdge {
+                    for wb in rb.walls where !wb.isCurved && !wb.isOpenEdge && wb.railing != true {
                         let b0 = rb.toWorld(wb.start), b1 = rb.toWorld(wb.end)
                         guard abs((b1 - b0).normalized.cross(dir)) < 0.05 else { continue }   // not parallel
                         // How far B's face sits beyond A's face, measured outward from room A.

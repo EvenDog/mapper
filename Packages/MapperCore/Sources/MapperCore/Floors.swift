@@ -132,7 +132,7 @@ public extension HouseProject {
     mutating func splitWall(_ wallID: UUID, at offset: Double) -> UUID? {
         guard let loc = wallLocation(wallID) else { return nil }
         let wall = floors[loc.path.floor].rooms[loc.path.room].walls[loc.wall]
-        guard offset > 0.1, offset < wall.length - 0.1 else { return nil }
+        guard wall.geometryLocked != true, offset > 0.1, offset < wall.length - 0.1 else { return nil }
         // A split can't land in the middle of a door or window (5 cm of wall is kept either side of each).
         guard !wall.openings.contains(where: { abs(offset - $0.offset) < $0.width / 2 + 0.05 }) else { return nil }
         let corner = wall.point(at: offset)
@@ -175,7 +175,7 @@ public extension HouseProject {
         let room = floors[loc.path.floor].rooms[loc.path.room]
         var wall = room.walls[loc.wall]
         let chord = wall.chordLength, oldLength = wall.length
-        guard chord > 0.3 || abs(bulge) < 0.01 else { return false }
+        guard wall.geometryLocked != true, chord > 0.3 || abs(bulge) < 0.01 else { return false }
 
         if abs(bulge) < 0.01 {
             wall.bulge = nil

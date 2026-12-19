@@ -191,6 +191,7 @@ final class PlanCanvasView: NSView {
         options.showDevices = !hidden.contains(.devices)
         options.showZones = !hidden.contains(.zones)
         options.showRoomLabels = !hidden.contains(.roomLabels)
+        options.showRoomTints = !hidden.contains(.roomTints)
         options.showAnnotations = !hidden.contains(.annotations)
         options.showTraceImage = !hidden.contains(.tracingPicture)
         PlanRenderer(project: project, textures: model.document.textures).draw(in: ctx, transform: t, options: options, visible: bounds)
@@ -673,6 +674,11 @@ final class PlanCanvasView: NSView {
                         }
                     }
                 })?.id ?? rooms().first(where: { polygonContains($0.floorPolygon, $0.toLocal(corner)) })?.id
+                    // Starting on the room's side of a wall also means "a wall inside this room", so it can split the room.
+                    // (The outer side of a wall does not count: that is where a new room next door starts.)
+                    ?? rooms().first(where: { room in
+                        room.walls.contains { !$0.isOpenEdge && $0.distance(to: room.toLocal(corner)) < min(reach, $0.thickness / 2) }
+                    })?.id
             } else if outline.count >= 3, corner == outline[0] {
                 finishOutline(closed: true)
             } else {
@@ -769,7 +775,7 @@ final class PlanCanvasView: NSView {
         func handledAsGroup(_ item: Selection) -> Bool {
             if shift { model.toggleSelection(item); return true }
             guard model.selected.count > 1, model.selected.contains(item) else { return false }
-            model.beginDrag()
+            model.beginDrag(moving: model.selectionIDs)
             drag = .group(start: world, base: project, items: model.arrangeItems)
             return true
         }
@@ -777,11 +783,11 @@ final class PlanCanvasView: NSView {
         if let (room, item) = furnitureWithHandles {
             let h = handles(of: item, in: room, transform)
             if hypot(h.knob.x - point.x, h.knob.y - point.y) < 9 {
-                model.beginDrag(); drag = .rotateFurniture(item.id)
+                model.beginDrag(moving: [item.id]); drag = .rotateFurniture(item.id)
                 return
             }
             if let corner = h.corners.first(where: { hypot($0.at.x - point.x, $0.at.y - point.y) < 8 }) {
-                model.beginDrag(); drag = .resizeFurniture(item.id, sx: corner.sx, sy: corner.sy)
+                model.beginDrag(moving: [item.id]); drag = .resizeFurniture(item.id, sx: corner.sx, sy: corner.sy)
                 return
             }
         }
@@ -832,7 +838,7 @@ final class PlanCanvasView: NSView {
         // 2. Device markers.
         if let device = device(at: world, tolerance: reach * 1.4) {
             if handledAsGroup(.device(device.id)) { return }
-            model.select(.device(device.id)); model.beginDrag(); drag = .device(device.id)
+            model.select(.device(device.id)); model.beginDrag(moving: [device.id]); drag = .device(device.id)
             return
         }
         // 3. Doors and windows.
@@ -846,7 +852,7 @@ final class PlanCanvasView: NSView {
         // 4. Furniture.
         if let hit = furniture(at: world) {
             if handledAsGroup(.furniture(hit.item.id)) { return }
-            model.select(.furniture(hit.item.id)); model.beginDrag()
+            model.select(.furniture(hit.item.id)); model.beginDrag(moving: [hit.item.id])
             drag = .furniture(hit.item.id, grabOffset: hit.room.toLocal(world) - hit.item.position)
             return
         }
@@ -928,7 +934,7 @@ final class PlanCanvasView: NSView {
             model.drag { p in
                 guard let loc = p.wallLocation(id) else { return }
                 let room = p.floors[loc.path.floor].rooms[loc.path.room]
-                p.moveWall(id, by: (world - last).rotated(by: -room.rotation))
+                p.moveWall(id, by: (world - last).rotated(by: -room.rotation), includeNeighbors: !event.modifierFlags.contains(.option))
             }
             drag = .wall(id, lastWorld: world)
 
@@ -952,7 +958,14 @@ final class PlanCanvasView: NSView {
                     if abs(target.y - other.y) < 0.04 { target.y = other.y }
                 }
             }
-            model.drag { $0.moveCorner(inRoom: roomID, from: at, to: target) }
+            if event.modifierFlags.contains(.shift), room.rectangularSpans != nil {
+                let sides = room.walls.filter { min($0.start.distance(to: at), $0.end.distance(to: at)) < 0.02 }
+                var next = project
+                guard sides.count == 2, sides.allSatisfy({ next.moveWall($0.id, by: target - at) }) else { return }
+                model.drag { $0 = next }
+            } else {
+                model.drag { $0.moveCorner(inRoom: roomID, from: at, to: target) }
+            }
             drag = .corner(roomID: roomID, at: target)
 
         case .opening(let id):
@@ -1043,7 +1056,11 @@ final class PlanCanvasView: NSView {
     override func mouseUp(with event: NSEvent) {
         defer { drag = nil; needsDisplay = true }
         switch drag {
-        case .furniture: model.endDrag("Move Furniture")
+        case .furniture(let id, _):
+            // Dropped on another room's floor: it belongs to that room now.
+            let shown = Set(rooms().map(\.id))
+            if didMove { model.drag { $0.rehomeFurniture(id, among: shown) } }
+            model.endDrag("Move Furniture")
         case .device: model.endDrag("Move Device")
         case .room(let id, _):
             // A transient sliver of overlap while dragging must not resize a doorway.
@@ -1052,7 +1069,10 @@ final class PlanCanvasView: NSView {
         case .wall: model.endDrag("Move Wall")
         case .corner: model.endDrag("Move Corner")
         case .opening: model.endDrag("Move Opening")
-        case .group(_, _, let items): model.endDrag("Move \(items.count) Items")
+        case .group(_, _, let items):
+            let shown = Set(rooms().map(\.id))
+            if didMove { model.drag { p in for case .furniture(let id) in items { p.rehomeFurniture(id, among: shown) } } }
+            model.endDrag("Move \(items.count) Items")
         case .resizeFurniture: model.endDrag("Resize Furniture")
         case .rotateFurniture: model.endDrag("Rotate Furniture")
         case .zone: model.endDrag("Move Zone")
@@ -1158,6 +1178,20 @@ final class PlanCanvasView: NSView {
     /// otherwise open walls (joining the room they were started in, if any).
     private func finishOutline(closed: Bool) {
         let corners = outline, joining = closed ? nil : outlineRoomID
+        // A wall drawn from one side of a room right across to the other can split it into two rooms.
+        if let joining, let room = project.room(joining) {
+            let reach = max(0.08, 10 / transform.scale)        // within 10 screen points of a wall counts as on it
+            var trial = project
+            if trial.splitRoom(joining, along: corners, reach: reach) != nil {
+                switch model.askAboutSplit(room.name) {
+                case .split:
+                    if model.splitRoom(joining, along: corners, reach: reach) { cancelWallDrawing() }
+                    return
+                case .cancel: return             // leave the outline as it is, so the last corner can be changed
+                case .partition: break           // carry on and add the walls inside the one room
+                }
+            }
+        }
         var roomID: UUID?
         model.edit(closed ? "Draw Room" : "Draw Walls") { roomID = $0.addWalls(along: corners, closed: closed, joining: joining) }
         if let roomID {

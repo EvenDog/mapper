@@ -50,11 +50,9 @@ on your local network. Not yet tested from a real iPhone.
 **Adding a device later:** you don't rescan the room. On the phone, open the house, tap the
 lightbulb beside the room, tap the plan where the new device is, then **Send to Mac** again. When
 the Mac's house already has rooms from that scan, the prompt's button reads **Update** instead of
-**Add to**, and only what changed on the phone comes across: new devices are added, ones you
-moved, renamed or linked on the phone are updated, ones you deleted on the phone are removed, and
-any newly scanned rooms are added. Rooms you already had keep their walls, furniture and position
-exactly as you edited them on the Mac, and anything you deleted on the Mac stays deleted. One Undo
-(⌘Z) reverses the whole update. The same happens with **File → Import Scan…**.
+**Add to**. Review the proposed changes before applying them. You can accept individual
+device and furniture changes. Removals and edits to existing furniture start unticked.
+One Undo (⌘Z) reverses an accepted update. The same review opens from **File → Import Scan…**.
 
 Other ways:
 Use the share button on a house: **AirDrop** to the Mac, **Save to Files** (including iCloud
@@ -64,12 +62,11 @@ No account or cloud service of ours is involved.
 ## 3. Edit (Mac, "Mapper")
 
 Start from **File → New** (blank house you can draw by hand), **File → Import Scan…**, or
-**File → Load Sample House**. Importing a scan adds its rooms beside whatever is already there
-and tells you what it brought in.
+**File → Load Sample House**. Importing a scan opens a preview before changing your house.
 
 The window has three parts: the **list** of rooms, devices and dashboard views on the left, the
 **canvas** in the middle, and the **inspector** (details of whatever is selected) on the right.
-The switch at the top chooses **2D Plan**, **3D Model** or **Dashboard**; the menu beside it
+The switch at the top chooses **2D Plan**, **Split**, **3D Model** or **Dashboard**; the menu beside it
 chooses the whole house or one room. 2D and 3D show the same house — change one and the other follows.
 
 In the list, click the arrow beside a room to see everything in it, grouped by kind: **Doors**,
@@ -148,6 +145,106 @@ side instead, choose **Mapper → Settings… → General → Toolbar → Left**
   individual walls to see inside.
 - **Units** — feet and inches or metric; type either (`12' 6"`, `3.8m`).
 - **Undo / redo** — ⌘Z / ⇧⌘Z. **Saving** is automatic, like other Mac document apps.
+
+### Review a scan on the Mac
+
+Compare **Before** and **Preview**. A single compatible doorway can rotate and position a group
+of rooms against an existing wall. Multiple possible matches appear in the placement menu.
+Compare the plans, check the door width and choose a match, **Place beside house** or **Keep
+scan layout**. Rooms captured in one continuous run stay together. A matched doorway takes the
+existing door’s size and style. Automatic placement excludes matches that overlap the existing
+floor. An exterior door can look like an interior match, so check the result.
+
+**Clean up new walls and openings** joins nearly straight fragments, removes duplicate
+openings and straightens small errors in square corners. Squaring is limited to roughly 2°
+and 5 cm of movement. Cleanup skips rooms flagged as curved. Check for angled walls before
+accepting it. The review may suggest names from furniture or room proportions. For a likely
+closet, pick its parent under **Belongs to**. Check highlighted surfaces, unexpected overlaps,
+incomplete outlines, unmatched doors and conflicting heights. Rescan questionable areas or
+correct them in the editor.
+
+- **Sending the same scan again** compares device and furniture identifiers with the last
+  accepted file. The review can offer a measured size change for a rectangular room.
+  It keeps custom finishes, furniture names and existing room placement. Applying some
+  changes makes the received file the comparison point for the next update.
+- **Scanning an existing room from scratch** creates new identifiers. Import the single room,
+  choose **Use scan → Compare furniture** and pick the existing room. Turn the scan in 90°
+  steps if needed. Check each suggested change. Pairing uses furniture type and proximity,
+  so verify identical chairs and cabinets carefully. This mode updates furniture only.
+- **Cancel** leaves the house and scan archive alone. **Import** or **Apply Changes** records
+  the original scan and applies the preview as one edit.
+
+### Resize rooms and protect measurements
+
+Select a four-sided rectangular room and type **Inside width** or **Inside depth** in the
+inspector. The other side stays fixed. **Shift-drag** a rectangular corner to keep square
+angles. Drag a shared wall to resize adjoining rooms together. **Option-drag** the wall to
+move just one face. Furniture stays in place, so check its clearance after shrinking a room.
+
+Select a wall and turn on **Lock wall geometry** to protect its shape and size within the
+room. The room itself can still move. **Lock measured points** on a dimension line keeps its
+endpoints in place while letting you move the caption away from the wall.
+
+Use **Draw Walls** inside a room to draw a partition. For an unshared wall without openings,
+choose **Wall style** in the inspector for a half wall, railing or full wall. Adjust the
+height as needed. Railings cannot contain openings.
+
+In the 3D camera menu choose **Measure in 3D** and click two visible surfaces. The orange line
+shows straight-line distance including height. Click again to start another measurement or
+choose **Done**. Measurements are temporary and unavailable in Exploded Floors.
+
+### Edit in Split view
+
+Choose **Split** to put the plan on the left and the 3D model on the right. Drag the divider
+to give either view more space. Both use the same selection, floor or room, inspector and undo
+history. Place furniture or draw walls in the plan. To move furniture in 3D, turn on **Move**
+and drag it on the right. Turn **Move** off to orbit again.
+
+Zoom each pane independently with the pointer over it. In Split, the rail’s zoom buttons
+control the plan and **⌘0** fits both panes. Narrow 3D panes put the camera shortcuts in
+the cube menu.
+
+### Preview lighting and finishes
+
+Click the **sun** in the 3D pane. Pick Morning, Day, Sunset or Night, then adjust the time,
+sun direction and interior brightness. The preview simulates a 6 a.m. sunrise and 6 p.m.
+sunset. It does not use your location, date or live device states. Furniture lamps and light
+devices illuminate nearby surfaces. Hide the device markers for a clear view of the room.
+To change the actual floor or furniture finish, select it and use the inspector.
+
+Turn off **Detailed materials and contact shadows** for a lighter rendering workload.
+Lighting settings belong to this editor window. They do not change the house file, plan
+exports or dashboard pictures.
+
+### Explore in 3D
+
+Open **3D Model**. The menu at the top left of the canvas starts in **Dollhouse**.
+
+- **Dollhouse** — drag to orbit, Option-drag to pan, and pinch or scroll to zoom toward
+  the pointer. Turn **Move** off to navigate. Click the cube's Top, Front or Right face to
+  line up a view, or use its arrows for quarter turns. The house button frames the current scope.
+- **Room focus** — double-click a floor or wall, or choose **Focus Room** in the menu.
+  Other rooms fade. Double-click furniture to orbit around that piece. **Return to Floor**
+  clears the focus. The title bar's **Showing** menu still controls which rooms are loaded.
+- **Isometric** — starts at an equal-angle view with parallel lines kept parallel.
+  Drag to change the angle while keeping the parallel projection.
+- **Walkthrough** — starts 1.6 m above the floor in the selected room if possible.
+  Drag to look around. Use W/S to move forward and back, A/D to step sideways, and Esc to
+  exit. Click the canvas to regain keyboard focus after using the inspector. You can pass
+  through walls or furniture. Use **Showing** to change floors.
+- **Exploded Floors** — available with two or more floors. All floors appear together,
+  with extra space between them. Double-click a room to visit it. Move and dashboard camera
+  capture are unavailable here and in Walkthrough.
+
+Click the minimap to move the camera target or your walking position. Its arrow shows the
+view direction. The map button hides it. Use the back and forward arrows to revisit cameras.
+The star saves named cameras on this Mac for the current project and floor or room.
+Dashboard pictures still use their own framing and perspective.
+
+The layers button beside the camera menu offers **Smart** (fade nearby facing walls down
+to a base strip), **Glass** (see through walls), **Cut height** (adjustable solid wall
+outlines) and **Full**. Walkthrough uses full walls. Individually hidden walls stay low.
+Hide ceilings for a clear view from above.
 
 ### Floors
 
@@ -279,6 +376,49 @@ wall is built: that side is an **open edge**. Any wall can be made one: select i
 picked from the **Walls** group in the list) and turn on **No wall here (open edge)** in the
 inspector. The room's floor still ends there, but nothing is built, which also suits two open-plan
 rooms that run into each other.
+
+### Splitting and joining rooms
+
+**To split a room in two**, choose **Draw Walls**, click on one of the room's walls, click any
+corners you want along the way, and finish on another of its walls (double-click the last point).
+Because the wall runs right across the room, Mapper asks:
+
+- **Split into Two Rooms** makes two rooms. The bigger part keeps the name and dashboard views; the
+  other is named with a number ("Living Room 2") and is selected so you can rename it. Furniture,
+  devices, zones, doors, windows and closets stay on the side they are on.
+- **Keep as One Room** adds the wall as a partition inside the one room, as before.
+
+A split can't start or end inside a door or window, or on a curved wall.
+
+**To join two rooms**, select one, and in the inspector choose **Join with a Neighbouring Room** and
+pick the other. Mapper asks:
+
+- **Make One Room** removes the wall between them. The room you started from keeps its name and
+  floor and takes in the other's furniture, devices, zones and closets. If the rooms only touch
+  along part of a wall, the rest of that wall stays.
+- **Keep Two Rooms, No Wall** leaves both rooms with their own names and floors but builds no wall
+  between them (open plan). Each floor is carried on to the middle of where the wall was.
+
+Either way, doors and windows in the wall between them are removed.
+
+### Room types
+
+Each room has a **Type** in the inspector: Living Room, Kitchen, Dining Room, Bedroom, Bathroom,
+Hallway / Entry, Office, Laundry, Garage, Utility / Storage or Porch / Patio. Left on **Automatic**,
+the type is read from the room's name ("Main Bathroom" is a bathroom, "Bedroom 2" a bedroom). The
+type gives the room:
+
+- its icon in the list on the left;
+- a faint colour over its floor on the 2D plan (switch it off with **Layers → Room Type Colours**;
+  it is never on exported pictures or the dashboard);
+- that type's usual floor, the first time you choose a type, if you haven't changed the room's
+  floor yourself (tile for a kitchen or bathroom, carpet for a bedroom, concrete for a garage).
+
+### Moving furniture between rooms
+
+Drag a piece of furniture (or a selected group) onto another room's floor and let go: it now
+belongs to that room, with any devices attached to it. In a one-room view it can only be dropped
+in that room or its closets.
 
 ### Stairs between floors
 

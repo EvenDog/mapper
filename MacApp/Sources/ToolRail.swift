@@ -23,7 +23,7 @@ struct ToolRail: View {
     @State private var showFurnitureGallery = false
     @State private var showDeviceGallery = false
 
-    private var isPlan: Bool { model.mode == .plan }
+    private var isPlan: Bool { model.mode.showsPlan }
 
     var body: some View {
         // AnyLayout lets one piece of code lay its contents out as a row or as a column.
@@ -42,7 +42,8 @@ struct ToolRail: View {
                 if isPlan {
                     group { planViewOptions }
                     separator
-                } else if model.mode == .model3D {
+                }
+                if model.mode.showsScene {
                     group { model3DViewOptions }
                     separator
                 }
@@ -181,21 +182,24 @@ struct ToolRail: View {
             Divider()
             Button("Show Everything") { model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty)
         } label: { RailIcon(systemImage: "square.3.layers.3d", isActive: !model.hiddenLayers.isEmpty) }
-            .railMenu(help: "Layers: show or hide furniture, devices, zones, names, labels and the tracing picture")
+            .railMenu(help: "Layers: show or hide furniture, devices, zones, names, room type colours, labels and the tracing picture")
     }
 
     @ViewBuilder private var model3DViewOptions: some View {
         RailButton(title: "Move: when on, dragging moves furniture instead of orbiting the camera", systemImage: "hand.draw", isActive: model.moveIn3D) { model.moveIn3D.toggle() }
+            .disabled(model.explorationMode == .walk || model.explorationMode == .stack)
         RailButton(title: "Cutaway: lower the walls that block the view", systemImage: "square.3.layers.3d.down.right", isActive: model.cutaway) { model.cutaway.toggle() }
+            .disabled(model.explorationMode == .walk)
         RailButton(title: "Ceilings: show or hide ceilings", systemImage: "rectangle.tophalf.inset.filled", isActive: model.showCeilings) { model.showCeilings.toggle() }
         RailButton(title: "Save this camera angle as a dashboard view", systemImage: "camera") { model.addView(scope: model.scope, mode: .dollhouse3D) }
+            .disabled(model.explorationMode == .walk || model.explorationMode == .stack)
     }
 
     @ViewBuilder private var zoomButtons: some View {
-        RailButton(title: "Zoom Out", systemImage: "minus.magnifyingglass") { model.zoomPlan?(0.8) }
-            .disabled(!isPlan)
-        RailButton(title: "Zoom In", systemImage: "plus.magnifyingglass") { model.zoomPlan?(1.25) }
-            .disabled(!isPlan)
+        RailButton(title: "Zoom Out", systemImage: "minus.magnifyingglass") { if isPlan { model.zoomPlan?(0.8) } else { model.navigation3D.zoom(0.8) } }
+            .disabled(model.mode == .dashboard)
+        RailButton(title: "Zoom In", systemImage: "plus.magnifyingglass") { if isPlan { model.zoomPlan?(1.25) } else { model.navigation3D.zoom(1.25) } }
+            .disabled(model.mode == .dashboard)
         RailButton(title: "Zoom to Fit (⌘0)", systemImage: "arrow.up.left.and.arrow.down.right") { model.planTransform = nil; model.resetCamera3D.toggle() }
             .disabled(model.mode == .dashboard)
     }
