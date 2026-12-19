@@ -139,6 +139,20 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
   Again; undo each step. Opening → Wall Niche on a wall shared by two rooms, and check the other
   room is untouched. Put stairs on the first floor of a two-floor house and look at the upper
   floor in 3D.
+- **Closets, open edges and the grouped room list (0.6.0):** automated tests (a closet inside
+  the room and one behind the wall: size, position, door, shared door through both wall faces,
+  floor areas; a corner closet and one as wide as the wall borrowing the room's walls; closets
+  moving, being copied and deleted with their room; a room becoming a closet and back; old house
+  files still opening; in 3D, the right walls built, the room's floor leaving out an inside
+  closet's patch, and a one-room view including its closets), an offscreen mouse check (click a
+  wall with each closet tool, click empty space, drag a room and see its closets follow) and test
+  pictures of the plan, the 3D view and the list inspected by eye. Not clicked through in the
+  running app; undo is not covered.
+  To try by hand: Closet tool → Inside the room → Reach-In, click the middle of a wall and then
+  near a corner; Behind a wall → Walk-In; drag the room and check the closets follow; resize a
+  closet by a corner; delete the room. In the list, open a room and click a door, a window, a
+  device and an open edge; fold and unfold a group. Select a room made by a scan and set
+  Belongs to.
 - **Dashboard controls at the picture's edge:** several controls pushed against the left or right
   edge used to land on top of each other; they now spread along the edge (automated test).
 - **Phone review screen:** the plan preview's label now follows the name field. Built and covered
@@ -149,6 +163,9 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
 - A curved wall between two rooms is drawn by its own room at full thickness and is not shared, so its doors are not copied to the neighbour.
 - Doors and windows in a curved wall are flat. A wall cannot bend further than a half circle.
 - A niche is always half the wall deep.
+- A closet built inside a room is drawn on top of that room's floor: furniture or zones of the room that lie under it are hidden, not moved. Nothing stops a closet behind a wall from overlapping a neighbouring room.
+- A closet cannot have a closet of its own, and cannot go against a curved wall.
+- Mapper 0.5.0 and earlier open a house with closets but show each closet as an ordinary room, and build walls on open edges.
 - A stair opening is the staircase's whole rectangle, with no railing round it, and the stairs below are not shown through it.
 - The download's disk image (Mapper.dmg) is not itself notarized; the app inside it is.
 

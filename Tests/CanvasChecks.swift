@@ -403,6 +403,44 @@ extension PlanCanvasView {
         // (Undo is not checked here: the undo manager belongs to the real document window, which this offscreen check has none of.)
         print("Curving a wall passed")
     }
+
+    /// Adding closets with the closet tool, and dragging a room with its closets.
+    func checkClosets() {
+        let doc = model.document
+        let id = doc.project.addRectangularRoom(name: "Bedroom", center: .zero, width: 4, depth: 3)
+        model.planTransform = PlanTransform(scale: 100, offset: CGPoint(x: 400, y: 400))
+        func event(_ type: NSEvent.EventType, _ world: Point2) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: convert(transform.toView(world), to: nil), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        // Click the bottom wall with "closet inside the room": a closet appears inside, selected, and the tool goes back to Select.
+        model.tool = .addCloset(inside: true, walkIn: false)
+        mouseDown(with: event(.leftMouseDown, Point2(0, -1.5))); mouseUp(with: event(.leftMouseUp, Point2(0, -1.5)))
+        let closets = doc.project.closets(of: id)
+        precondition(closets.count == 1 && doc.project.closetIsInside(closets[0]) && model.selection == .room(closets[0].id) && model.tool == .select)
+        // Click the top wall with "walk-in closet behind the wall".
+        model.tool = .addCloset(inside: false, walkIn: true)
+        mouseDown(with: event(.leftMouseDown, Point2(0, 1.5))); mouseUp(with: event(.leftMouseUp, Point2(0, 1.5)))
+        precondition(doc.project.closets(of: id).count == 2 && !doc.project.closetIsInside(doc.project.closets(of: id)[1]))
+        // Clicking empty space does nothing and keeps the tool.
+        model.tool = .addCloset(inside: true, walkIn: false)
+        mouseDown(with: event(.leftMouseDown, Point2(3.5, 3.5))); mouseUp(with: event(.leftMouseUp, Point2(3.5, 3.5)))
+        precondition(doc.project.closets(of: id).count == 2 && model.alert == nil)
+        model.tool = .select
+        // Drag the bedroom one metre to the right: both closets go with it.
+        let before = doc.project.closets(of: id).map(\.origin)
+        model.selection = .room(id)
+        mouseDown(with: event(.leftMouseDown, Point2(1, 0.5)))
+        mouseDragged(with: event(.leftMouseDragged, Point2(1.5, 0.5)))
+        mouseDragged(with: event(.leftMouseDragged, Point2(2, 0.5)))
+        mouseUp(with: event(.leftMouseUp, Point2(2, 0.5)))
+        let after = doc.project.closets(of: id).map(\.origin)
+        precondition(abs(doc.project.room(id)!.origin.x - 1) < 0.01)
+        precondition(zip(before, after).allSatisfy { abs($1.x - $0.x - 1) < 0.01 && abs($1.y - $0.y) < 0.01 })
+        // The closet behind the wall still shares its door with the bedroom.
+        precondition(doc.project.room(id)!.walls[2].openings.first?.linkedOpeningID != nil)
+        draw(bounds)
+        print("Closets passed")
+    }
 }
 
 @main struct Check {
@@ -442,5 +480,8 @@ extension PlanCanvasView {
         let library = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         library.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         library.checkLibraryAndCurves()
+        let closets = PlanCanvasView(model: EditorModel(document: HouseDocument()))
+        closets.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
+        closets.checkClosets()
     }
 }

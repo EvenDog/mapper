@@ -93,8 +93,10 @@ public extension HouseProject {
         return room.id
     }
 
-    /// Deletes a room. Its devices are kept but become "unassigned" so their entity mappings are not lost.
+    /// Deletes a room, and its closets with it. Its devices are kept but become "unassigned" so their
+    /// entity mappings are not lost.
     mutating func deleteRoom(_ roomID: UUID) {
+        for closet in closets(of: roomID) { deleteRoom(closet.id) }
         guard let p = roomPath(roomID) else { return }
         let furnitureIDs = Set(floors[p.floor].rooms[p.room].furniture.map(\.id))
         for opening in floors[p.floor].rooms[p.room].walls.flatMap(\.openings) {
@@ -128,6 +130,12 @@ public extension HouseProject {
         // The copy's zones follow nothing until they are linked again, like duplicated devices.
         copy.zoneList = copy.zoneList.map { var zone = $0; zone.id = UUID(); zone.entityID = ""; return zone }
         floors[p.floor].rooms.append(copy)
+        // The room's closets are copied along with it and belong to the copy.
+        for closet in closets(of: roomID) {
+            guard let closetCopy = duplicateRoom(closet.id), let c = roomPath(closetCopy) else { continue }
+            floors[c.floor].rooms[c.room].name = closet.name
+            floors[c.floor].rooms[c.room].parentRoomID = copy.id
+        }
         return copy.id
     }
 
@@ -152,7 +160,8 @@ public extension HouseProject {
             let a0 = moving.toWorld(wa.start), a1 = moving.toWorld(wa.end)
             let dir = (a1 - a0).normalized
             let outA = moving.outwardNormal(of: wa).rotated(by: moving.rotation)
-            for other in floor.rooms where other.id != roomID {
+            // (A room's own closets move with it, so they are not something to snap against.)
+            for other in floor.rooms where other.id != roomID && other.parentRoomID != roomID {
                 for wb in other.walls {
                     let b0 = other.toWorld(wb.start), b1 = other.toWorld(wb.end)
                     guard abs((b1 - b0).normalized.cross(dir)) < 0.05 else { continue }

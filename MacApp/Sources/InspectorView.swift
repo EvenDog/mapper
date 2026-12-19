@@ -52,8 +52,8 @@ struct InspectorView: View {
                 Text("Feet & inches").tag(UnitSystem.imperial)
                 Text("Metric").tag(UnitSystem.metric)
             }
-            LabeledContent("Rooms", value: "\(project.allRooms.count)")
-            LabeledContent("Floor area", value: LengthFormatter.area(project.allRooms.map(\.area).reduce(0, +), units: units))
+            LabeledContent("Rooms", value: "\(project.allRooms.filter { !$0.isCloset }.count)")
+            LabeledContent("Floor area", value: LengthFormatter.area(project.totalFloorArea, units: units))
         }
         Section("Floors") {
             ForEach(Array(project.floors.enumerated()), id: \.element.id) { index, floor in
@@ -109,15 +109,53 @@ struct InspectorView: View {
             let before = p.floors[path.floor].rooms[path.room]
             change(&p.floors[path.floor].rooms[path.room])
             let after = p.floors[path.floor].rooms[path.room]
-            if before.origin != after.origin || before.rotation != after.rotation { p.alignOpenings(inRoom: id) }
+            if before.origin != after.origin || before.rotation != after.rotation {
+                p.alignOpenings(inRoom: id)
+                p.carryClosets(ofRoom: id, movedFrom: before)
+            }
         }
     }
 
     @ViewBuilder private func roomSection(_ room: Room) -> some View {
-        Section("Room") {
+        let closets = project.closets(of: room.id)
+        Section(room.isCloset ? "Closet" : "Room") {
             NameField(label: "Name", value: room.name) { name in editRoom(room.id, "Rename Room") { $0.name = name } }
-            LabeledContent("Floor area", value: LengthFormatter.area(room.area, units: units))
+            LabeledContent("Floor area", value: LengthFormatter.area(project.floorArea(of: room), units: units))
+            if closets.contains(where: { !project.closetIsInside($0) }) {
+                Text("Includes its closets.").font(.caption).foregroundStyle(.secondary)
+            }
             if room.scanRoomID != nil { Label("Imported from a scan", systemImage: "camera.metering.matrix").font(.callout).foregroundStyle(.secondary) }
+            // A closet is a room that belongs to another room. (A room that has closets of its own can't become one.)
+            if closets.isEmpty, let path = project.roomPath(room.id) {
+                Picker("Belongs to", selection: Binding(get: { room.parentRoomID }, set: { new in
+                    model.edit(new == nil ? "Make It a Room" : "Make It a Closet") { $0.setParent(ofRoom: room.id, to: new) }
+                })) {
+                    Text("Nothing (its own room)").tag(UUID?.none)
+                    ForEach(project.floors[path.floor].rooms.filter { !$0.isCloset && $0.id != room.id }) { Text("\($0.name) (as its closet)").tag(Optional($0.id)) }
+                }
+                Text(room.isCloset
+                     ? "A closet is listed under its room, moves and is deleted with it, and its floor area counts as part of that room."
+                     : "Choose a room here to turn this one into that room’s closet.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if !room.isCloset {
+            Section("Closets") {
+                ForEach(closets) { closet in
+                    Button(closet.name) { model.select(.room(closet.id)) }.buttonStyle(.link)
+                }
+                Menu("Add a Closet") {
+                    Section("Inside the room") {
+                        Button("Reach-In Closet") { model.tool = .addCloset(inside: true, walkIn: false); model.mode = .plan }
+                        Button("Walk-In Closet") { model.tool = .addCloset(inside: true, walkIn: true); model.mode = .plan }
+                    }
+                    Section("Behind a wall") {
+                        Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false); model.mode = .plan }
+                        Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true); model.mode = .plan }
+                    }
+                }
+                Text("Choose a kind, then click the wall it goes against.").font(.caption).foregroundStyle(.secondary)
+            }
         }
         Section("Position (alignment)") {
             LengthField(label: "X", metres: room.origin.x, units: units) { v in editRoom(room.id, "Move Room") { $0.origin.x = v } }
@@ -129,9 +167,11 @@ struct InspectorView: View {
                 Button("Snap to Neighbour") {
                     model.edit("Snap Room") { p in
                         guard let path = p.roomPath(room.id) else { return }
+                        let before = p.floors[path.floor].rooms[path.room]
                         // A wider reach than while dragging: this is an explicit "pull it together" request.
                         p.floors[path.floor].rooms[path.room].origin = p.floors[path.floor].rooms[path.room].origin + p.snapAdjustment(forRoom: room.id, tolerance: 1.0)
                         p.alignOpenings(inRoom: room.id)
+                        p.carryClosets(ofRoom: room.id, movedFrom: before)
                     }
                 }
             }
@@ -176,6 +216,18 @@ struct InspectorView: View {
 
     @ViewBuilder private func wallSection(_ wall: Wall) -> some View {
         let shared = project.sharedPartner(ofWall: wall.id)
+        Section("Open edge") {
+            // An open edge keeps the room's outline but builds no wall: where a closet uses its room's wall, or between two open-plan rooms.
+            Toggle("No wall here (open edge)", isOn: Binding(get: { wall.isOpenEdge }, set: { new in
+                model.edit(new ? "Remove the Wall Here" : "Build a Wall Here") { $0.updateWall(wall.id) { $0.openEdge = new ? true : nil } }
+            }))
+            .disabled(!wall.isOpenEdge && !wall.openings.isEmpty)
+            Text(wall.isOpenEdge ? "The room’s floor ends here, but there is no wall. Turn this off to build one."
+                 : wall.openings.isEmpty ? "Turn this on where two spaces run into each other with no wall between."
+                 : "Take the doors and windows off this wall before removing it.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if !wall.isOpenEdge {
         Section("Wall") {
             LengthField(label: "Length", metres: wall.length, units: units) { v in model.edit("Change Wall Length") { $0.setWallLength(wall.id, to: v) } }
             LengthField(label: "Height", metres: wall.height, units: units) { v in model.edit("Change Wall Height") { $0.updateWall(wall.id) { $0.height = max(0.3, v) } } }
@@ -227,6 +279,7 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                     Button(kind.label) { model.addOpening(kind: kind, toWall: wall.id) }
                 }
             }
+        }
         }
         Section { Button("Delete Wall", role: .destructive) { model.deleteSelection() } }
     }

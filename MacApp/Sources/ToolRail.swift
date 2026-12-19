@@ -95,6 +95,18 @@ struct ToolRail: View {
             Button("Wall Niche (Recess)") { model.tool = .addOpening(.opening, .niche) }
         } label: { RailIcon(systemImage: "rectangle.portrait.split.2x1", isActive: isAdding(.opening)) }
             .railMenu(help: "Opening with no door: choose plain or arched, then click a wall")
+        // A closet belongs to a room: pick where it is built, then click the wall it goes against.
+        Menu {
+            Section("Inside the room") {
+                Button("Reach-In Closet") { model.tool = .addCloset(inside: true, walkIn: false) }
+                Button("Walk-In Closet") { model.tool = .addCloset(inside: true, walkIn: true) }
+            }
+            Section("Behind a wall") {
+                Button("Reach-In Closet") { model.tool = .addCloset(inside: false, walkIn: false) }
+                Button("Walk-In Closet") { model.tool = .addCloset(inside: false, walkIn: true) }
+            }
+        } label: { RailIcon(systemImage: "cabinet", isActive: isAddingCloset) }
+            .railMenu(help: "Closet: choose inside the room or behind a wall, then click the wall")
         RailButton(title: "Zone: outline an area of floor that lights up on the dashboard while a light or sensor is on", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) { model.tool = .drawZone }
         RailButton(title: "Tape Measure: click two points to read the distance", systemImage: "ruler", isActive: model.tool == .measure) { model.tool = .measure }
         RailButton(title: "Dimension Line: click two points to leave a measurement on the plan", systemImage: "arrow.left.and.line.vertical.and.arrow.right", isActive: model.tool == .drawDimension) { model.tool = .drawDimension }
@@ -217,6 +229,7 @@ struct ToolRail: View {
         if case .addOpening(let current, _) = model.tool { return current == kind }
         return false
     }
+    private var isAddingCloset: Bool { if case .addCloset = model.tool { true } else { false } }
     private var isAddingFurniture: Bool { if case .addFurniture = model.tool { true } else { false } }
     private var isAddingDevice: Bool { if case .addDevice = model.tool { true } else { false } }
 

@@ -124,7 +124,7 @@ struct ContentView: View {
                 let project = document.project, hasFloors = project.floors.count > 1
                 ForEach(Array(project.floors.enumerated()), id: \.element.id) { index, floor in
                     Text(hasFloors ? floor.name : "Whole House").tag(project.scope(forFloor: index))
-                    ForEach(floor.rooms) { Text(hasFloors ? "    \($0.name)" : $0.name).tag(ViewScope.room($0.id)) }
+                    ForEach(floor.rooms.filter { !$0.isCloset }) { Text(hasFloors ? "    \($0.name)" : $0.name).tag(ViewScope.room($0.id)) }
                 }
             }
             .help("Choose the floor, or a single room, to show")

@@ -50,7 +50,7 @@ public enum SceneBuilder {
         let stairsGoingUp = floorIndex + 1 < project.floors.count ? project.stairOpenings(fromFloor: floorIndex) : []
 
         for room in floor.rooms {
-            if case .room(let id) = options.scope, room.id != id { continue }
+            guard project.scopeShows(options.scope, room) else { continue }      // (a room view shows its closets too)
             let roomNode = SCNNode()
             roomNode.name = "room:\(room.id.uuidString)"
             // Each floor is drawn on its own, standing on the ground, so its height in the house is not used.
@@ -59,18 +59,20 @@ public enum SceneBuilder {
             scene.rootNode.addChildNode(roomNode)
 
             // Stairs coming up from the floor below need an opening in this floor; stairs going up need one in the ceiling.
+            // A closet built inside this room has its own floor and ceiling, so this room's leave that patch out.
+            let closetPatches = project.insideClosetOutlines(of: room)
             if let floorNode = floorNode(room: room, project: project, textures: textures, y: 0, isCeiling: false,
-                                         holes: stairsFromBelow.map { $0.map(room.toLocal) }) {
+                                         holes: stairsFromBelow.map { $0.map(room.toLocal) } + closetPatches) {
                 roomNode.addChildNode(floorNode)
             }
             if options.showCeilings, let ceiling = floorNode(room: room, project: project, textures: textures,
                                                              y: room.walls.map(\.height).max() ?? 2.44, isCeiling: true,
-                                                             holes: stairsGoingUp.map { $0.map(room.toLocal) }) {
+                                                             holes: stairsGoingUp.map { $0.map(room.toLocal) } + closetPatches) {
                 roomNode.addChildNode(ceiling)
             }
             // A curved wall is built as a row of short straight pieces ("facets"); `faceted` is the room made of those.
             let faceted = room.faceted
-            for original in room.walls {
+            for original in room.walls where !original.isOpenEdge {      // (no wall is built on an open edge)
                 let wall = project.wallForRendering(original, scope: options.scope, pairs: shared)
                 for facet in wall.facets() {
                     roomNode.addChildNode(wallNode(room: faceted, wall: facet, sharedGap: sharedGap[wall.id],
@@ -86,7 +88,7 @@ public enum SceneBuilder {
         if options.showDeviceMarkers {
             for device in project.devices {
                 guard let p = project.worldPosition(of: device) else { continue }
-                if case .room(let id) = options.scope, project.deviceRoomID(device) != id { continue }
+                if options.scope.isRoom, !(project.deviceRoomID(device).flatMap { project.room($0) }.map { project.scopeShows(options.scope, $0) } ?? false) { continue }
                 let ball = SCNSphere(radius: options.selection.contains(device.id) ? 0.13 : 0.1)
                 let m = SCNMaterial()
                 m.lightingModel = .constant              // constant = ignores lights, always this exact colour

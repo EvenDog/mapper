@@ -233,7 +233,7 @@ struct ViewInspector: View {
                 let hasFloors = project.floors.count > 1
                 ForEach(Array(project.floors.enumerated()), id: \.element.id) { index, floor in
                     Text(hasFloors ? floor.name : "Whole house").tag(project.scope(forFloor: index))
-                    ForEach(floor.rooms) { Text(hasFloors ? "    \($0.name)" : $0.name).tag(ViewScope.room($0.id)) }
+                    ForEach(floor.rooms.filter { !$0.isCloset }) { Text(hasFloors ? "    \($0.name)" : $0.name).tag(ViewScope.room($0.id)) }
                 }
             }
             Picker("Style", selection: Binding(get: { view.mode }, set: { new in edit("Change View Style") { $0.mode = new; $0.controlOffsets = [:] } })) {
@@ -258,7 +258,7 @@ struct ViewInspector: View {
                 let rooms = project.rooms(in: view.scope)
                 DisclosureGroup("Hide individual walls (\(view.hiddenWallIDs.count))") {
                     ForEach(rooms) { room in
-                        ForEach(Array(room.walls.enumerated()), id: \.element.id) { index, wall in
+                        ForEach(Array(room.walls.enumerated()).filter { !$0.element.isOpenEdge }, id: \.element.id) { index, wall in
                             Toggle("\(room.name) — wall \(index + 1) (\(LengthFormatter.string(wall.length, units: project.units)))",
                                    isOn: Binding(get: { view.hiddenWallIDs.contains(wall.id) }, set: { hide in
                                 edit("Change Wall Visibility") { if hide { $0.hiddenWallIDs.insert(wall.id) } else { $0.hiddenWallIDs.remove(wall.id) } }

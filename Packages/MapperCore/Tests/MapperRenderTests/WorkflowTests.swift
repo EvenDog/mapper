@@ -505,3 +505,51 @@ final class FlatSpotRenderTests: XCTestCase {
         try expectChange("a prairie pattern") { $0.updateOpening(windowID) { $0.grille = .prairie } }
     }
 }
+
+final class ClosetRenderTests: XCTestCase {
+
+    /// Draws a view to a PNG. Set the environment variable MAPPER_SAVE_PICTURES to a folder to keep the pictures for a look.
+    private func picture(_ project: HouseProject, scope: ViewScope, mode: ViewMode, name: String) throws -> Data {
+        var view = SavedView(name: name, scope: scope, mode: mode)
+        view.imageWidth = 900; view.imageHeight = 640
+        let data = try XCTUnwrap(pngData(from: ViewRenderer.image(project: project, textures: [:], view: view)))
+        if let folder = ProcessInfo.processInfo.environment["MAPPER_SAVE_PICTURES"] {
+            try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+        }
+        return data
+    }
+
+    func testClosetsAreBuiltIn3DAndShowWithTheirRoom() throws {
+        var project = HouseProject(name: "Closets")
+        let bedroom = project.addRectangularRoom(name: "Bedroom", center: .zero, width: 4, depth: 3)
+        project.addRectangularRoom(name: "Hall", center: Point2(4.5, 0), width: 2, depth: 3)
+        let walls = try XCTUnwrap(project.room(bedroom)).walls
+        let plainPlan = try picture(project, scope: .wholeHouse, mode: .plan2D, name: "closets-none")
+        let inside = try XCTUnwrap(project.addCloset(toWall: walls[0].id, at: 0.3, inside: true, walkIn: false))
+        let behind = try XCTUnwrap(project.addCloset(toWall: walls[2].id, at: 2, inside: false, walkIn: true))
+        XCTAssertNotEqual(try picture(project, scope: .wholeHouse, mode: .plan2D, name: "closets-plan"), plainPlan)
+        _ = try picture(project, scope: .wholeHouse, mode: .dollhouse3D, name: "closets-3d")
+        _ = try picture(project, scope: .room(bedroom), mode: .plan2D, name: "closets-room-plan")
+
+        var options = SceneOptions()
+        let scene = SceneBuilder.scene(project: project, textures: [:], options: options)
+        func roomNode(_ id: UUID, in scene: SCNScene) -> SCNNode? { scene.rootNode.childNodes.first { $0.name == "room:\(id.uuidString)" } }
+        func wallCount(_ id: UUID, in scene: SCNScene) -> Int {
+            Set(roomNode(id, in: scene)?.childNodes.compactMap(\.name).filter { $0.hasPrefix("wall:") } ?? []).count
+        }
+        // The corner closet inside the room builds only its front and one side; the one behind the wall builds all four.
+        XCTAssertEqual(wallCount(inside, in: scene), 2)
+        XCTAssertEqual(wallCount(behind, in: scene), 4)
+        XCTAssertEqual(wallCount(bedroom, in: scene), 4)
+        // The bedroom's floor leaves out the patch the inside closet covers (so two floors never share a spot).
+        let floor = try XCTUnwrap(roomNode(bedroom, in: scene)?.childNodes.first { $0.name == "room:\(bedroom.uuidString)" && $0.geometry != nil })
+        let source = try XCTUnwrap(floor.geometry?.sources(for: .vertex).first)
+        XCTAssertEqual(source.vectorCount % 3, 0)
+        XCTAssertGreaterThan(source.vectorCount, 6)          // a plain rectangle is two triangles (6 corners)
+
+        // A view of just the bedroom has the bedroom and both closets, and not the hall.
+        options.scope = .room(bedroom)
+        let alone = SceneBuilder.scene(project: project, textures: [:], options: options)
+        XCTAssertEqual(alone.rootNode.childNodes.filter { $0.name?.hasPrefix("room:") == true }.count, 3)
+    }
+}

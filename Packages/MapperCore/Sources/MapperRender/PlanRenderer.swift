@@ -79,10 +79,8 @@ public struct PlanRenderer {
         var sharedGap: [UUID: Double] = [:]      // wall id → distance to its partner
         for pair in shared { sharedGap[pair.a.wallID] = pair.gap; sharedGap[pair.b.wallID] = pair.gap }
 
-        func inScope(_ room: Room) -> Bool {
-            if case .room(let id) = options.scope { return room.id == id }
-            return true
-        }
+        // (A single-room view shows the room and its closets.)
+        func inScope(_ room: Room) -> Bool { project.scopeShows(options.scope, room) }
         let rooms = floor.rooms.filter { inScope($0) || options.ghostOtherRooms }
 
         for room in rooms {
@@ -353,6 +351,17 @@ public struct PlanRenderer {
 
     /// Draws one wall. A curved wall is drawn as its row of short straight pieces (see `Wall.facets`).
     private func drawWall(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ wall: Wall, sharedGap: Double?, options: PlanOptions) {
+        if wall.isOpenEdge {
+            // No wall is built on an open edge, so there is nothing to draw: only a dashed line while it is selected.
+            if options.selection.contains(wall.id) {
+                ctx.saveGState()
+                ctx.setStrokeColor(Self.highlight); ctx.setLineWidth(2.5); ctx.setLineDash(phase: 0, lengths: [6, 4])
+                ctx.move(to: t.toView(room.toWorld(wall.start))); ctx.addLine(to: t.toView(room.toWorld(wall.end)))
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
+            return
+        }
         guard wall.isCurved else {
             drawStraightWall(ctx, t, room, wall, sharedGap: sharedGap, options: options, lengthLabel: true)
             return
@@ -669,9 +678,15 @@ public struct PlanRenderer {
         let poly = room.floorPolygon
         guard !poly.isEmpty else { return }
         let c = t.toView(room.toWorld(poly.reduce(.zero, +) * (1 / Double(poly.count))))
+        if room.isCloset {
+            // A closet is part of its room: just a small name, and its area is counted in the room's.
+            drawText(ctx, room.name, center: c, size: 10, color: CGColor(gray: 0.3, alpha: 1), bold: false,
+                     background: CGColor(gray: 1, alpha: 0.7))
+            return
+        }
         drawText(ctx, room.name, center: CGPoint(x: c.x, y: c.y - 34), size: 14, color: CGColor(gray: 0.12, alpha: 1),
                  bold: true, background: CGColor(gray: 1, alpha: 0.7))
-        drawText(ctx, LengthFormatter.area(room.area, units: options.units), center: CGPoint(x: c.x, y: c.y - 16), size: 10.5,
+        drawText(ctx, LengthFormatter.area(project.floorArea(of: room), units: options.units), center: CGPoint(x: c.x, y: c.y - 16), size: 10.5,
                  color: CGColor(gray: 0.3, alpha: 1), bold: false, background: CGColor(gray: 1, alpha: 0.7))
     }
 

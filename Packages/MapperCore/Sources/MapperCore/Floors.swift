@@ -24,10 +24,15 @@ public extension HouseProject {
         return floors.indices.contains(index) ? floors[index] : nil
     }
 
-    /// The rooms a view shows: every room on its floor, or just the one room.
+    /// The rooms a view shows: every room on its floor, or just the one room (with its closets).
     func rooms(in scope: ViewScope) -> [Room] {
-        if case .room(let id) = scope { return room(id).map { [$0] } ?? [] }
-        return floor(for: scope)?.rooms ?? []
+        (floor(for: scope)?.rooms ?? []).filter { scopeShows(scope, $0) }
+    }
+
+    /// Whether a view shows a room. A single-room view shows that room and the closets that belong to it.
+    func scopeShows(_ scope: ViewScope, _ room: Room) -> Bool {
+        if case .room(let id) = scope { return room.id == id || room.parentRoomID == id }
+        return true
     }
 
     /// The "show this whole floor" scope for a floor. The first floor uses `.wholeHouse` (as houses
@@ -54,18 +59,24 @@ public extension HouseProject {
         let tallest = floors.last?.rooms.flatMap(\.walls).map(\.height).max() ?? 2.44
         floor.elevation = (floors.last?.elevation ?? 0) + tallest + 0.3       // 0.3 m for the floor structure between storeys
         if let source, floors.indices.contains(source) {
+            var newID: [UUID: UUID] = [:]        // each copied room's id, by the id of the room it was copied from
             floor.rooms = floors[source].rooms.map { original in
                 var room = Room(name: original.name)
+                newID[original.id] = room.id
+                room.parentRoomID = original.parentRoomID
                 room.origin = original.origin; room.rotation = original.rotation
                 room.flooring = original.flooring
                 room.walls = original.walls.map { wall in
                     var copy = Wall(start: wall.start, end: wall.end)
                     copy.height = wall.height; copy.thickness = wall.thickness
                     copy.interiorColor = wall.interiorColor; copy.exteriorColor = wall.exteriorColor
+                    copy.openEdge = wall.openEdge
                     return copy
                 }
                 return room
             }
+            // Closets on the new floor belong to the copies of their rooms, not to the originals.
+            for i in floor.rooms.indices { floor.rooms[i].parentRoomID = floor.rooms[i].parentRoomID.flatMap { newID[$0] } }
         }
         floors.append(floor)
         return floors.count - 1

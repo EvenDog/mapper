@@ -617,7 +617,7 @@ final class PlanCanvasView: NSView {
         var best: (Room, Wall, Double)?
         for room in rooms() {
             let local = room.toLocal(world)
-            for wall in room.walls {
+            for wall in room.walls where !wall.isOpenEdge {       // (an open edge has no wall to click; pick it in the sidebar)
                 // Measure to the middle of the wall's thickness so clicking anywhere on the wall counts.
                 let mid = room.outwardNormal(of: wall) * (wall.thickness / 2)
                 let d = wall.distance(to: local - mid)
@@ -683,6 +683,10 @@ final class PlanCanvasView: NSView {
             if let hit = wall(at: world, tolerance: reach * 1.5) {
                 let offset = hit.wall.offset(along: hit.room.toLocal(world))
                 model.addOpening(kind: kind, style: style, toWall: hit.wall.id, offset: offset)
+            }
+        case .addCloset(let inside, let walkIn):
+            if let hit = wall(at: world, tolerance: reach * 1.5) {
+                model.addCloset(toWall: hit.wall.id, at: hit.wall.offset(along: hit.room.toLocal(world)), inside: inside, walkIn: walkIn)
             }
         case .addFurniture(let kind):
             model.addFurniture(kind: kind, atWorld: snap(world))
@@ -910,12 +914,14 @@ final class PlanCanvasView: NSView {
         case .room(let id, let grabOffset):
             model.drag { p in
                 guard let path = p.roomPath(id) else { return }
+                let before = p.floors[path.floor].rooms[path.room]
                 p.floors[path.floor].rooms[path.room].origin = self.snap(world - grabOffset)
                 // Snap flush against a neighbouring room when close (hold Option to place freely).
                 if !event.modifierFlags.contains(.option) {
                     let nudge = p.snapAdjustment(forRoom: id)
                     p.floors[path.floor].rooms[path.room].origin = p.floors[path.floor].rooms[path.room].origin + nudge
                 }
+                p.carryClosets(ofRoom: id, movedFrom: before)      // a room's closets move with it
             }
 
         case .wall(let id, let last):

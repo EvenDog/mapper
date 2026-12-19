@@ -48,6 +48,9 @@ enum Tool: Equatable {
     case drawRoom
     case drawWall
     case addOpening(OpeningKind, OpeningStyle?)
+    /// Adding a closet to a room: click the wall it goes against. `inside` builds it in the room's own
+    /// floor space (otherwise behind the wall); `walkIn` makes the deeper kind.
+    case addCloset(inside: Bool, walkIn: Bool)
     case addFurniture(String)
     case addDevice(DeviceKind)
     /// Outlining a zone: an area of floor that lights up on the dashboard while a Home Assistant entity is on.
@@ -70,6 +73,8 @@ enum Tool: Equatable {
         case .drawRoom: "Drag a rectangle to draw a new room."
         case .drawWall: "Click each corner. Type a length + Return for an exact wall. Click the first corner again to close the room; double-click to stop with the walls open. Esc cancels."
         case .addOpening(let kind, let style): "Click a wall to add a \((style?.label ?? kind.label).lowercased())."
+        case .addCloset(let inside, let walkIn):
+            "Click a wall of the room the closet belongs to. The \(walkIn ? "walk-in closet" : "closet") is built \(inside ? "inside the room, against that wall" : "behind that wall")."
         case .addFurniture(let kind):
             FurnitureCatalog.item(kind).category == "Outdoors"
                 ? "Click where the \(FurnitureCatalog.item(kind).name.lowercased()) should go, inside or outside the house."
@@ -340,8 +345,10 @@ final class EditorModel: ObservableObject {
         case .room(let id):
             edit("Rotate Room") { p in
                 guard let path = p.roomPath(id) else { return }
+                let before = p.floors[path.floor].rooms[path.room]
                 p.floors[path.floor].rooms[path.room].rotation += angle
                 p.alignOpenings(inRoom: id)
+                p.carryClosets(ofRoom: id, movedFrom: before)
             }
         default: break
         }
@@ -452,6 +459,18 @@ final class EditorModel: ObservableObject {
         let opening = Opening(kind: kind, style: style, offset: offset ?? wall.length / 2)
         edit("Add \(style?.label ?? kind.label)") { $0.addOpening(opening, toWall: wallID) }
         selection = .opening(opening.id)
+        tool = .select
+    }
+
+    /// Adds a closet against a wall (see `HouseProject.addCloset`) and selects it.
+    func addCloset(toWall wallID: UUID, at offset: Double, inside: Bool, walkIn: Bool) {
+        var newID: UUID?
+        edit("Add Closet") { newID = $0.addCloset(toWall: wallID, at: offset, inside: inside, walkIn: walkIn) }
+        guard let newID else {
+            alert = AlertInfo(title: "A closet can’t go on this wall", message: "Closets go against a straight wall at least 2 ft (0.6 m) long. Straighten a curved wall first, or pick another wall.")
+            return
+        }
+        selection = .room(newID)
         tool = .select
     }
 

@@ -1992,3 +1992,154 @@ final class FlatSpotTests: XCTestCase {
         XCTAssertEqual(OpeningStyle.niche.kind, .opening)
     }
 }
+
+final class ClosetTests: XCTestCase {
+
+    /// A 4 m × 3 m bedroom centred on the origin. Wall 0 is its bottom wall (y = -1.5), 4 m long.
+    private func bedroom() -> (project: HouseProject, roomID: UUID) {
+        var project = HouseProject(name: "Test")
+        let id = project.addRectangularRoom(name: "Bedroom", center: .zero, width: 4, depth: 3)
+        return (project, id)
+    }
+
+    func testAClosetInsideTheRoomBelongsToItAndTakesNoExtraArea() throws {
+        var (project, roomID) = bedroom()
+        let wall = try XCTUnwrap(project.room(roomID)).walls[0]
+        let closetID = try XCTUnwrap(project.addCloset(toWall: wall.id, at: 2, inside: true, walkIn: false))
+        let closet = try XCTUnwrap(project.room(closetID))
+        XCTAssertEqual(closet.parentRoomID, roomID)
+        XCTAssertTrue(closet.isCloset)
+        XCTAssertEqual(closet.name, "Closet")
+        XCTAssertEqual(project.closets(of: roomID).map(\.id), [closetID])
+        XCTAssertTrue(project.closetIsInside(closet))
+        // 5 ft × 2 ft, sitting against the bottom wall: its middle is 0.305 m in from that wall.
+        XCTAssertEqual(closet.area, 1.52 * 0.61, accuracy: 1e-6)
+        XCTAssertEqual(closet.origin.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(closet.origin.y, -1.5 + 0.305, accuracy: 1e-6)
+        // The back is the room's own wall, so only the front and two sides are built, and the front has the door.
+        XCTAssertEqual(closet.walls.filter(\.isOpenEdge).count, 1)
+        XCTAssertTrue(closet.walls[2].isOpenEdge)
+        XCTAssertEqual(closet.walls[0].openings.first?.resolvedStyle, .bifold)
+        // The front wall's outward side faces into the bedroom (up the plan, away from the bottom wall).
+        let outward = closet.outwardNormal(of: closet.walls[0]).rotated(by: closet.rotation)
+        XCTAssertEqual(outward.y, 1, accuracy: 1e-6)
+        // It is already part of the bedroom's floor, so the areas don't change.
+        XCTAssertEqual(project.floorArea(of: try XCTUnwrap(project.room(roomID))), 12, accuracy: 1e-6)
+        XCTAssertEqual(project.totalFloorArea, 12, accuracy: 1e-6)
+        // The 3D view cuts the closet's patch out of the bedroom floor.
+        let patches = project.insideClosetOutlines(of: try XCTUnwrap(project.room(roomID)))
+        XCTAssertEqual(patches.count, 1)
+        XCTAssertEqual(abs(signedArea(patches[0])), 1.52 * 0.61, accuracy: 1e-6)
+    }
+
+    func testAClosetBehindTheWallGetsADoorThroughBothFaces() throws {
+        var (project, roomID) = bedroom()
+        let wall = try XCTUnwrap(project.room(roomID)).walls[0]
+        let closetID = try XCTUnwrap(project.addCloset(toWall: wall.id, at: 1, inside: false, walkIn: true))
+        let closet = try XCTUnwrap(project.room(closetID))
+        XCTAssertEqual(closet.name, "Walk-In Closet")
+        XCTAssertFalse(project.closetIsInside(closet))
+        XCTAssertTrue(closet.walls.allSatisfy { !$0.isOpenEdge })
+        // It sits one wall thickness below the bedroom's bottom wall: 6 ft wide, 5 ft deep.
+        XCTAssertEqual(closet.origin.y, -1.5 - 0.114 - 0.76, accuracy: 1e-6)
+        // Asked for 1 m along the wall. That would leave an 8.5 cm sliver beside the closet, so it goes into the corner instead.
+        XCTAssertEqual(closet.origin.x, -2 + 0.915, accuracy: 1e-6)
+        // Its front backs onto the bedroom wall, and the door has a twin on each face.
+        let partner = try XCTUnwrap(project.sharedPartner(ofWall: wall.id))
+        XCTAssertEqual(partner.roomID, closetID)
+        let door = try XCTUnwrap(project.wall(wall.id)?.openings.first)
+        let twin = try XCTUnwrap(project.wall(partner.wallID)?.openings.first)
+        XCTAssertEqual(door.linkedOpeningID, twin.id)
+        XCTAssertEqual(twin.linkedOpeningID, door.id)
+        // A closet behind the wall adds to its room's floor area.
+        XCTAssertEqual(project.floorArea(of: try XCTUnwrap(project.room(roomID))), 12 + 1.83 * 1.52, accuracy: 1e-6)
+        XCTAssertEqual(project.totalFloorArea, 12 + 1.83 * 1.52, accuracy: 1e-6)
+    }
+
+    func testAClosetInACornerBorrowsBothOfTheRoomsWalls() throws {
+        var (project, roomID) = bedroom()
+        let wall = try XCTUnwrap(project.room(roomID)).walls[0]
+        let closetID = try XCTUnwrap(project.addCloset(toWall: wall.id, at: 0.2, inside: true, walkIn: false))
+        let closet = try XCTUnwrap(project.room(closetID))
+        // Pushed into the corner: the back and one side are the room's walls, the front and other side are built.
+        XCTAssertEqual(closet.walls.filter(\.isOpenEdge).count, 2)
+        XCTAssertEqual(closet.area, 1.52 * 0.61, accuracy: 1e-6)
+        // The front wall doesn't poke past the open side into the room's wall.
+        let front = closet.walls[0], ext = closet.cornerExtensions(of: front)
+        XCTAssertEqual(min(ext.start, ext.end), 0, accuracy: 1e-9)
+        // A closet as wide as the wall has only a front.
+        var (narrow, narrowID) = (HouseProject(name: "Narrow"), UUID())
+        narrowID = narrow.addRectangularRoom(name: "Hall", center: .zero, width: 1.2, depth: 3)
+        let across = try XCTUnwrap(narrow.addCloset(toWall: try XCTUnwrap(narrow.room(narrowID)).walls[0].id, at: 0.6, inside: true, walkIn: false))
+        XCTAssertEqual(try XCTUnwrap(narrow.room(across)).walls.filter(\.isOpenEdge).count, 3)
+        XCTAssertEqual(try XCTUnwrap(narrow.room(across)).area, 1.2 * 0.61, accuracy: 1e-6)
+    }
+
+    func testClosetsMoveCopyAndGoWithTheirRoom() throws {
+        var (project, roomID) = bedroom()
+        let wall = try XCTUnwrap(project.room(roomID)).walls[0]
+        let closetID = try XCTUnwrap(project.addCloset(toWall: wall.id, at: 2, inside: false, walkIn: false))
+        // Slide and turn the room: the closet keeps its place against the same wall.
+        let before = try XCTUnwrap(project.room(roomID))
+        let path = try XCTUnwrap(project.roomPath(roomID))
+        project.floors[path.floor].rooms[path.room].origin = Point2(5, 2)
+        project.floors[path.floor].rooms[path.room].rotation = .pi / 2
+        project.carryClosets(ofRoom: roomID, movedFrom: before)
+        XCTAssertEqual(project.sharedPartner(ofWall: wall.id)?.roomID, closetID)
+        XCTAssertNotNil(project.wall(wall.id)?.openings.first?.linkedOpeningID)
+        // The room's own closet is not something for it to snap against.
+        XCTAssertEqual(project.snapAdjustment(forRoom: roomID).length, 0, accuracy: 1e-9)
+        // A view of just the room shows the closet too, and its devices.
+        XCTAssertEqual(Set(project.rooms(in: .room(roomID)).map(\.id)), [roomID, closetID])
+        project.devices.append(Device(name: "Closet Light", entityID: "light.closet", kind: .light, roomID: closetID, position: .zero))
+        XCTAssertEqual(project.devices(in: .room(roomID)).count, 1)
+        // The dashboard shows no name for a closet.
+        let view = SavedView(name: "Bedroom", scope: .room(roomID), mode: .plan2D)
+        XCTAssertEqual(project.roomLabelPlacements(for: view).map(\.roomID), [roomID])
+        // Duplicating the room copies the closet, and the copy belongs to the new room.
+        let copyID = try XCTUnwrap(project.duplicateRoom(roomID))
+        XCTAssertEqual(project.closets(of: copyID).count, 1)
+        XCTAssertEqual(project.closets(of: copyID).first?.name, "Closet")
+        XCTAssertEqual(project.closets(of: roomID).count, 1)
+        // A new floor copied from this one keeps closets attached to the copies of their rooms.
+        let upstairs = project.addFloor(name: "Upstairs", copyingLayoutOf: 0)
+        let parents = Set(project.floors[upstairs].rooms.compactMap(\.parentRoomID))
+        XCTAssertEqual(parents.count, 2)
+        XCTAssertTrue(parents.allSatisfy { id in project.floors[upstairs].rooms.contains { $0.id == id } })
+        // Deleting the room deletes its closet.
+        project.deleteRoom(roomID)
+        XCTAssertNil(project.room(closetID))
+    }
+
+    func testARoomCanBecomeAClosetAndBack() throws {
+        var (project, roomID) = bedroom()
+        let other = project.addRectangularRoom(name: "Small Room", center: Point2(0, -2.5), width: 2, depth: 1.5)
+        project.setParent(ofRoom: other, to: roomID)
+        XCTAssertEqual(project.room(other)?.parentRoomID, roomID)
+        XCTAssertEqual(project.floors[0].rooms.last?.id, other)
+        // No closet of a closet, and a room with closets can't become one.
+        let third = project.addRectangularRoom(name: "Third", center: Point2(9, 9), width: 2, depth: 2)
+        project.setParent(ofRoom: third, to: other)
+        XCTAssertNil(project.room(third)?.parentRoomID)
+        project.setParent(ofRoom: roomID, to: third)
+        XCTAssertNil(project.room(roomID)?.parentRoomID)
+        project.setParent(ofRoom: other, to: nil)
+        XCTAssertNil(project.room(other)?.parentRoomID)
+    }
+
+    func testHousesSavedBeforeClosetsStillOpenAndClosetsSurviveSaving() throws {
+        var (project, roomID) = bedroom()
+        let wall = try XCTUnwrap(project.room(roomID)).walls[0]
+        project.addCloset(toWall: wall.id, at: 2, inside: true, walkIn: false)
+        let data = try JSONEncoder().encode(project)
+        XCTAssertEqual(try JSONDecoder().decode(HouseProject.self, from: data), project)
+        // An old file has neither of the new fields.
+        var text = try XCTUnwrap(String(data: try JSONEncoder().encode(bedroom().project), encoding: .utf8))
+        XCTAssertFalse(text.contains("parentRoomID"))
+        XCTAssertFalse(text.contains("openEdge"))
+        text = text.replacingOccurrences(of: "\"name\":\"Bedroom\"", with: "\"name\":\"Old Bedroom\"")
+        let old = try JSONDecoder().decode(HouseProject.self, from: Data(text.utf8))
+        XCTAssertFalse(old.allRooms[0].isCloset)
+        XCTAssertFalse(old.allRooms[0].walls[0].isOpenEdge)
+    }
+}

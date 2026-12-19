@@ -151,6 +151,9 @@ public struct Room: Codable, Equatable, Identifiable, Sendable {
     /// Glow areas drawn on this room's floor. Optional so house files saved before zones existed still open;
     /// use `zoneList` to read it as a plain list.
     public var zones: [Zone]?
+    /// For a closet: the room it belongs to. Nil for an ordinary room. Optional so older house files
+    /// still open. See Closets.swift.
+    public var parentRoomID: UUID?
     public init(name: String) { self.name = name }
 
     /// The room's zones as a plain list (empty when there are none).
@@ -178,7 +181,14 @@ public struct Wall: Codable, Equatable, Identifiable, Sendable {
     /// For a curved wall: how far its middle is pushed sideways, in metres, to the left of the direction
     /// from start to end (negative = to the right). Nil or 0 = a straight wall. See CurvedWalls.swift.
     public var bulge: Double?
+    /// True for an "open edge": a side of the room where no wall is built. The room's floor still ends
+    /// here, but nothing is drawn and it can't hold a door. Used where a closet borrows its room's wall.
+    /// Optional so older house files still open; use `isOpenEdge` to read it.
+    public var openEdge: Bool?
     public init(start: Point2, end: Point2) { self.start = start; self.end = end }
+
+    /// Whether this is an open edge (no wall built here).
+    public var isOpenEdge: Bool { openEdge ?? false }
 }
 
 public enum OpeningKind: String, Codable, Sendable, CaseIterable {

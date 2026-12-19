@@ -83,9 +83,11 @@ public extension HouseProject {
             guard let floor = floor(for: scope), let b = floor.worldBounds else { return nil }
             let h = floor.rooms.flatMap(\.walls).map(\.height).max() ?? 2.44
             return (b, h)
-        case .room(let id):
-            guard let room = room(id), let b = room.worldBounds else { return nil }
-            return (b, room.walls.map(\.height).max() ?? 2.44)
+        case .room:
+            // The room together with its closets.
+            let shown = rooms(in: scope)
+            guard let b = shown.compactMap(\.worldBounds).reduce(nil, { (acc: Bounds2?, b) in acc?.union(b) ?? b }) else { return nil }
+            return (b, shown.flatMap(\.walls).map(\.height).max() ?? 2.44)
         }
     }
 
@@ -290,7 +292,8 @@ public extension HouseProject {
     /// Where each room's name belongs in a view (the middle of its floor).
     func roomLabelPlacements(for view: SavedView) -> [RoomLabelPlacement] {
         guard let proj = projection(for: view) else { return [] }
-        let rooms = rooms(in: view.scope)
+        // Closets are part of their room, so they get no name (and no "open this room" button) on the dashboard.
+        let rooms = rooms(in: view.scope).filter { !$0.isCloset }
         return rooms.compactMap { room in
             let poly = room.floorPolygon
             guard !poly.isEmpty else { return nil }

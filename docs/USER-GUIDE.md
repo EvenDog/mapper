@@ -72,9 +72,15 @@ The window has three parts: the **list** of rooms, devices and dashboard views o
 The switch at the top chooses **2D Plan**, **3D Model** or **Dashboard**; the menu beside it
 chooses the whole house or one room. 2D and 3D show the same house — change one and the other follows.
 
+In the list, click the arrow beside a room to see everything in it, grouped by kind: **Doors**,
+**Windows**, **Openings**, **Furniture**, **Devices**, **Zones**, **Closets** and **Walls**, each
+with a count. Kinds the room has none of are left out. Click any row to select that thing on the
+plan, in 3D and in the inspector; click a group's arrow to fold it away (Walls starts folded).
+Devices appear both under their room and in the full **Devices** list further down.
+
 The **toolbar** above the canvas holds the tools as icons; rest the mouse on one to see its name.
 From left to right: Undo and Redo; the drawing tools (Select, Hand, Draw Walls, Draw Rectangular Room,
-Door, Window, Plain Opening, Zone, Tape Measure); Furniture and Device; Duplicate, Rotate, Delete and
+Door, Window, Plain Opening, Closet, Zone, Tape Measure); Furniture and Device; Duplicate, Rotate, Delete and
 Arrange for whatever is selected; view options (Grid, Snap to Grid and Measurements in 2D; Move, Cutaway,
 Ceilings and Save as Dashboard View in 3D); Zoom Out, Zoom In and Zoom to Fit; Import Scan and
 Export Dashboard. Buttons that don't apply right now are dimmed. To put the toolbar down the left
@@ -243,6 +249,36 @@ those short walls.
 **Opening → Wall Niche (Recess)**, then click a wall. A niche is a recess in that room's side of
 the wall, half the wall deep; it does not go through, so the room next door is unaffected. Set its
 size, height above the floor and top shape (square, arched or round) like any opening.
+
+### Closets
+
+A closet is part of a room, not a room of its own. Choose the **Closet** tool in the toolbar (or
+**Add → Closet** under the list, or **Add a Closet** in a room's inspector), pick a kind, then
+click the wall it goes against:
+
+- **Inside the room** builds the closet in the room's own floor space, against the wall you click.
+  Click near a corner and it goes into the corner.
+- **Behind a wall** builds it on the far side of the wall, with a door through the wall.
+- **Reach-In** is 5 ft wide and 2 ft deep with a bifold door; **Walk-In** is 6 ft by 5 ft with a
+  hinged door.
+
+The closet comes with its door. Resize it like any room (drag its corners, or select a wall and
+type a length), and change or move its door like any door. A closet:
+
+- is listed under its room in the list, in the **Closets** group, with its own doors, furniture and devices;
+- moves, turns, is duplicated and is deleted together with its room;
+- shows whenever its room is shown on its own, including in dashboard views of that room;
+- has a small name on the plan and no name on the dashboard;
+- counts toward its room's floor area if it is behind a wall (one inside the room is already part of that floor).
+
+**A scanned closet arrives as a room.** Select it and, in the inspector, set **Belongs to** to the
+room it is a closet of. Set it back to "Nothing (its own room)" to undo that.
+
+Where a closet uses one of its room's walls (its back, and a side when it is in a corner), no second
+wall is built: that side is an **open edge**. Any wall can be made one: select it (open edges are
+picked from the **Walls** group in the list) and turn on **No wall here (open edge)** in the
+inspector. The room's floor still ends there, but nothing is built, which also suits two open-plan
+rooms that run into each other.
 
 ### Stairs between floors
 
