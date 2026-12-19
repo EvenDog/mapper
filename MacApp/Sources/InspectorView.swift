@@ -187,6 +187,18 @@ struct InspectorView: View {
             Text("Changing the length moves the wall’s end corner; the joining wall follows. Drag the square handles on the plan to reshape freely.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Add a Corner in the Middle") { model.splitWall(wall.id) }
+            Menu("Curve This Wall") {
+                Section("Bowing out of the room") {
+                    Button("Gentle") { model.curveWall(wall.id, depth: 0.08, outward: true) }
+                    Button("Medium") { model.curveWall(wall.id, depth: 0.2, outward: true) }
+                    Button("Half Circle") { model.curveWall(wall.id, depth: 0.5, outward: true) }
+                }
+                Section("Bowing into the room") {
+                    Button("Gentle") { model.curveWall(wall.id, depth: 0.08, outward: false) }
+                    Button("Medium") { model.curveWall(wall.id, depth: 0.2, outward: false) }
+                    Button("Half Circle") { model.curveWall(wall.id, depth: 0.5, outward: false) }
+                }
+            }
             Text("Splits this wall in two so the new corner can be dragged out into a jog or bay. Double-click a wall on the plan to put the corner exactly there.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -220,14 +232,17 @@ struct InspectorView: View {
             }
             if let current = opening.resolvedStyle {
                 Picker("Style", selection: Binding(get: { current }, set: { new in model.edit("Change Style") { $0.updateOpening(opening.id) { $0.style = new } } })) {
-                    ForEach(OpeningStyle.styles(for: opening.kind), id: \.self) { Text($0.label).tag($0) }
+                    // Grouped under headings (Swinging, Sliding, …) because the list is long.
+                    ForEach(OpeningStyle.menuGroups(for: opening.kind), id: \.name) { group in
+                        Section(group.name) { ForEach(group.styles, id: \.self) { Text($0.label).tag($0) } }
+                    }
                 }
                 if current.hasHingeSide {
-                    Toggle(current == .hinged || current == .casement ? "Hinge on the other side" : "Opens to the other side",
+                    Toggle(current.hasSwingDirection || current == .casement || current == .pivot ? "Hinge on the other side" : "Opens to the other side",
                            isOn: Binding(get: { opening.hingeAtEnd ?? false }, set: { new in model.edit("Flip Door") { $0.updateOpening(opening.id) { $0.hingeAtEnd = new } } }))
                 }
-                if current.hasSwingDirection || current == .barn {
-                    Toggle(current == .barn ? "Hangs on the other side of the wall" : "Swings out of this room",
+                if current.hasSwingDirection || current.hangsOnWallFace {
+                    Toggle(current.hangsOnWallFace ? "Hangs on the other side of the wall" : "Swings out of this room",
                            isOn: Binding(get: { opening.swingsOut ?? false }, set: { new in model.edit("Flip Door") { $0.updateOpening(opening.id) { $0.swingsOut = new } } }))
                 }
                 Button("Use Standard Size for This Style") {
@@ -236,6 +251,33 @@ struct InspectorView: View {
                         o.width = standard.width; o.height = standard.height; o.sill = standard.sill
                     } }
                 }
+            }
+            // Shape and details. Each is optional and they can be combined freely.
+            if opening.resolvedStyle?.hasOwnShape != true {
+                Picker("Top shape", selection: Binding(get: { opening.topShape ?? .square },
+                                                       set: { new in model.edit("Change Top Shape") { $0.updateOpening(opening.id) { $0.topShape = new == .square ? nil : new } } })) {
+                    ForEach(OpeningTopShape.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            }
+            if opening.kind == .door {
+                Picker("Sidelights", selection: Binding(get: { opening.sidelights ?? .none },
+                                                        set: { new in model.edit("Change Sidelights") { $0.updateOpening(opening.id) { $0.setSidelights(new) } } })) {
+                    ForEach(Sidelights.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            }
+            if opening.kind != .window {
+                Toggle("Transom window above", isOn: Binding(get: { opening.transomHeight != nil },
+                                                             set: { new in model.edit("Change Transom") { $0.updateOpening(opening.id) { $0.setTransom(new) } } }))
+            }
+            if opening.hasGlass {
+                Picker("Glass bars", selection: Binding(get: { opening.grille ?? .none },
+                                                        set: { new in model.edit("Change Glass Bars") { $0.updateOpening(opening.id) { $0.grille = new == .none ? nil : new } } })) {
+                    ForEach(GrillePattern.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            }
+            if opening.isShaped || opening.transomHeight != nil || opening.grille != nil || opening.resolvedStyle?.projects == true {
+                Text("Shapes, transoms and glass bars show in the 3D model and its dashboard pictures; the 2D plan uses the standard flat symbol.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             LengthField(label: "From wall start", metres: opening.offset, units: units) { v in model.edit("Move Opening") { $0.updateOpening(opening.id) { $0.offset = v } } }
             LengthField(label: "Width", metres: opening.width, units: units) { v in model.edit("Resize Opening") { $0.updateOpening(opening.id) { $0.width = max(0.2, v) } } }

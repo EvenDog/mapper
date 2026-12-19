@@ -190,13 +190,21 @@ public enum OpeningKind: String, Codable, Sendable, CaseIterable {
 public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
     // Doors
     case hinged, double, sliding, pocket, bifold, barn, garage
+    case entry, dutch, pivot, cafe, doublePocket, doubleBarn, folding, garageDouble, rollUp
     // Windows
     case fixed, hung, casement, slider
+    case awning, hopper, pictureFlanked, bay, bow, round, halfRound, glassBlock, louvre, windowWall
+    /// A walk-through with an arched top and no door. Only used to ask for one: the opening it makes
+    /// is a plain opening whose top shape is arched (see `Opening.init`).
+    case archway
 
     public var kind: OpeningKind {
         switch self {
-        case .hinged, .double, .sliding, .pocket, .bifold, .barn, .garage: .door
-        case .fixed, .hung, .casement, .slider: .window
+        case .hinged, .double, .sliding, .pocket, .bifold, .barn, .garage,
+             .entry, .dutch, .pivot, .cafe, .doublePocket, .doubleBarn, .folding, .garageDouble, .rollUp: .door
+        case .fixed, .hung, .casement, .slider,
+             .awning, .hopper, .pictureFlanked, .bay, .bow, .round, .halfRound, .glassBlock, .louvre, .windowWall: .window
+        case .archway: .opening
         }
     }
 
@@ -204,8 +212,30 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
         switch self {
         case .hinged: "Hinged Door"; case .double: "Double (French) Door"; case .sliding: "Sliding Glass Door"
         case .pocket: "Pocket Door"; case .bifold: "Bifold Door"; case .barn: "Barn Door"; case .garage: "Garage Door"
+        case .entry: "Entry Door with Sidelights"; case .dutch: "Dutch (Split) Door"; case .pivot: "Pivot Door"
+        case .cafe: "Café Doors (Swing Both Ways)"; case .doublePocket: "Double Pocket Door"; case .doubleBarn: "Double Barn Door"
+        case .folding: "Folding Patio Door"; case .garageDouble: "Garage Door (Two-Car)"; case .rollUp: "Roll-Up Door"
         case .fixed: "Fixed (Picture) Window"; case .hung: "Single / Double-Hung Window"
         case .casement: "Casement Window"; case .slider: "Sliding Window"
+        case .awning: "Awning Window"; case .hopper: "Hopper Window"; case .pictureFlanked: "Picture Window with Opening Sides"
+        case .bay: "Bay Window"; case .bow: "Bow Window"; case .round: "Round Window"; case .halfRound: "Half-Round Window"
+        case .glassBlock: "Glass Block"; case .louvre: "Louvre Window"; case .windowWall: "Window Wall (Floor to Ceiling)"
+        case .archway: "Arched Opening"
+        }
+    }
+
+    /// The heading this style goes under in the door and window menus.
+    public var menuGroup: String {
+        switch self {
+        case .hinged, .double, .entry, .dutch, .pivot, .cafe: "Swinging"
+        case .sliding, .pocket, .doublePocket, .barn, .doubleBarn: "Sliding"
+        case .bifold, .folding: "Folding"
+        case .garage, .garageDouble, .rollUp: "Garage"
+        case .fixed, .pictureFlanked, .windowWall, .glassBlock: "Fixed"
+        case .hung, .casement, .slider, .awning, .hopper, .louvre: "Opening"
+        case .bay, .bow: "Projecting"
+        case .round, .halfRound: "Shaped"
+        case .archway: "Openings"
         }
     }
 
@@ -219,23 +249,94 @@ public enum OpeningStyle: String, Codable, Sendable, CaseIterable {
         case .bifold:   (0.91, 2.03, 0)        // 36" × 80"
         case .barn:     (0.91, 2.03, 0)
         case .garage:   (2.44, 2.13, 0)        // 8' × 7'
+        case .entry:    (1.52, 2.03, 0)        // a 36" door with a 12" sidelight each side
+        case .dutch:    (0.91, 2.03, 0)
+        case .pivot:    (1.07, 2.13, 0)        // 42" × 84"
+        case .cafe:     (0.81, 2.03, 0)
+        case .doublePocket: (1.52, 2.03, 0)
+        case .doubleBarn:   (1.52, 2.03, 0)
+        case .folding:  (3.05, 2.03, 0)        // 10' wide
+        case .garageDouble: (4.88, 2.13, 0)    // 16' × 7'
+        case .rollUp:   (2.44, 2.44, 0)        // 8' × 8'
         case .fixed:    (1.52, 1.22, 0.91)     // 60" × 48"
         case .hung:     (0.91, 1.22, 0.91)     // 36" × 48"
         case .casement: (0.61, 1.22, 0.91)     // 24" × 48"
         case .slider:   (1.22, 0.91, 1.07)     // 48" × 36"
+        case .awning:   (0.91, 0.61, 1.52)     // 36" × 24", set high
+        case .hopper:   (0.81, 0.46, 1.68)     // 32" × 18", the basement kind
+        case .pictureFlanked: (2.44, 1.37, 0.76)
+        case .bay:      (2.13, 1.37, 0.61)     // 7' wide
+        case .bow:      (2.44, 1.37, 0.61)     // 8' wide
+        case .round:    (0.61, 0.61, 1.52)     // 24" across
+        case .halfRound: (1.22, 0.61, 1.83)    // 48" × 24"
+        case .glassBlock: (0.81, 0.81, 1.22)
+        case .louvre:   (0.76, 1.07, 1.07)
+        case .windowWall: (3.05, 2.29, 0.05)
+        case .archway:  (1.22, 2.13, 0)
         }
     }
 
     /// True for styles where it matters which end the hinge (or the pocket, or the stack of panels) is on.
     public var hasHingeSide: Bool {
-        switch self { case .hinged, .pocket, .bifold, .barn, .casement: true; default: false }
+        switch self { case .hinged, .pocket, .bifold, .barn, .casement, .entry, .dutch, .pivot, .folding: true; default: false }
     }
     /// True for doors that swing, so "opens into the room / out of the room" makes sense.
     public var hasSwingDirection: Bool {
-        switch self { case .hinged, .double, .bifold: true; default: false }
+        switch self { case .hinged, .double, .bifold, .entry, .dutch, .folding: true; default: false }
     }
+    /// True for doors that hang on a rail on one face of the wall, so "which face" makes sense.
+    public var hangsOnWallFace: Bool { self == .barn || self == .doubleBarn }
+    /// True when the whole thing is glass, so a pattern of grille bars can be put across it.
+    public var isGlazed: Bool {
+        switch self {
+        case .sliding, .folding, .fixed, .hung, .casement, .slider, .awning, .hopper, .pictureFlanked, .bay, .bow, .round, .halfRound, .windowWall: true
+        default: false
+        }
+    }
+    /// True for windows that stand out from the outside of the wall.
+    public var projects: Bool { self == .bay || self == .bow }
+    /// True for styles whose outline is fixed by the style itself, so a separate top shape makes no sense.
+    public var hasOwnShape: Bool { self == .round || self == .halfRound || projects }
 
     public static func styles(for kind: OpeningKind) -> [OpeningStyle] { allCases.filter { $0.kind == kind } }
+
+    /// The styles of one kind sorted under their menu headings, headings in the order they first appear.
+    public static func menuGroups(for kind: OpeningKind) -> [(name: String, styles: [OpeningStyle])] {
+        var groups: [(name: String, styles: [OpeningStyle])] = []
+        for style in styles(for: kind) {
+            if let i = groups.firstIndex(where: { $0.name == style.menuGroup }) { groups[i].styles.append(style) }
+            else { groups.append((style.menuGroup, [style])) }
+        }
+        return groups
+    }
+}
+
+/// The shape of the top of a door, window or opening.
+public enum OpeningTopShape: String, Codable, Sendable, CaseIterable {
+    case square, arched, round
+    public var label: String {
+        switch self { case .square: "Square"; case .arched: "Arched (gentle curve)"; case .round: "Round (half circle)" }
+    }
+}
+
+/// Narrow fixed windows beside a door. "Start" and "end" are the two ends of the wall the door is in.
+public enum Sidelights: String, Codable, Sendable, CaseIterable {
+    case none, start, end, both
+    public var label: String {
+        switch self { case .none: "None"; case .start: "One side"; case .end: "Other side"; case .both: "Both sides" }
+    }
+    /// The same sidelights seen from the other side of the wall, where start and end swap.
+    public var mirrored: Sidelights { self == .start ? .end : self == .end ? .start : self }
+}
+
+/// A pattern of thin bars dividing the glass of a window or glass door.
+public enum GrillePattern: String, Codable, Sendable, CaseIterable {
+    case none, grid, prairie, horizontal
+    public var label: String {
+        switch self {
+        case .none: "None"; case .grid: "Grid (small panes)"; case .prairie: "Prairie (border only)"; case .horizontal: "Horizontal bars"
+        }
+    }
 }
 
 /// A door, window, or plain opening cut into a wall.
@@ -256,13 +357,29 @@ public struct Opening: Codable, Equatable, Identifiable, Sendable {
     public var hingeAtEnd: Bool?
     /// The door swings out of this room instead of into it (`nil` = into the room).
     public var swingsOut: Bool?
+    // The four details below are optional so house files saved before they existed still open (nil = plain).
+    /// The shape of the top of the hole (`nil` = square).
+    public var topShape: OpeningTopShape?
+    /// Height of a transom (a small fixed window above the door), taken from the top of the opening (`nil` = none).
+    public var transomHeight: Double?
+    /// Narrow windows beside a door, taken from the sides of the opening (`nil` = none).
+    public var sidelights: Sidelights?
+    /// Bars across the glass (`nil` = none).
+    public var grille: GrillePattern?
+
+    /// How wide one sidelight is, and how tall a transom is when first added: 12" and 14".
+    public static let sidelightWidth = 0.3
+    public static let standardTransomHeight = 0.36
 
     public init(kind: OpeningKind, style: OpeningStyle? = nil, offset: Double, width: Double? = nil, height: Double? = nil, sill: Double? = nil) {
         self.kind = kind
         self.offset = offset
         self.style = style?.kind == kind ? style : nil
+        if self.style == .entry { sidelights = .both }
         if let standard = self.style?.standardSize {
             self.width = width ?? standard.width; self.height = height ?? standard.height; self.sill = sill ?? standard.sill
+            // An "arched opening" is a plain opening (no style) whose top is arched.
+            if self.style == .archway { self.style = nil; topShape = .arched }
             return
         }
         switch kind {
@@ -275,7 +392,7 @@ public struct Opening: Codable, Equatable, Identifiable, Sendable {
     /// The style to draw: the stored one if it fits the kind, otherwise a plain hinged door or fixed window.
     /// Plain openings (no door or window in them) have no style.
     public var resolvedStyle: OpeningStyle? {
-        if let style, style.kind == kind { return style }
+        if let style, style.kind == kind, style != .archway { return style }
         switch kind { case .door: return .hinged; case .window: return .fixed; case .opening: return nil }
     }
 
@@ -284,6 +401,98 @@ public struct Opening: Codable, Equatable, Identifiable, Sendable {
     public var drawsItsDoorOrWindow: Bool {
         guard let linkedOpeningID else { return true }
         return id.uuidString < linkedOpeningID.uuidString
+    }
+
+    // MARK: Shape and details
+
+    /// The top shape that applies: square unless one was chosen (and the style doesn't fix its own outline).
+    public var resolvedTopShape: OpeningTopShape {
+        resolvedStyle?.hasOwnShape == true ? .square : topShape ?? .square
+    }
+
+    /// How much of the opening's width each sidelight takes (0 for none). Only doors have them, and
+    /// they shrink if the opening is too narrow to leave a usable door between them.
+    public var sidelightWidths: (start: Double, end: Double) {
+        guard kind == .door, let sidelights, sidelights != .none else { return (0, 0) }
+        let count = sidelights == .both ? 2.0 : 1.0
+        let each = min(Self.sidelightWidth, max(0, (width - 0.6) / count))
+        return (sidelights == .end ? 0 : each, sidelights == .start ? 0 : each)
+    }
+
+    /// How much of the opening's height the transom takes (0 for none). Doors and plain openings only;
+    /// it never leaves less than 1.5 m of door below it.
+    public var transom: Double {
+        guard kind != .window, let transomHeight else { return 0 }
+        return min(transomHeight, max(0, height - 1.5))
+    }
+
+    /// Adds or removes sidelights, widening or narrowing the opening so the door itself keeps its size.
+    public mutating func setSidelights(_ new: Sidelights) {
+        func count(_ s: Sidelights?) -> Double { s == .both ? 2 : s == nil || s == Sidelights.none ? 0 : 1 }
+        width = max(0.3, width + (count(new) - count(sidelights)) * Self.sidelightWidth)
+        sidelights = new == .none ? nil : new
+    }
+
+    /// Adds or removes a transom, making the opening taller or shorter so the door itself keeps its height.
+    public mutating func setTransom(_ on: Bool) {
+        if on, transomHeight == nil {
+            transomHeight = Self.standardTransomHeight; height += Self.standardTransomHeight
+        } else if !on, let old = transomHeight {
+            transomHeight = nil; height = max(0.3, height - old)
+        }
+    }
+
+    /// True when some part of the opening is glass, so grille bars have something to go across.
+    public var hasGlass: Bool {
+        resolvedStyle?.isGlazed == true || transom > 0 || sidelightWidths.start > 0 || sidelightWidths.end > 0
+    }
+
+    /// True when the hole is not a plain rectangle.
+    public var isShaped: Bool {
+        resolvedTopShape != .square || resolvedStyle == .round || resolvedStyle == .halfRound
+    }
+
+    /// For a bay or bow window: the line its glass follows outside the wall, as points measured along
+    /// the wall from the opening's first side (x) and outward from the wall's outside face (y).
+    /// A bay has three flat sides; a bow has five that follow a curve. Empty for every other style.
+    public var projectionOutline: [Point2] {
+        switch resolvedStyle {
+        case .bay:
+            let depth = min(0.45, width * 0.3)
+            return [Point2(0, 0), Point2(width * 0.22, depth), Point2(width * 0.78, depth), Point2(width, 0)]
+        case .bow:
+            let depth = min(0.4, width * 0.25)
+            return (0...5).map { i in Point2(width * Double(i) / 5, depth * sin(.pi * Double(i) / 5)) }
+        default:
+            return []
+        }
+    }
+
+    /// How far the top of the hole rises above the point where its sides stop being straight.
+    private var archRise: Double {
+        switch resolvedTopShape {
+        case .square: 0
+        case .arched: min(width * 0.25, height * 0.5)
+        case .round: min(width / 2, height * 0.6)        // a true half circle, unless the opening is too short for one
+        }
+    }
+
+    /// The bottom and top of the hole, as heights above the floor, at a spot across its width.
+    /// `fraction` runs from 0 at one side of the opening to 1 at the other. For a rectangle the answer
+    /// is the same everywhere; for an arch or a round window it changes across the width.
+    public func holeEdges(at fraction: Double) -> (bottom: Double, top: Double) {
+        let fromCentre = 2 * fraction - 1                              // -1 at one side, 0 in the middle, 1 at the other
+        let curve = (1 - fromCentre * fromCentre).squareRoot()         // a half circle: 0 at the sides, 1 in the middle
+        switch resolvedStyle {
+        case .round:
+            let middle = sill + height / 2
+            return (middle - height / 2 * curve, middle + height / 2 * curve)
+        case .halfRound:
+            return (sill, sill + height * curve)
+        default:
+            let rise = archRise
+            return (sill, sill + height - rise + rise * curve)
+        }
     }
 }
 

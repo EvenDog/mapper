@@ -599,8 +599,9 @@ final class OpeningStyleTests: XCTestCase {
     }
 
     func testEveryStyleBelongsToADoorOrAWindow() {
-        XCTAssertEqual(OpeningStyle.styles(for: .door).count + OpeningStyle.styles(for: .window).count, OpeningStyle.allCases.count)
-        XCTAssertTrue(OpeningStyle.styles(for: .opening).isEmpty)
+        // Every style is a door or a window, except the arched opening, which is the one ready-made plain opening.
+        XCTAssertEqual(OpeningStyle.styles(for: .door).count + OpeningStyle.styles(for: .window).count, OpeningStyle.allCases.count - 1)
+        XCTAssertEqual(OpeningStyle.styles(for: .opening), [.archway])
     }
 
     func testOldOpeningsWithoutAStyleDrawAsPlainDoorAndWindow() throws {
@@ -1556,5 +1557,253 @@ final class AnnotationTests: XCTestCase {
         let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertTrue(reopened.floors[0].labelList.isEmpty && reopened.floors[0].dimensionList.isEmpty)
         XCTAssertEqual(reopened.floors[0].rooms.count, project.floors[0].rooms.count)
+    }
+}
+
+final class OpeningShapeTests: XCTestCase {
+
+    func testEveryStyleHasASensibleStandardSizeAndMenuPlace() {
+        for style in OpeningStyle.allCases {
+            let size = style.standardSize
+            XCTAssertGreaterThan(size.width, 0.3, "\(style)")
+            XCTAssertLessThanOrEqual(size.sill + size.height, 2.45, "\(style) must fit under a standard 8 ft ceiling")
+            XCTAssertFalse(style.label.isEmpty)
+            // A new opening of this style comes out at the standard size and is drawn as that style
+            // (except the arched opening, which becomes a plain opening with an arched top).
+            let opening = Opening(kind: style.kind, style: style, offset: 2)
+            XCTAssertEqual(opening.width, size.width)
+            if style == .archway {
+                XCTAssertNil(opening.resolvedStyle); XCTAssertEqual(opening.topShape, .arched)
+            } else {
+                XCTAssertEqual(opening.resolvedStyle, style)
+            }
+        }
+        // Every style appears exactly once in its kind's menu.
+        for kind in OpeningKind.allCases {
+            let listed = OpeningStyle.menuGroups(for: kind).flatMap(\.styles)
+            XCTAssertEqual(Set(listed), Set(OpeningStyle.styles(for: kind)))
+            XCTAssertEqual(listed.count, OpeningStyle.styles(for: kind).count)
+        }
+        XCTAssertEqual(OpeningStyle.styles(for: .door).count, 16)
+        XCTAssertEqual(OpeningStyle.styles(for: .window).count, 14)
+    }
+
+    func testTheHoleFollowsItsShape() {
+        // A plain door: the same rectangle all the way across.
+        var door = Opening(kind: .door, style: .hinged, offset: 2, width: 1.0, height: 2.0)
+        XCTAssertFalse(door.isShaped)
+        XCTAssertEqual(door.holeEdges(at: 0).top, 2.0); XCTAssertEqual(door.holeEdges(at: 0.5).top, 2.0)
+
+        // A round top is a half circle: full height in the middle, and lower by its radius (half the width) at the sides.
+        door.topShape = .round
+        XCTAssertTrue(door.isShaped)
+        XCTAssertEqual(door.holeEdges(at: 0.5).top, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(door.holeEdges(at: 0).top, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(door.holeEdges(at: 1).top, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(door.holeEdges(at: 0.25).top, 1.5 + 0.5 * (0.75).squareRoot(), accuracy: 1e-9, "a point on the circle")
+        XCTAssertEqual(door.holeEdges(at: 0.3).bottom, 0)
+
+        // A gentle arch rises a quarter of the width.
+        door.topShape = .arched
+        XCTAssertEqual(door.holeEdges(at: 0).top, 1.75, accuracy: 1e-9)
+        XCTAssertEqual(door.holeEdges(at: 0.5).top, 2.0, accuracy: 1e-9)
+
+        // A round window is a circle: it closes to a point at each side.
+        let porthole = Opening(kind: .window, style: .round, offset: 2, width: 0.6, height: 0.6, sill: 1.5)
+        XCTAssertTrue(porthole.isShaped)
+        XCTAssertEqual(porthole.holeEdges(at: 0.5).bottom, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(porthole.holeEdges(at: 0.5).top, 2.1, accuracy: 1e-9)
+        XCTAssertEqual(porthole.holeEdges(at: 0).bottom, 1.8, accuracy: 1e-9)
+        XCTAssertEqual(porthole.holeEdges(at: 0).top, 1.8, accuracy: 1e-9)
+        // A half-round window is flat along the bottom.
+        let fan = Opening(kind: .window, style: .halfRound, offset: 2)
+        XCTAssertEqual(fan.holeEdges(at: 0.1).bottom, fan.sill)
+        XCTAssertEqual(fan.holeEdges(at: 0.5).top, fan.sill + fan.height, accuracy: 1e-9)
+        // Styles with their own outline ignore a chosen top shape.
+        var bay = Opening(kind: .window, style: .bay, offset: 2)
+        bay.topShape = .round
+        XCTAssertFalse(bay.isShaped)
+    }
+
+    func testSidelightsAndTransomsKeepTheDoorItsSize() {
+        var door = Opening(kind: .door, style: .hinged, offset: 2)        // 0.81 m × 2.03 m
+        XCTAssertFalse(door.hasGlass)
+        door.setSidelights(.both)
+        XCTAssertEqual(door.width, 0.81 + 0.6, accuracy: 1e-9)
+        XCTAssertEqual(door.sidelightWidths.start, 0.3); XCTAssertEqual(door.sidelightWidths.end, 0.3)
+        XCTAssertTrue(door.hasGlass)
+        door.setSidelights(.start)
+        XCTAssertEqual(door.width, 0.81 + 0.3, accuracy: 1e-9)
+        XCTAssertEqual(door.sidelightWidths.end, 0)
+        door.setSidelights(.none)
+        XCTAssertEqual(door.width, 0.81, accuracy: 1e-9)
+        XCTAssertNil(door.sidelights)
+
+        door.setTransom(true); door.setTransom(true)       // asking twice adds it once
+        XCTAssertEqual(door.height, 2.03 + 0.36, accuracy: 1e-9)
+        XCTAssertEqual(door.transom, 0.36)
+        door.setTransom(false)
+        XCTAssertEqual(door.height, 2.03, accuracy: 1e-9)
+        XCTAssertEqual(door.transom, 0)
+
+        // The ready-made entry door: a 36" door between two 12" sidelights.
+        let entry = Opening(kind: .door, style: .entry, offset: 2)
+        XCTAssertEqual(entry.width - entry.sidelightWidths.start - entry.sidelightWidths.end, 0.92, accuracy: 0.01)
+        // Windows have neither; squeezed sidelights shrink rather than swallow the door.
+        var window = Opening(kind: .window, style: .fixed, offset: 2)
+        window.sidelights = .both; window.transomHeight = 0.4
+        XCTAssertEqual(window.sidelightWidths.start, 0); XCTAssertEqual(window.transom, 0)
+        var narrow = Opening(kind: .door, style: .hinged, offset: 2, width: 0.8)
+        narrow.sidelights = .both
+        XCTAssertEqual(narrow.sidelightWidths.start, 0.1, accuracy: 1e-9, "0.6 m of door is always kept")
+    }
+
+    func testBayAndBowWindowsStandOutFromTheWall() {
+        let bay = Opening(kind: .window, style: .bay, offset: 2)
+        let outline = bay.projectionOutline
+        XCTAssertEqual(outline.count, 4, "three flat sides")
+        XCTAssertEqual(outline.first, Point2(0, 0)); XCTAssertEqual(outline.last?.x, bay.width); XCTAssertEqual(outline.last?.y, 0)
+        XCTAssertEqual(outline[1].y, 0.45, accuracy: 1e-9); XCTAssertEqual(outline[2].y, 0.45, accuracy: 1e-9)
+        let bow = Opening(kind: .window, style: .bow, offset: 2)
+        XCTAssertEqual(bow.projectionOutline.count, 6, "five sides")
+        XCTAssertEqual(bow.projectionOutline.map(\.y).max() ?? 0, 0.4 * sin(.pi * 0.4), accuracy: 1e-9)
+        XCTAssertEqual(bow.projectionOutline.last?.y ?? 1, 0, accuracy: 1e-9)
+        XCTAssertTrue(Opening(kind: .window, style: .fixed, offset: 2).projectionOutline.isEmpty)
+    }
+
+    func testDetailsAreSavedAndOldFilesStillOpen() throws {
+        var project = HouseProject(name: "Details")
+        let roomID = project.addRectangularRoom(name: "Hall", center: .zero, width: 5, depth: 4)
+        let wall = try XCTUnwrap(project.room(roomID)?.walls[0])
+        var door = Opening(kind: .door, style: .entry, offset: 2.5)
+        door.topShape = .arched; door.grille = .prairie; door.setTransom(true)
+        project.addOpening(door, toWall: wall.id)
+        let reopened = try JSONDecoder().decode(HouseProject.self, from: JSONEncoder().encode(project))
+        XCTAssertEqual(reopened, project)
+        let saved = try XCTUnwrap(reopened.room(roomID)?.walls[0].openings.first)
+        XCTAssertEqual(saved.topShape, .arched); XCTAssertEqual(saved.sidelights, .both)
+        XCTAssertEqual(saved.grille, .prairie); XCTAssertEqual(saved.transomHeight, 0.36)
+
+        // A door saved before any of this existed has none of the new entries, and opens as a plain door.
+        let old = #"{"id":"11111111-1111-1111-1111-111111111111","kind":"door","offset":1,"width":0.81,"height":2.03,"sill":0,"style":"hinged"}"#
+        let plain = try JSONDecoder().decode(Opening.self, from: Data(old.utf8))
+        XCTAssertFalse(plain.isShaped); XCTAssertEqual(plain.transom, 0); XCTAssertEqual(plain.sidelightWidths.start, 0)
+        XCTAssertNil(plain.grille)
+    }
+
+    func testADoorBetweenTwoRoomsKeepsItsDetailsOnBothSides() throws {
+        // Two rooms side by side share a wall; a door put in one appears in the other.
+        var project = HouseProject(name: "Pair")
+        let left = project.addRectangularRoom(name: "Left", center: Point2(-2, 0), width: 4, depth: 4)
+        _ = project.addRectangularRoom(name: "Right", center: Point2(2.1, 0), width: 4, depth: 4)
+        let shared = try XCTUnwrap(project.floors[0].sharedWalls().first)
+        let wallID = project.room(left)!.walls.contains { $0.id == shared.a.wallID } ? shared.a.wallID : shared.b.wallID
+        var door = Opening(kind: .door, style: .hinged, offset: 2)
+        door.setSidelights(.start); door.topShape = .round; door.grille = .grid; door.setTransom(true)
+        project.addOpening(door, toWall: wallID)
+        project.updateOpening(door.id) { _ in }        // any change brings the twin up to date
+        let mine = try XCTUnwrap(project.opening(door.id))
+        let twinID = try XCTUnwrap(mine.linkedOpeningID)
+        let twin = try XCTUnwrap(project.opening(twinID))
+        XCTAssertEqual(twin.topShape, .round); XCTAssertEqual(twin.grille, .grid); XCTAssertEqual(twin.transomHeight, mine.transomHeight)
+        XCTAssertEqual(twin.width, mine.width, accuracy: 1e-9)
+        // The sidelight is at the same end of the real wall: the twin calls that end "start" only if its wall runs the same way.
+        let myWall = try XCTUnwrap(project.wall(wallID)), twinWall = try XCTUnwrap(project.openingLocation(twinID).map { project.floors[$0.path.floor].rooms[$0.path.room].walls[$0.wall] })
+        let myRoom = try XCTUnwrap(project.room(left)), twinRoom = try XCTUnwrap(project.openingLocation(twinID).map { project.floors[$0.path.floor].rooms[$0.path.room] })
+        let sameWay = myRoom.toWorld(myWall.end).distance(to: twinRoom.toWorld(twinWall.end)) < myRoom.toWorld(myWall.end).distance(to: twinRoom.toWorld(twinWall.start))
+        XCTAssertEqual(twin.sidelights, sameWay ? .start : .end)
+    }
+}
+
+final class LibraryAndCurveTests: XCTestCase {
+
+    func testEveryLibraryPieceIsWellFormed() {
+        XCTAssertEqual(Set(FurnitureCatalog.all.map(\.id)).count, FurnitureCatalog.all.count, "ids must be unique")
+        for entry in FurnitureCatalog.all {
+            let piece = FurnitureCatalog.make(entry.id, at: .zero)
+            XCTAssertEqual(piece.kind, entry.id); XCTAssertEqual(piece.elevation, entry.elevation)
+            let parts = entry.parts(for: piece)
+            XCTAssertFalse(parts.isEmpty, "\(entry.id) has nothing to draw")
+            for part in parts {
+                // Parts live in a unit box; a little overhang (a counter top's lip) is fine, a stray part is a typo.
+                XCTAssertLessThanOrEqual(abs(part.center.x) + part.size.x / 2, 0.85, "\(entry.id)")
+                XCTAssertLessThanOrEqual(abs(part.center.z) + part.size.z / 2, 0.85, "\(entry.id)")
+                XCTAssertGreaterThan(part.size.x, 0, entry.id); XCTAssertGreaterThan(part.size.y, 0, entry.id); XCTAssertGreaterThan(part.size.z, 0, entry.id)
+                XCTAssertGreaterThanOrEqual(part.center.y - part.size.y / 2, -0.01, "\(entry.id) goes below the floor")
+                XCTAssertLessThanOrEqual(part.center.y + part.size.y / 2, 1.25, "\(entry.id)")
+            }
+        }
+        for category in ["Stairs", "Structure", "Kitchen", "Utility", "Leisure", "Outdoors"] {
+            XCTAssertTrue(FurnitureCatalog.categories.contains(category), category)
+        }
+        // Things that hang overhead start up the wall and are marked so the plan draws them as an outline.
+        for id in ["upperCabinet", "beam", "skylight", "rangeHood", "closetRod"] {
+            XCTAssertTrue(FurnitureCatalog.item(id).isOverhead, id); XCTAssertGreaterThan(FurnitureCatalog.item(id).elevation, 1.3, id)
+        }
+        XCTAssertFalse(FurnitureCatalog.item("sofa").isOverhead)
+    }
+
+    func testStairsKnowWhichWayIsUp() {
+        let stairs = FurnitureCatalog.all.filter(\.isStairs)
+        XCTAssertEqual(Set(stairs.map(\.id)), ["stairs", "stairsL", "stairsU", "stairsSpiral", "steps", "ramp"])
+        for entry in stairs {
+            let piece = FurnitureCatalog.make(entry.id, at: .zero)
+            let climb = entry.climbPath(for: piece)
+            XCTAssertGreaterThanOrEqual(climb.count, 2, entry.id)
+            for point in climb {       // the arrow stays on the staircase
+                XCTAssertLessThanOrEqual(abs(point.x), piece.size.width / 2 + 1e-9, entry.id)
+                XCTAssertLessThanOrEqual(abs(point.y), piece.size.depth / 2 + 1e-9, entry.id)
+            }
+            // The parts really do climb: the highest part is near the end of the climb line, the lowest near its start.
+            let parts = entry.parts(for: piece).filter { $0.shape == .box }
+            func spot(_ part: FurniturePart) -> Point2 { Point2(part.center.x * piece.size.width, part.center.z * piece.size.depth) }
+            let top = parts.max { $0.center.y + $0.size.y / 2 < $1.center.y + $1.size.y / 2 }!
+            let bottom = parts.min { $0.center.y + $0.size.y / 2 < $1.center.y + $1.size.y / 2 }!
+            XCTAssertLessThan(spot(top).distance(to: climb.last!), spot(top).distance(to: climb.first!), "\(entry.id): top step should be at the arrow's tip")
+            if entry.id != "stairsSpiral" {        // (a spiral ends almost above where it starts)
+                XCTAssertLessThan(spot(bottom).distance(to: climb.first!), spot(bottom).distance(to: climb.last!), entry.id)
+            }
+        }
+        XCTAssertTrue(FurnitureCatalog.item("sofa").climbPath(for: FurnitureCatalog.make("sofa", at: .zero)).isEmpty)
+
+        // Turning an L-shaped stair the other way mirrors it.
+        var left = FurnitureCatalog.make("stairsL", at: .zero); left.options = ["turn": 0]
+        var right = FurnitureCatalog.make("stairsL", at: .zero); right.options = ["turn": 1]
+        let entry = FurnitureCatalog.item("stairsL")
+        XCTAssertEqual(entry.climbPath(for: left).last!.x, -entry.climbPath(for: right).last!.x, accuracy: 1e-9)
+        XCTAssertEqual(entry.parts(for: left).map { -$0.center.x }, entry.parts(for: right).map(\.center.x))
+    }
+
+    func testCurvingAWallMakesAnArcOfShortWalls() throws {
+        var project = HouseProject(name: "Curve")
+        let roomID = project.addRectangularRoom(name: "Den", center: .zero, width: 6, depth: 4)
+        let before = try XCTUnwrap(project.room(roomID))
+        let wall = before.walls[0]
+        let out = before.outwardNormal(of: wall)
+
+        XCTAssertFalse(project.curveWall(wall.id, bulge: 3.5), "more than a half circle")
+        XCTAssertFalse(project.curveWall(wall.id, bulge: 0))
+        XCTAssertTrue(project.curveWall(wall.id, bulge: 1.0))
+        let room = try XCTUnwrap(project.room(roomID))
+        XCTAssertEqual(room.walls.count, 4 + 7, "one wall became eight")
+        XCTAssertTrue(room.hasClosedPerimeter)
+        XCTAssertEqual(room.walls[0].id, wall.id, "the first piece keeps the wall's id")
+        XCTAssertEqual(room.walls[0].start, wall.start); XCTAssertEqual(room.walls[7].end, wall.end)
+        // The middle corner is the wall's old middle, pushed out by the bulge.
+        let apex = wall.midpoint + out * 1.0
+        XCTAssertEqual(room.walls[3].end.distance(to: apex), 0, accuracy: 1e-9)
+        // Every corner sits on one circle. With a 6 m wall and a 1 m bulge its radius is (3² + 1²) / 2 = 5 m.
+        let centre = wall.midpoint - out * 4
+        for piece in room.walls[0...7] { XCTAssertEqual(piece.end.distance(to: centre), 5, accuracy: 1e-9) }
+        // The room gained floor: nearly the area between the arc and the straight wall (about 4.09 m²).
+        XCTAssertEqual(room.area - before.area, 4.09, accuracy: 0.12)
+
+        // Bowing inwards takes floor away, and a wall with a door in it is left alone.
+        let opposite = room.walls[9]
+        XCTAssertTrue(project.curveWall(opposite.id, bulge: -0.5))
+        XCTAssertLessThan(try XCTUnwrap(project.room(roomID)).area, room.area)
+        let side = try XCTUnwrap(project.room(roomID)?.walls.last)
+        project.addOpening(Opening(kind: .door, offset: side.length / 2), toWall: side.id)
+        XCTAssertFalse(project.curveWall(side.id, bulge: 0.4))
     }
 }

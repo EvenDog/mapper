@@ -74,18 +74,26 @@ struct ToolRail: View {
         RailButton(title: "Draw Rectangular Room: drag out a box", systemImage: "rectangle.dashed", isActive: model.tool == .drawRoom) { model.tool = .drawRoom }
         // Doors and windows come in several styles: pick one from the menu, then click the wall it goes in.
         Menu {
-            ForEach(OpeningStyle.styles(for: .door), id: \.self) { style in
-                Button(style.label) { model.tool = .addOpening(.door, style) }
+            ForEach(OpeningStyle.menuGroups(for: .door), id: \.name) { group in
+                Section(group.name) {
+                    ForEach(group.styles, id: \.self) { style in Button(style.label) { model.tool = .addOpening(.door, style) } }
+                }
             }
         } label: { RailIcon(systemImage: "door.left.hand.open", isActive: isAdding(.door)) }
             .railMenu(help: "Door: choose a type, then click a wall")
         Menu {
-            ForEach(OpeningStyle.styles(for: .window), id: \.self) { style in
-                Button(style.label) { model.tool = .addOpening(.window, style) }
+            ForEach(OpeningStyle.menuGroups(for: .window), id: \.name) { group in
+                Section(group.name) {
+                    ForEach(group.styles, id: \.self) { style in Button(style.label) { model.tool = .addOpening(.window, style) } }
+                }
             }
         } label: { RailIcon(systemImage: "window.vertical.closed", isActive: isAdding(.window)) }
             .railMenu(help: "Window: choose a type, then click a wall")
-        RailButton(title: "Plain Opening (no door): click a wall", systemImage: "rectangle.portrait.split.2x1", isActive: isAdding(.opening)) { model.tool = .addOpening(.opening, nil) }
+        Menu {
+            Button("Plain Opening") { model.tool = .addOpening(.opening, nil) }
+            Button("Arched Opening") { model.tool = .addOpening(.opening, .archway) }
+        } label: { RailIcon(systemImage: "rectangle.portrait.split.2x1", isActive: isAdding(.opening)) }
+            .railMenu(help: "Opening with no door: choose plain or arched, then click a wall")
         RailButton(title: "Zone: outline an area of floor that lights up on the dashboard while a light or sensor is on", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) { model.tool = .drawZone }
         RailButton(title: "Tape Measure: click two points to read the distance", systemImage: "ruler", isActive: model.tool == .measure) { model.tool = .measure }
         RailButton(title: "Dimension Line: click two points to leave a measurement on the plan", systemImage: "arrow.left.and.line.vertical.and.arrow.right", isActive: model.tool == .drawDimension) { model.tool = .drawDimension }

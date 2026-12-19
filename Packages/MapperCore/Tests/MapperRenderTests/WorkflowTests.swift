@@ -9,6 +9,7 @@
 
 import XCTest
 import ImageIO
+import SceneKit
 import MapperCore
 @testable import MapperRender
 
@@ -258,5 +259,142 @@ final class PlanSheetTests: XCTestCase {
         project.addDimension(from: Point2(-1, 0), to: Point2(2, 0))
         let after = try XCTUnwrap(jpegData(from: ViewRenderer.image(project: project, textures: [:], view: view)))
         XCTAssertEqual(before, after)
+    }
+}
+
+final class OpeningRenderTests: XCTestCase {
+
+    /// A room with one opening in its first wall, and that wall's id.
+    private func room(with opening: Opening) -> (HouseProject, UUID) {
+        var project = HouseProject(name: "Opening")
+        let roomID = project.addRectangularRoom(name: "", center: .zero, width: 6, depth: 4)
+        let wallID = project.room(roomID)!.walls[0].id
+        project.addOpening(opening, toWall: wallID)
+        return (project, wallID)
+    }
+
+    private func planPicture(_ project: HouseProject) throws -> Data {
+        var view = SavedView(name: "plan", scope: .wholeHouse, mode: .plan2D)
+        view.imageWidth = 600; view.imageHeight = 420; view.showRoomLabels = false
+        return try XCTUnwrap(pngData(from: ViewRenderer.image(project: project, textures: [:], view: view)))
+    }
+
+    private func wallNode(_ project: HouseProject, _ wallID: UUID) throws -> SCNNode {
+        let scene = SceneBuilder.scene(project: project, textures: [:], options: SceneOptions())
+        return try XCTUnwrap(scene.rootNode.childNode(withName: "wall:\(wallID.uuidString)", recursively: true))
+    }
+
+    func testEveryStyleHasItsOwnPlanSymbolAndBuildsIn3D() throws {
+        var pictures: [OpeningStyle: Data] = [:]
+        for style in OpeningStyle.allCases where style != .archway {
+            // The same hole for every style, so only the symbol differs.
+            let (project, wallID) = room(with: Opening(kind: style.kind, style: style, offset: 3, width: 1.6, height: 1.2, sill: 0.6))
+            pictures[style] = try planPicture(project)
+            XCTAssertGreaterThan(try wallNode(project, wallID).childNodes.count, 3, "\(style) should add parts to its wall")
+        }
+        // Styles that are meant to look the same on a plan: a garage door is a garage door at any width,
+        // an entry door is a hinged door (its sidelights are a separate detail), and a round or
+        // half-round window is a fixed pane seen from above.
+        let twins: [OpeningStyle: OpeningStyle] = [.garageDouble: .garage, .entry: .hinged, .round: .fixed, .halfRound: .fixed]
+        let styles = Array(pictures.keys)
+        for (i, a) in styles.enumerated() {
+            for b in styles[(i + 1)...] where twins[a] != b && twins[b] != a && !(twins[a] != nil && twins[a] == twins[b]) {
+                XCTAssertNotEqual(pictures[a], pictures[b], "\(a) and \(b) draw the same plan symbol")
+            }
+        }
+    }
+
+    func testSidelightsShowOnThePlan() throws {
+        var door = Opening(kind: .door, style: .hinged, offset: 3, width: 1.5)
+        let plain = try planPicture(room(with: door).0)
+        door.sidelights = .both
+        XCTAssertNotEqual(try planPicture(room(with: door).0), plain)
+    }
+
+    func testShapesAndDetailsChangeThe3DWall() throws {
+        /// How many parts the wall is built from, and how many of them are curved (not plain boxes).
+        func parts(_ opening: Opening) throws -> (all: Int, curved: Int) {
+            let (project, wallID) = room(with: opening)
+            let nodes = try wallNode(project, wallID).childNodes
+            return (nodes.count, nodes.filter { !($0.geometry is SCNBox) }.count)
+        }
+        var window = Opening(kind: .window, style: .fixed, offset: 3)
+        let square = try parts(window)
+        XCTAssertEqual(square.curved, 0, "a square window needs only boxes")
+        window.topShape = .round
+        XCTAssertGreaterThan(try parts(window).curved, 0, "an arched top is cut out of the wall with curved pieces")
+        window.topShape = nil; window.grille = .grid
+        XCTAssertGreaterThan(try parts(window).all, square.all, "glass bars are extra parts")
+
+        var door = Opening(kind: .door, style: .hinged, offset: 3)
+        let plainDoor = try parts(door)
+        door.setTransom(true)
+        let withTransom = try parts(door)
+        XCTAssertGreaterThan(withTransom.all, plainDoor.all)
+        door.setSidelights(.both)
+        XCTAssertGreaterThan(try parts(door).all, withTransom.all)
+
+        XCTAssertGreaterThan(try parts(Opening(kind: .window, style: .round, offset: 3)).curved, 0)
+        // A bay window adds a seat, a roof, and a pane, two rails and posts for each of its three sides.
+        XCTAssertGreaterThan(try parts(Opening(kind: .window, style: .bay, offset: 3)).all, square.all + 5)
+    }
+
+    func testABayWindowReachesOutsideTheWall() throws {
+        let (project, wallID) = room(with: Opening(kind: .window, style: .bay, offset: 3))
+        let (flatProject, flatWallID) = room(with: Opening(kind: .window, style: .fixed, offset: 3))
+        /// How much room a wall takes up front to back (it runs left to right, along x).
+        func depth(_ node: SCNNode) -> Double { let (low, high) = node.boundingBox; return Double(high.z - low.z) }
+        let flat = depth(try wallNode(flatProject, flatWallID)), bay = depth(try wallNode(project, wallID))
+        // A flat window stays inside the wall's thickness; a bay stands 0.45 m out from it.
+        XCTAssertLessThan(flat, 0.3)
+        XCTAssertEqual(bay - flat, 0.45, accuracy: 0.06)
+    }
+}
+
+final class LibraryRenderTests: XCTestCase {
+
+    private func plan(_ project: HouseProject, floor: Int = 0) throws -> Data {
+        var view = SavedView(name: "plan", scope: project.scope(forFloor: floor), mode: .plan2D)
+        view.imageWidth = 600; view.imageHeight = 420; view.showRoomLabels = false
+        return try XCTUnwrap(pngData(from: ViewRenderer.image(project: project, textures: [:], view: view)))
+    }
+
+    func testStairsShowAsAStairwellOnTheFloorAbove() throws {
+        var project = HouseProject(name: "Stairs")
+        let hall = project.addRectangularRoom(name: "Hall", center: .zero, width: 5, depth: 5)
+        project.addFloor(name: "Upstairs", copyingLayoutOf: 0)
+        let emptyUpstairs = try plan(project, floor: 1)
+        // A few low steps downstairs don't reach the next floor, so upstairs is unchanged...
+        project.addFurniture(FurnitureCatalog.make("steps", at: Point2(-1, 0)), toRoom: hall)
+        XCTAssertEqual(try plan(project, floor: 1), emptyUpstairs)
+        // ...but a full staircase shows upstairs as an opening.
+        project.addFurniture(FurnitureCatalog.make("stairsU", at: Point2(1, 0)), toRoom: hall)
+        XCTAssertNotEqual(try plan(project, floor: 1), emptyUpstairs)
+    }
+
+    func testEveryNewPieceDrawsOnThePlanAndBuildsIn3D() throws {
+        for entry in FurnitureCatalog.all {
+            var project = HouseProject(name: "Piece")
+            let roomID = project.addRectangularRoom(name: "", center: .zero, width: 12, depth: 12)
+            let empty = try plan(project)
+            let piece = FurnitureCatalog.make(entry.id, at: .zero)
+            project.addFurniture(piece, toRoom: roomID)
+            XCTAssertNotEqual(try plan(project), empty, "\(entry.id) is invisible on the plan")
+            let scene = SceneBuilder.scene(project: project, textures: [:], options: SceneOptions())
+            let node = try XCTUnwrap(scene.rootNode.childNode(withName: "furniture:\(piece.id.uuidString)", recursively: true), entry.id)
+            XCTAssertEqual(node.childNodes.count, entry.parts(for: piece).count, entry.id)
+            XCTAssertEqual(Double(node.position.y), entry.elevation, accuracy: 1e-6, "\(entry.id) starts at its own height")
+        }
+    }
+
+    func testACurvedWallBuildsIn3D() throws {
+        var project = HouseProject(name: "Curve")
+        let roomID = project.addRectangularRoom(name: "", center: .zero, width: 6, depth: 4)
+        let wallID = project.room(roomID)!.walls[0].id
+        XCTAssertTrue(project.curveWall(wallID, bulge: 0.8))
+        let scene = SceneBuilder.scene(project: project, textures: [:], options: SceneOptions())
+        for wall in project.room(roomID)!.walls {
+            XCTAssertNotNil(scene.rootNode.childNode(withName: "wall:\(wall.id.uuidString)", recursively: true))
+        }
     }
 }

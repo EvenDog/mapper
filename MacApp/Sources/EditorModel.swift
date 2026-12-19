@@ -70,7 +70,10 @@ enum Tool: Equatable {
         case .drawRoom: "Drag a rectangle to draw a new room."
         case .drawWall: "Click each corner. Type a length + Return for an exact wall. Click the first corner again to close the room; double-click to stop with the walls open. Esc cancels."
         case .addOpening(let kind, let style): "Click a wall to add a \((style?.label ?? kind.label).lowercased())."
-        case .addFurniture(let kind): "Click in a room to place the \(FurnitureCatalog.item(kind).name.lowercased())."
+        case .addFurniture(let kind):
+            FurnitureCatalog.item(kind).category == "Outdoors"
+                ? "Click where the \(FurnitureCatalog.item(kind).name.lowercased()) should go, inside or outside the house."
+                : "Click in a room to place the \(FurnitureCatalog.item(kind).name.lowercased())."
         case .addDevice(let kind): "Click in a room to place the \(kind.label.lowercased())."
         case .drawZone: "Click each corner of the area inside a room. Click the first corner again (or press Return) to finish; Delete removes the last corner; Esc cancels."
         case .addLabel: "Click where the text should go, then type it. Double-click a label later to change its text. Esc finishes."
@@ -671,6 +674,21 @@ final class EditorModel: ObservableObject {
             return false
         }
         selection = .wall(wallID)     // its end handle is now the new corner, ready to drag
+        return true
+    }
+
+    /// Bends a wall into a curve made of short walls. `depth` is how far the middle moves as a share of the
+    /// wall's length (0.1 = a tenth); `outward` bows it out of the room. Returns whether it worked.
+    @discardableResult
+    func curveWall(_ wallID: UUID, depth: Double, outward: Bool) -> Bool {
+        guard let wall = project.wall(wallID) else { return false }
+        var worked = false
+        edit("Curve Wall") { worked = $0.curveWall(wallID, bulge: wall.length * depth * (outward ? 1 : -1)) }
+        guard worked else {
+            alert = AlertInfo(title: "This wall can’t be curved", message: "A curved wall is built from short straight pieces, so it can’t hold doors or windows, and it needs to be at least 2 ft (60 cm) long. Remove the wall’s doors and windows first.")
+            return false
+        }
+        selection = nil
         return true
     }
 

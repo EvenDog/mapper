@@ -97,6 +97,15 @@ public struct PlanRenderer {
             }
             ctx.restoreGState()
         }
+        // Stairs on the floor below come up through this one: show where, so rooms can be drawn round the opening.
+        let floorIndex = project.floorIndex(for: options.scope)
+        if floorIndex > 0, options.showFurniture {
+            for room in project.floors[floorIndex - 1].rooms {
+                for item in room.furniture where FurnitureCatalog.item(item.kind).isStairs && item.size.height > 1.5 {
+                    drawStairwell(ctx, t, room, item)
+                }
+            }
+        }
         for room in rooms {
             ctx.saveGState()
             if !inScope(room) { ctx.setAlpha(0.25) }
@@ -244,6 +253,9 @@ public struct PlanRenderer {
         case .light: RGBA(0.96, 0.96, 0.94)
         case .metal: RGBA(0.72, 0.74, 0.77)
         case .glow: RGBA(1.0, 0.95, 0.8)
+        case .water: RGBA(0.42, 0.72, 0.9)
+        case .foliage: RGBA(0.37, 0.56, 0.35)
+        case .timber: RGBA(0.52, 0.4, 0.29)
         }
     }
 
@@ -253,20 +265,86 @@ public struct PlanRenderer {
         let catalog = FurnitureCatalog.item(item.kind)
         // Draw low parts first so taller parts (cushions, lamp shades) end up on top, as seen from above.
         for part in catalog.parts(for: item).sorted(by: { $0.center.y + $0.size.y / 2 < $1.center.y + $1.size.y / 2 }) {
-            let rect = CGRect(x: (part.center.x - part.size.x / 2) * item.size.width,
+            var rect = CGRect(x: (part.center.x - part.size.x / 2) * item.size.width,
                               y: (part.center.z - part.size.z / 2) * item.size.depth,
                               width: part.size.x * item.size.width, height: part.size.z * item.size.depth)
+            var partTransform = m
+            if part.turn != 0 {
+                // A turned part (a spiral stair tread): move to its centre, turn, and draw it centred there.
+                partTransform = m.translatedBy(x: rect.midX, y: rect.midY).rotated(by: part.turn)
+                rect = CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height)
+            }
             let path = CGMutablePath()
-            if part.shape == .cylinder { path.addEllipse(in: rect, transform: m) } else { path.addRect(rect, transform: m) }
+            if part.shape == .cylinder { path.addEllipse(in: rect, transform: partTransform) } else { path.addRect(rect, transform: partTransform) }
             let color = Self.color(for: part.role, base: item.color)
             ctx.addPath(path); ctx.setFillColor(color.cgColor); ctx.fillPath()
             ctx.addPath(path); ctx.setStrokeColor(color.adjusted(-0.25).cgColor); ctx.setLineWidth(0.8); ctx.strokePath()
+        }
+        // Stairs get the usual arrow pointing up the climb.
+        drawClimbArrow(ctx, catalog.climbPath(for: item), transform: m, color: CGColor(gray: 0.15, alpha: 0.85), dashed: false)
+    }
+
+    /// Draws the arrow along a staircase: a line following the climb with an arrowhead at the top end.
+    static func drawClimbArrow(_ ctx: CGContext, _ climb: [Point2], transform m: CGAffineTransform, color: CGColor, dashed: Bool) {
+        let points = climb.map { CGPoint(x: $0.x, y: $0.y).applying(m) }
+        guard points.count >= 2, let tip = points.last else { return }
+        // Stop a little short of each end so the arrow sits inside the stairs.
+        let path = CGMutablePath()
+        path.addLines(between: points)
+        ctx.addPath(path); ctx.setStrokeColor(color); ctx.setLineWidth(1.2)
+        ctx.setLineDash(phase: 0, lengths: dashed ? [4, 3] : [])
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+        // The arrowhead: two short lines back from the tip, either side of the direction of travel.
+        let before = points[points.count - 2]
+        let length = hypot(tip.x - before.x, tip.y - before.y)
+        guard length > 2 else { return }
+        let back = CGPoint(x: (before.x - tip.x) / length, y: (before.y - tip.y) / length)
+        let head = min(9, length * 0.6)
+        for turn in [0.45, -0.45] {
+            let x = back.x * cos(turn) - back.y * sin(turn), y = back.x * sin(turn) + back.y * cos(turn)
+            ctx.move(to: tip); ctx.addLine(to: CGPoint(x: tip.x + x * head, y: tip.y + y * head))
+        }
+        ctx.setStrokeColor(color); ctx.strokePath()
+    }
+
+    /// Something above head height (upper cabinets, a beam, a skylight): a dashed outline, so the
+    /// floor-level things underneath stay visible.
+    private func drawOverhead(_ ctx: CGContext, _ item: Furniture, transform m: CGAffineTransform) {
+        let path = CGMutablePath()
+        path.addRect(CGRect(x: -item.size.width / 2, y: -item.size.depth / 2, width: item.size.width, height: item.size.depth), transform: m)
+        ctx.addPath(path); ctx.setFillColor(item.color.cgColor.copy(alpha: 0.18) ?? item.color.cgColor); ctx.fillPath()
+        ctx.addPath(path); ctx.setStrokeColor(item.color.adjusted(-0.45).cgColor); ctx.setLineWidth(1)
+        ctx.setLineDash(phase: 0, lengths: [5, 3]); ctx.strokePath(); ctx.setLineDash(phase: 0, lengths: [])
+    }
+
+    /// On an upper floor: the opening where stairs come up from the floor below, as a dashed outline
+    /// with an arrow pointing back down them and the word "DN".
+    private func drawStairwell(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ item: Furniture) {
+        let m = roomTransform(t, room).translatedBy(x: item.position.x, y: item.position.y).rotated(by: item.rotation)
+        let path = CGMutablePath()
+        path.addRect(CGRect(x: -item.size.width / 2, y: -item.size.depth / 2, width: item.size.width, height: item.size.depth), transform: m)
+        ctx.addPath(path); ctx.setFillColor(CGColor(gray: 1, alpha: 0.75)); ctx.fillPath()
+        ctx.addPath(path); ctx.setStrokeColor(CGColor(gray: 0.3, alpha: 1)); ctx.setLineWidth(1.2)
+        ctx.setLineDash(phase: 0, lengths: [6, 4]); ctx.strokePath(); ctx.setLineDash(phase: 0, lengths: [])
+        // Coming down, you walk the climb line backwards.
+        let climb = FurnitureCatalog.item(item.kind).climbPath(for: item)
+        Self.drawClimbArrow(ctx, climb.reversed(), transform: m, color: CGColor(gray: 0.3, alpha: 1), dashed: false)
+        if let top = climb.last, item.size.width * t.scale > 30 {
+            drawText(ctx, "DN", center: CGPoint(x: top.x, y: top.y).applying(m), size: 9, color: CGColor(gray: 0.2, alpha: 1), bold: true,
+                     background: CGColor(gray: 1, alpha: 0.9))
         }
     }
 
     private func drawFurniture(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ item: Furniture, selected: Bool) {
         let m = roomTransform(t, room).translatedBy(x: item.position.x, y: item.position.y).rotated(by: item.rotation)
-        Self.drawFurnitureParts(ctx, item, transform: m)
+        let catalog = FurnitureCatalog.item(item.kind)
+        if catalog.isOverhead { drawOverhead(ctx, item, transform: m) } else { Self.drawFurnitureParts(ctx, item, transform: m) }
+        // "UP" at the foot of a staircase, when there is room for it.
+        if let foot = catalog.climbPath(for: item).first, item.size.width * t.scale > 30 {
+            drawText(ctx, "UP", center: CGPoint(x: foot.x, y: foot.y).applying(m), size: 9, color: CGColor(gray: 0.15, alpha: 1), bold: true,
+                     background: CGColor(gray: 1, alpha: 0.85))
+        }
         if selected {
             let outline = CGMutablePath()
             outline.addRect(CGRect(x: -item.size.width / 2, y: -item.size.depth / 2, width: item.size.width, height: item.size.depth), transform: m)
@@ -330,9 +408,13 @@ public struct PlanRenderer {
     /// (the same, except for a wall shared with a neighbour that is also drawn).
     private func drawOpening(_ ctx: CGContext, _ opening: Opening, wall: Wall, out: Point2, thickness: Double, farFace: Double,
                              view: (Point2) -> CGPoint, selected: Bool, ghostTwin: Bool) {
-        let a = wall.point(at: opening.offset - opening.width / 2), b = wall.point(at: opening.offset + opening.width / 2)
-        let gap = [a, b, b + out * thickness, a + out * thickness].map(view)
-        let width = opening.width
+        // The whole hole in the wall, from `holeA` to `holeB`.
+        let holeA = wall.point(at: opening.offset - opening.width / 2), holeB = wall.point(at: opening.offset + opening.width / 2)
+        let gap = [holeA, holeB, holeB + out * thickness, holeA + out * thickness].map(view)
+        // The door itself, from `a` to `b`: the hole less any sidelights (narrow windows) at its two ends.
+        let lights = opening.sidelightWidths
+        let a = holeA + wall.direction * lights.start, b = holeB - wall.direction * lights.end
+        let width = opening.width - lights.start - lights.end
         let lineColor = selected ? Self.highlight : Self.wallCore
         let glass = CGColor(srgbRed: 0.78, green: 0.89, blue: 0.96, alpha: 1)
 
@@ -363,12 +445,19 @@ public struct PlanRenderer {
         fillPolygon(ctx, gap, CGColor(gray: 1, alpha: 1))            // the hole in the wall
         guard let style = opening.resolvedStyle else {
             // A plain opening: just dashed lines where the wall faces would be.
-            line(a, b, dashed: true); line(a + out * thickness, b + out * thickness, dashed: true)
+            line(holeA, holeB, dashed: true); line(holeA + out * thickness, holeB + out * thickness, dashed: true)
             return
         }
-        if style.kind == .window || style == .sliding {
+        if style.kind == .window || style.isGlazed {
             fillPolygon(ctx, gap, glass)
             strokePolygon(ctx, gap, lineColor, width: selected ? 2.5 : 1.2)
+        }
+        // Sidelights: a strip of glass at one or both ends of the hole.
+        for (from, to) in [(holeA, a), (b, holeB)] where from.distance(to: to) > 0.01 {
+            let strip = [from, to, to + out * thickness, from + out * thickness].map(view)
+            fillPolygon(ctx, strip, glass)
+            strokePolygon(ctx, strip, lineColor, width: selected ? 2 : 1)
+            line(from + out * (thickness / 2), to + out * (thickness / 2), width: 0.8)
         }
         guard !ghostTwin, opening.drawsItsDoorOrWindow else { return }           // the twin in the next room draws it
 
@@ -379,20 +468,52 @@ public struct PlanRenderer {
         let face = swingsOut ? out * farFace : Point2.zero          // the wall face the door opens from
         let hinge = (hingeAtEnd ? b : a) + face, farJamb = (hingeAtEnd ? a : b) + face
         let middle = out * (thickness / 2)
+        let heavy: CGFloat = selected ? 3 : 2.2                     // the line weight for a door leaf seen edge-on
+        /// Short lines across the wall's thickness every `spacing` metres or so: the posts between panes.
+        func mullions(every spacing: Double) {
+            let count = max(1, Int((width / spacing).rounded()))
+            guard count > 1 else { return }
+            for i in 1..<count {
+                let foot = a + wall.direction * (width * Double(i) / Double(count))
+                line(foot, foot + out * thickness, width: 0.8)
+            }
+        }
 
         switch style {
-        case .hinged:
+        case .hinged, .entry:
             swing(hinge: hinge, along: along, side: side, length: width)
+        case .dutch:
+            swing(hinge: hinge, along: along, side: side, length: width)
+            // A tick across the open leaf: the mark for a door split into a top and a bottom half.
+            let split = hinge + side * (width / 2)
+            line(split - along * 0.07, split + along * 0.07)
+        case .pivot:
+            // Turns on a pin a fifth of the way in from the jamb, so a short tail swings the other way.
+            let pin = hinge + along * (width * 0.2)
+            swing(hinge: pin, along: along, side: side, length: width * 0.8)
+            line(pin, pin - side * (width * 0.2))
         case .double:
             swing(hinge: hinge, along: along, side: side, length: width / 2)
             swing(hinge: farJamb, along: along * -1, side: side, length: width / 2)
+        case .cafe:
+            // Two short doors that swing both ways, so each gets an arc on both sides of the wall.
+            for (jamb, direction) in [(a + middle, wall.direction), (b + middle, wall.direction * -1)] {
+                swing(hinge: jamb, along: direction, side: out, length: width / 2)
+                swing(hinge: jamb, along: direction, side: out * -1, length: width / 2)
+            }
         case .sliding:
             across(0.35, from: 0, to: 0.54, width: selected ? 3 : 2)          // two panels that overlap in the middle
             across(0.65, from: 0.46, to: 1, width: selected ? 3 : 2)
         case .pocket:
             // Half open: half the door in the doorway, the rest inside the wall (dashed).
-            line(hinge - face + middle, hinge - face + middle + along * (width / 2), width: selected ? 3 : 2.2)
+            line(hinge - face + middle, hinge - face + middle + along * (width / 2), width: heavy)
             line(hinge - face + middle, hinge - face + middle - along * (width / 2), dashed: true)
+        case .doublePocket:
+            // One door sliding into the wall on each side, both shown half open.
+            for (jamb, direction) in [(a + middle, wall.direction), (b + middle, wall.direction * -1)] {
+                line(jamb, jamb + direction * (width / 4), width: heavy)
+                line(jamb, jamb - direction * (width / 4), dashed: true)
+            }
         case .bifold:
             // Each pair of panels folds into a "V" against its jamb. Wide openings get a pair on both sides.
             let pairs: [(Point2, Point2)] = width > 1.2 ? [(hinge, along), (farJamb, along * -1)] : [(hinge, along)]
@@ -401,18 +522,39 @@ public struct PlanRenderer {
                 let fold = jamb + direction * (panel * 0.45) + side * (panel * 0.9)
                 line(jamb, fold); line(fold, jamb + direction * (panel * 0.9))
             }
+        case .folding:
+            // A row of glass panels folding up like a concertina towards the hinge side, shown half open.
+            let count = max(2, Int((width / 0.8).rounded()))
+            let panel = width / Double(count)
+            var previous = hinge
+            for i in 1...count {
+                let next = hinge + along * (panel * 0.5 * Double(i)) + (i % 2 == 1 ? side * (panel * 0.85) : Point2.zero)
+                line(previous, next, width: selected ? 2.5 : 1.8)
+                previous = next
+            }
         case .barn:
             // Hangs on a rail on the room side of the wall and slides past the hinge-side jamb. Shown half open.
             let rail = (hingeAtEnd ? b : a) + (swingsOut ? out * (farFace + 0.05) : out * -0.05)
             line(rail - along * width, rail + along * width, width: 0.8)
             line(rail - along * (width / 2), rail + along * (width / 2), width: selected ? 3.5 : 2.8)
-        case .garage:
+        case .doubleBarn:
+            // Two doors on one rail, each sliding away from the middle. Shown half open.
+            let lift = swingsOut ? out * (farFace + 0.05) : out * -0.05
+            line(a + lift - wall.direction * (width / 2), b + lift + wall.direction * (width / 2), width: 0.8)
+            for jamb in [a + lift, b + lift] {
+                line(jamb - wall.direction * (width / 4), jamb + wall.direction * (width / 4), width: selected ? 3.5 : 2.8)
+            }
+        case .garage, .garageDouble:
             across(0.5, width: selected ? 3.5 : 2.8)                           // the closed door
             // Dashed outline of where the door sits overhead when it is open.
             let reach = out * -min(2.1, opening.height)
             line(a, a + reach, width: 0.8, dashed: true); line(b, b + reach, width: 0.8, dashed: true)
             line(a + reach, b + reach, width: 0.8, dashed: true)
-        case .fixed:
+        case .rollUp:
+            // Rolls up into a drum above the opening, so there is nothing overhead to show: just the curtain.
+            across(0.5, width: selected ? 3.5 : 2.8)
+            across(0.2, width: 0.8); across(0.8, width: 0.8)
+        case .fixed, .round, .halfRound:
             across(0.5)
         case .hung:
             across(0.35); across(0.65)
@@ -423,6 +565,49 @@ public struct PlanRenderer {
             // The sash, shown cranked open to the outside.
             let outerHinge = (hingeAtEnd ? b : a) + out * thickness
             line(outerHinge, outerHinge + along * (width * 0.82) + out * (width * 0.5), width: 0.8)
+        case .awning, .hopper:
+            across(0.5)
+            // A dashed "V": pointing outside for an awning (hinged at the top, opens out),
+            // inside for a hopper (hinged at the bottom, tips in).
+            let tip = a + wall.direction * (width / 2) + (style == .awning ? out * (thickness + min(0.3, width * 0.3)) : out * -min(0.3, width * 0.3))
+            let base = style == .awning ? out * thickness : Point2.zero
+            line(a + base, tip, width: 0.8, dashed: true); line(b + base, tip, width: 0.8, dashed: true)
+        case .pictureFlanked:
+            across(0.5)
+            // A fixed middle with a narrow opening window each side, shown cranked open.
+            for (corner, direction) in [(a, wall.direction), (b, wall.direction * -1)] {
+                let post = corner + direction * (width * 0.25)
+                line(post, post + out * thickness, width: 0.8)
+                line(corner + out * thickness, corner + out * thickness + direction * (width * 0.2) + out * (width * 0.12), width: 0.8)
+            }
+        case .windowWall:
+            across(0.5)
+            mullions(every: 1.0)
+        case .glassBlock:
+            across(0.5, width: 0.8)
+            mullions(every: 0.2)
+        case .louvre:
+            // Slanted ticks: the tilted glass slats seen from above.
+            let count = max(3, Int((width / 0.12).rounded()))
+            let step = width / Double(count)
+            for i in 0..<count {
+                let foot = a + wall.direction * (step * Double(i))
+                line(foot, foot + wall.direction * (step * 0.7) + out * thickness, width: 0.8)
+            }
+        case .bay, .bow:
+            // The glass stands out from the outside of the wall. (In a wall shared with another room
+            // there is no outside, so it is drawn flat.)
+            let outline = opening.projectionOutline.map { a + wall.direction * $0.x + out * (thickness + $0.y) }
+            guard thickness >= farFace - 1e-9, outline.count >= 2 else { across(0.5); break }
+            fillPolygon(ctx, outline.map(view), glass)
+            let path = CGMutablePath()
+            path.addLines(between: outline.map(view))
+            ctx.addPath(path); ctx.setStrokeColor(lineColor); ctx.setLineWidth(selected ? 3 : 2); ctx.strokePath()
+            // The room now runs on into the bay, so the wall's outside face is only a dashed sill line.
+            line(a + out * thickness, b + out * thickness, width: 0.8, dashed: true)
+            for corner in outline.dropFirst().dropLast() { line(corner, corner - out * 0.07, width: 0.8) }
+        case .archway:
+            break       // never reached: an arched opening is stored as a plain opening (handled above)
         }
     }
 

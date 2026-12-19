@@ -438,6 +438,11 @@ public extension HouseProject {
         let reversed = slope < 0
         twin.hingeAtEnd = (opening.hingeAtEnd ?? false) != reversed
         twin.swingsOut = !(opening.swingsOut ?? false)
+        twin.topShape = opening.topShape
+        twin.transomHeight = opening.transomHeight
+        twin.grille = opening.grille
+        // Seen from the other room the wall may run the other way, which swaps the two sides.
+        twin.sidelights = reversed ? opening.sidelights?.mirrored : opening.sidelights
         twin.offset = offset
         floors[dst.path.floor].rooms[dst.path.room].walls[dst.wall].openings[dst.opening] = twin
     }

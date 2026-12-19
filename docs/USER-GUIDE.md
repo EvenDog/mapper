@@ -178,6 +178,56 @@ If you have a picture of a floor plan (a scan, photo or screenshot), you can dra
 
 Each floor has its own picture. It is saved with the house and never appears in exports.
 
+### Door and window types, shapes and details
+
+The **Door** and **Window** buttons in the tool rail open a menu grouped by how the thing works
+(Swinging, Sliding, Folding, Garage; Fixed, Opening, Projecting, Shaped). Pick one, then click a wall.
+There are 16 kinds of door and 14 kinds of window, including Dutch, pivot, café, double pocket,
+double barn, folding patio and roll-up doors, and awning, hopper, bay, bow, round, half-round,
+glass block and louvre windows. The **Opening** button offers a plain or an arched walk-through.
+
+Select a door or window to change its details in the panel on the right. They can be combined freely:
+
+- **Top shape**: square, arched (a gentle curve) or round (a half circle).
+- **Sidelights** (doors): a narrow window on one or both sides. The opening widens so the door keeps its size.
+- **Transom window above** (doors and plain openings): the opening gets taller to make room.
+- **Glass bars**: a grid of small panes, a prairie border, or horizontal bars, on anything with glass.
+
+Shapes, transoms and glass bars show in the 3D model and the dashboard's 3D pictures, where curved
+tops are really cut into the wall. The 2D plan keeps the standard flat symbol (sidelights do show).
+Bay and bow windows stand out from the outside of the wall in both. In a wall shared by two rooms
+they are drawn flat, because there is no outside to project into.
+
+### Stairs, structure pieces, fixtures and outdoors
+
+The furniture library (the sofa button) has these extra groups:
+
+- **Stairs**: straight, L-shaped, U-shaped and spiral, plus short steps and a ramp. An arrow and
+  "UP" show which way they climb; L, U and spiral stairs have a setting for which way they turn.
+  With more than one floor, a full-height staircase also appears on the floor above as a dashed
+  opening marked "DN", so you can draw the upstairs rooms round it.
+- **Structure**: round column, square post, half wall, railing, glass railing, ceiling beam,
+  skylight, raised platform, wall niche.
+- **Kitchen, Bathroom, Utility, Leisure**: base, upper and pantry cabinets, wall oven, range hood,
+  breakfast bar, vanities, showers, freestanding tub, water heater, furnace, radiator, piano,
+  pool table and more.
+- **Outdoors**: deck, patio, porch, fence, gate, driveway, path, lawn, garden bed, tree, shrub,
+  swimming pool, hot tub, grill, patio table, car. Click anywhere, inside or outside the house,
+  to place one.
+
+Things above head height (upper cabinets, beams, skylights, range hoods) are drawn on the 2D plan
+as a dashed outline so they don't hide what is underneath; in 3D they sit at their real height.
+
+An outdoor piece still belongs to a room behind the scenes (the one you clicked in, or the
+selected or first room): deleting that room deletes it, and it appears in that room's own views.
+
+### Curved walls
+
+Select a wall and choose **Curve This Wall** in the panel on the right: gentle, medium or a half
+circle, bowing out of the room or into it. The curve is built from eight short straight walls
+following an arc, so afterwards each piece can be selected, moved or deleted like any wall. A wall
+with doors or windows in it can't be curved; remove them first. Undo (⌘Z) straightens it again.
+
 ### Labels, dimension lines and layers
 
 - **Label** (the *Aa* button in the tool rail): click where the text should go and type it.

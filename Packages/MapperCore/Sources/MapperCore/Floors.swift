@@ -120,6 +120,54 @@ public extension HouseProject {
     }
 }
 
+public extension HouseProject {
+
+    // MARK: Curving a wall
+
+    /// Bends a straight wall into a curve. Walls are always straight in Mapper, so the curve is made of
+    /// several short walls following an arc. `bulge` is how far the middle of the wall moves, in metres:
+    /// positive bows it out of the room, negative into it. Returns false, changing nothing, if the wall
+    /// has doors or windows (they need a straight wall), is too short, or the bulge is more than a half circle.
+    @discardableResult
+    mutating func curveWall(_ wallID: UUID, bulge: Double, segments: Int = 8) -> Bool {
+        guard let loc = wallLocation(wallID) else { return false }
+        let room = floors[loc.path.floor].rooms[loc.path.room]
+        let wall = room.walls[loc.wall]
+        let chord = wall.length
+        guard wall.openings.isEmpty, chord > 0.6, segments >= 2, abs(bulge) >= 0.02, abs(bulge) <= chord / 2 else { return false }
+
+        // The arc is part of a circle through both ends of the wall and the bulged middle point.
+        // Its radius follows from the chord (the straight wall) and the bulge.
+        let out = room.outwardNormal(of: wall) * (bulge > 0 ? 1 : -1), depth = abs(bulge)
+        let radius = (chord * chord / 4 + depth * depth) / (2 * depth)
+        let centre = wall.midpoint - out * (radius - depth)
+        let startAngle = atan2(wall.start.y - centre.y, wall.start.x - centre.x)
+        var sweep = atan2(wall.end.y - centre.y, wall.end.x - centre.x) - startAngle
+        // Go the short way round (the long way would be the rest of the circle).
+        if sweep > .pi { sweep -= 2 * .pi } else if sweep < -.pi { sweep += 2 * .pi }
+
+        // The corners along the arc: the wall's own two ends, with new ones in between.
+        var corners = [wall.start]
+        for i in 1..<segments {
+            let angle = startAngle + sweep * Double(i) / Double(segments)
+            corners.append(Point2(centre.x + radius * cos(angle), centre.y + radius * sin(angle)))
+        }
+        corners.append(wall.end)
+
+        var pieces: [Wall] = []
+        for i in 0..<segments {
+            var piece = wall
+            if i > 0 { piece.id = UUID() }          // the first piece keeps the original wall's id
+            piece.start = corners[i]; piece.end = corners[i + 1]
+            pieces.append(piece)
+        }
+        floors[loc.path.floor].rooms[loc.path.room].walls.replaceSubrange(loc.wall...loc.wall, with: pieces)
+        // A dashboard view that hid the straight wall should hide the whole curve.
+        for i in views.indices where views[i].hiddenWallIDs.contains(wallID) { views[i].hiddenWallIDs.formUnion(pieces.map(\.id)) }
+        return true
+    }
+}
+
 public extension ViewScope {
     /// The room a single-room scope names.
     var roomID: UUID? { if case .room(let id) = self { id } else { nil } }

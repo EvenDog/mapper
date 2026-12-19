@@ -342,6 +342,47 @@ extension PlanCanvasView {
     }
 }
 
+extension PlanCanvasView {
+    /// Library and walls: a piece can be placed outside the house, hidden-overhead pieces are clickable, and a wall can be curved.
+    func checkLibraryAndCurves() {
+        let doc = model.document
+        let roomID = doc.project.addRectangularRoom(name: "A", center: .zero, width: 6, depth: 4)
+        model.planTransform = PlanTransform(scale: 60, offset: CGPoint(x: 400, y: 400))
+        func click(_ world: Point2) {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: convert(transform.toView(world), to: nil), modifierFlags: [], timestamp: 0,
+                                               windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                if type == .leftMouseDown { mouseDown(with: event) } else { mouseUp(with: event) }
+            }
+        }
+        // The Furniture tool with a tree, clicked well outside the room: the tree lands exactly there.
+        model.tool = .addFurniture("tree")
+        click(Point2(0, 5))
+        let room = doc.project.room(roomID)!
+        precondition(room.furniture.count == 1 && room.toWorld(room.furniture[0].position).distance(to: Point2(0, 5)) < 0.03)
+        // It can be clicked out there, and an upper cabinet (drawn as a dashed outline) can be clicked too.
+        model.selection = nil
+        click(Point2(0.2, 5.1))
+        precondition(model.selection == .furniture(room.furniture[0].id))
+        model.addFurniture(kind: "upperCabinet", atWorld: Point2(-2, -1.7))
+        let cabinet = doc.project.room(roomID)!.furniture[1]
+        precondition(cabinet.elevation > 1.3)
+        model.selection = nil
+        click(Point2(-2, -1.7))
+        precondition(model.selection == .furniture(cabinet.id))
+        draw(bounds)
+        print("Outdoor and overhead pieces passed")
+
+        // Curving a wall from the editor: one undo step, and the room stays closed.
+        let wallID = doc.project.room(roomID)!.walls[2].id
+        precondition(model.curveWall(wallID, depth: 0.2, outward: true))
+        precondition(doc.project.room(roomID)!.walls.count == 11 && doc.project.room(roomID)!.hasClosedPerimeter)
+        draw(bounds)
+        model.undoManager?.undo()
+        print("Curving a wall passed")
+    }
+}
+
 @main struct Check {
     @MainActor static func main() {
         let model = EditorModel(document: HouseDocument())
@@ -376,5 +417,8 @@ extension PlanCanvasView {
         let annotations = PlanCanvasView(model: EditorModel(document: HouseDocument()))
         annotations.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
         annotations.checkAnnotations()
+        let library = PlanCanvasView(model: EditorModel(document: HouseDocument()))
+        library.frame = CGRect(x: 0, y: 0, width: 800, height: 800)
+        library.checkLibraryAndCurves()
     }
 }

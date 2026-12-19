@@ -14,6 +14,9 @@ public enum PartRole: String, Sendable {
     case light          // mattresses, porcelain, lamp shades
     case metal          // appliance fronts, handles
     case glow           // the lit part of a lamp
+    case water          // pools, hot tubs
+    case foliage        // leaves and grass
+    case timber         // tree trunks, fence posts: brown whatever colour the piece is
 }
 
 /// One building block of a piece of furniture, in "unit" coordinates:
@@ -25,8 +28,11 @@ public struct FurniturePart: Sendable {
     public var center: (x: Double, y: Double, z: Double)
     public var size: (x: Double, y: Double, z: Double)
     public var role: PartRole
-    init(_ shape: Shape = .box, at c: (Double, Double, Double), size s: (Double, Double, Double), _ role: PartRole = .primary) {
-        self.shape = shape; self.center = (c.0, c.1, c.2); self.size = (s.0, s.1, s.2); self.role = role
+    /// How far the part is turned about its own upright axis, in radians (0 = square to the piece).
+    /// Used for the treads of a spiral staircase, which fan out round the centre post.
+    public var turn: Double = 0
+    init(_ shape: Shape = .box, at c: (Double, Double, Double), size s: (Double, Double, Double), _ role: PartRole = .primary, turn: Double = 0) {
+        self.shape = shape; self.center = (c.0, c.1, c.2); self.size = (s.0, s.1, s.2); self.role = role; self.turn = turn
     }
 }
 
@@ -68,6 +74,21 @@ public struct CatalogItem: Identifiable, Sendable {
     /// For adjustable pieces: works out the parts from the piece's real size and its settings.
     /// (`@Sendable` promises Swift the function is safe to call from any thread.)
     public var build: (@Sendable (Size3, [String: Double]) -> [FurniturePart])? = nil
+    /// How high off the floor a new one is placed (upper cabinets, skylights and beams start up the wall).
+    public var elevation: Double = 0
+    /// True for things above head height. On the 2D plan they are drawn as a dashed outline, the way
+    /// builders' drawings show them, so they don't hide what is underneath.
+    public var isOverhead = false
+    /// For stairs: the line a person walks going UP, from the bottom step to the top, as points in the
+    /// piece's own metres (x across its width, y front to back, both measured from its centre).
+    /// The plan draws an arrow along it. Nil for everything that is not a staircase.
+    public var climb: (@Sendable (Size3, [String: Double]) -> [Point2])? = nil
+
+    public var isStairs: Bool { climb != nil }
+    /// The climb line for a particular staircase (empty for anything else).
+    public func climbPath(for furniture: Furniture) -> [Point2] {
+        climb?(furniture.size, optionValues(for: furniture)) ?? []
+    }
 
     /// The current value of every setting for a piece: its own value where it has one, else the default.
     public func optionValues(for furniture: Furniture) -> [String: Double] {
@@ -99,8 +120,10 @@ public enum FurnitureCatalog {
     /// Creates a new piece of furniture of the given kind at a position, using the catalog's default size and colour.
     public static func make(_ kind: String, at position: Point2, name: String? = nil) -> Furniture {
         let item = item(kind)
-        return Furniture(name: name ?? item.name, kind: item.id, position: position,
-                         size: item.size, color: item.color, material: item.material)
+        var furniture = Furniture(name: name ?? item.name, kind: item.id, position: position,
+                                  size: item.size, color: item.color, material: item.material)
+        furniture.elevation = item.elevation
+        return furniture
     }
 
     public static var categories: [String] {
@@ -112,14 +135,14 @@ public enum FurnitureCatalog {
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
     // Shorthand so the list below stays readable.
-    private static func box(_ c: (Double, Double, Double), _ s: (Double, Double, Double), _ r: PartRole = .primary) -> FurniturePart {
-        FurniturePart(.box, at: c, size: s, r)
+    static func box(_ c: (Double, Double, Double), _ s: (Double, Double, Double), _ r: PartRole = .primary, turn: Double = 0) -> FurniturePart {
+        FurniturePart(.box, at: c, size: s, r, turn: turn)
     }
-    private static func cyl(_ c: (Double, Double, Double), _ s: (Double, Double, Double), _ r: PartRole = .primary) -> FurniturePart {
+    static func cyl(_ c: (Double, Double, Double), _ s: (Double, Double, Double), _ r: PartRole = .primary) -> FurniturePart {
         FurniturePart(.cylinder, at: c, size: s, r)
     }
     /// Four legs under a table-like object. `top` is how high the legs reach (0–1).
-    private static func legs(top: Double, inset: Double = 0.42, thick: Double = 0.07) -> [FurniturePart] {
+    static func legs(top: Double, inset: Double = 0.42, thick: Double = 0.07) -> [FurniturePart] {
         [(-1.0, -1.0), (1, -1), (-1, 1), (1, 1)].map { sx, sz in
             box((sx * inset, top / 2, sz * inset), (thick, top, thick), .dark)
         }
@@ -132,7 +155,7 @@ public enum FurnitureCatalog {
     // into a fraction of the piece's width or depth.
 
     /// A real length as a fraction of the whole piece, e.g. a 0.6 m return on a 1.8 m wide desk → 0.333.
-    private static func share(_ metres: Double, of total: Double) -> Double {
+    static func share(_ metres: Double, of total: Double) -> Double {
         min(1, max(0, metres / max(total, 0.01)))
     }
 
@@ -277,7 +300,11 @@ public enum FurnitureCatalog {
     private static let wood = RGBA(hex: 0xA9805A)
     private static let whiteGoods = RGBA(hex: 0xE9EAEC)
 
-    public static let all: [CatalogItem] = [
+    /// Every piece in the library: the furniture below, then the stairs, structure pieces, fixtures
+    /// and outdoor items from CatalogExtras.swift.
+    public static let all: [CatalogItem] = furniture + extras
+
+    private static let furniture: [CatalogItem] = [
         // ---- Seating ----
         CatalogItem(id: "sofa", name: "Sofa", category: "Seating",
                     size: Size3(width: 2.1, depth: 0.92, height: 0.82), color: fabric, material: .fabric,
@@ -520,12 +547,13 @@ public enum FurnitureCatalog {
                         box((0, 0.3, 0.46), (0.5, 0.5, 0.1), .dark),
                         box((0, 1.0, 0.05), (1.08, 0.06, 1.1), .secondary),
                     ]),
-        CatalogItem(id: "stairs", name: "Stairs", category: "Lamps & Decor",
+        CatalogItem(id: "stairs", name: "Straight Stairs", category: "Stairs",
                     size: Size3(width: 1.0, depth: 3.0, height: 2.6), color: RGBA(hex: 0xC9B79A), material: .wood,
                     parts: (0..<8).map { i in
                         let t = Double(i)
                         return box((0, (t + 1) / 16, -0.4375 + t / 8), (1, (t + 1) / 8, 0.125))
-                    }),
+                    },
+                    climb: { size, _ in [Point2(0, -size.depth / 2), Point2(0, size.depth / 2)] }),
         // ---- Fallback ----
         CatalogItem(id: "box", name: "Box (placeholder)", category: "Lamps & Decor",
                     size: Size3(width: 0.8, depth: 0.8, height: 0.8), color: RGBA(hex: 0xBFC3C8), material: .plastic,
