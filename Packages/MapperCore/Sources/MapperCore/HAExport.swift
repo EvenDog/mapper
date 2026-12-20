@@ -272,18 +272,21 @@ public enum HAExporter {
     /// are a small text label showing the reading. Press-and-hold always opens the pop-up.
     static func controlYAML(_ control: ControlPlacement, iconSize: Double, pad: Int, locksToggleOnTap: Bool) -> String {
         let behaviour = control.kind.dashboardControl
-        if case .reading(let attribute, let suffix) = behaviour {
+        let action = control.action(locksToggleOnTap: locksToggleOnTap)
+        let design = control.design
+        if case .reading(let attribute, let suffix) = behaviour, control.showsReading {
             var y = """
               - type: state-label
                 entity: \(control.entityID)
 
             """
+            if design.showLabel { y += "    prefix: \(quoted(control.name + " · "))\n" }
             if let attribute { y += "    attribute: \(attribute)\n" }
             if let suffix { y += "    suffix: \(quoted(suffix))\n" }
             y += """
                 title: \(quoted(control.name))
                 tap_action:
-                  action: more-info
+                  action: \(action)
                 hold_action:
                   action: more-info
                 style:
@@ -294,25 +297,25 @@ public enum HAExporter {
                   padding: 4px 9px
                   border-radius: 999px
                   color: "#1c2a33"
-                  background: rgba(255, 255, 255, 0.88)
+                  background: \(design.cssBackground)
                   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
 
             """
             return y
         }
-        let tapToggles = behaviour == .toggle || (behaviour == .guarded && locksToggleOnTap)
         var y = """
           - type: state-icon
             entity: \(control.entityID)
 
         """
-        if !control.kind.usesHomeAssistantIcon { y += "    icon: \(control.kind.mdiIcon)\n" }
+        if let icon = design.icon { y += "    icon: \(icon.mdiIcon)\n" }
+        else if !control.kind.usesHomeAssistantIcon { y += "    icon: \(control.kind.mdiIcon)\n" }
         // `state_color: true` makes Home Assistant tint the icon when the device is on.
         y += """
             title: \(quoted(control.name))
             state_color: true
             tap_action:
-              action: \(tapToggles ? "toggle" : "more-info")
+              action: \(action)
             hold_action:
               action: more-info
             double_tap_action:
@@ -323,10 +326,31 @@ public enum HAExporter {
               --mdc-icon-size: \(Int(iconSize))px
               padding: \(pad)px
               border-radius: 50%
-              background: rgba(255, 255, 255, 0.88)
+              background: \(design.cssBackground)
               box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35)
 
         """
+        if design.showLabel {
+            let offset = Int(iconSize / 2) + pad + 3
+            let shift = control.y > 0.88 ? "calc(-100% - \(offset)px)" : "\(offset)px"
+            y += """
+              - type: state-label
+                entity: \(control.entityID)
+                prefix: \(quoted(control.name + " · "))
+                style:
+                  left: \(percent(control.x))
+                  top: \(percent(control.y))
+                  transform: translate(-50%, \(shift))
+                  pointer-events: none
+                  font-size: 11px
+                  white-space: nowrap
+                  background: rgba(0, 0, 0, 0.72)
+                  color: "#ffffff"
+                  padding: 2px 6px
+                  border-radius: 8px
+
+            """
+        }
         return y
     }
 
@@ -440,6 +464,7 @@ public enum HAExporter {
             var name: String; var image: String; var w: Int; var h: Int; var icon: Double
             var controls: [ControlPlacement]; var rooms: [RoomLabelPlacement]; var isHouse: Bool
             var zones: [PreviewZone]
+            var actions: [String]
         }
         struct PreviewZone: Encodable { var name: String; var entityID: String; var image: String; var x: Double; var y: Double; var width: Double }
         let previewViews = manifest.views.map {
@@ -447,7 +472,8 @@ public enum HAExporter {
                         icon: $0.iconSize, controls: $0.controls.filter { isExportable($0) },
                         rooms: $0.roomLabels, isHouse: !$0.scope.isRoom,
                         zones: $0.zones.map { PreviewZone(name: $0.name, entityID: $0.entityID, image: "\(folder)/\($0.imageFileName)?v=\($0.imageHash)",
-                                                          x: $0.x, y: $0.y, width: $0.width) })
+                                                          x: $0.x, y: $0.y, width: $0.width) },
+                        actions: $0.controls.filter { isExportable($0) }.map { $0.action(locksToggleOnTap: project.homeAssistant.locksToggleOnTap ?? false) })
         }
         let json = (try? JSONEncoder().encode(previewViews)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         return """
@@ -480,7 +506,7 @@ public enum HAExporter {
           .tip { position: absolute; transform: translate(-50%, 0); font: 600 11px system-ui; line-height: 1.2; background: rgba(0,0,0,.6);
                 color: #fff; padding: 2px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
         </style></head><body>
-        <div class="banner">SIMULATED STATES — this preview is not connected to Home Assistant. Click a device to flip its pretend state; Option-click to mark it unavailable. A zone glows while its entity is "on".</div>
+        <div class="banner">SIMULATED STATES — this preview is not connected to Home Assistant. Click a control to try its configured tap action. Option-click marks it unavailable. A zone glows while its entity is "on".</div>
         <div class="bar">
           <span>Screen size:</span>
           <select id="size">
@@ -489,15 +515,15 @@ public enum HAExporter {
             <option value="393x852">iPhone portrait (393×852)</option>
             <option value="852x393">iPhone landscape (852×393)</option>
           </select>
-          <label><input type="checkbox" id="labels" checked> Show device names</label>
+          <label><input type="checkbox" id="labels"> Show all device names</label>
           <label><input type="checkbox" id="zones"> Light up every zone</label>
         </div>
         <div id="frame"><div id="tabs"></div><div id="card"></div></div>
         <script>
-        const views = \(json);
+        const views = \(json.replacingOccurrences(of: "<", with: "\\u003c"));
         const glyph = { ceilingLight: "◉", lamp: "♁", light: "✹", plug: "⏻", wallSwitch: "◧",
           motionSensor: "⇶", contactSensor: "▯", leakSensor: "☂", smokeDetector: "♨", fan: "✣", blind: "▤",
-          camera: "◘", lock: "⚿", garageDoor: "⌂", doorbell: "♪", tv: "▭", speaker: "♫", vacuum: "◌" };
+          temperatureSensor: "♨", humiditySensor: "◊", thermostat: "◎", camera: "◘", lock: "⚿", garageDoor: "⌂", doorbell: "♪", tv: "▭", speaker: "♫", vacuum: "◌" };
         // Kinds shown as a text reading instead of an icon, with a pretend value.
         const reading = { temperatureSensor: "21.5 °C", humiditySensor: "45 %", thermostat: "21°" };
         const state = {};   // entity id -> "on" | "off" | "unavailable" (pretend values)
@@ -525,15 +551,22 @@ public enum HAExporter {
           else { const hi = views.findIndex(x => x.isHouse); if (hi >= 0) { const b = document.createElement("div"); b.className = "el nav";
             b.textContent = "⌂"; b.title = "Back"; b.style.cssText = "left:7%;top:7%;width:46px;height:46px;font-size:24px";
             b.onclick = () => { current = hi; render(); }; card.appendChild(b); } }
-          v.controls.forEach(c => { const s = state[c.entityID] || (state[c.entityID] = "off");
-            const el = document.createElement("div"); el.className = "el " + s + (reading[c.kind] ? " text" : "");
-            el.textContent = reading[c.kind] || glyph[c.kind] || "●";
+          v.controls.forEach((c, index) => { const s = state[c.entityID] || (state[c.entityID] = "off");
+            const style = c.style || {}, value = !style.icon && reading[c.kind];
+            const el = document.createElement("div"); el.className = "el " + s + (value ? " text" : "");
+            el.textContent = value ? (style.showLabel ? c.name + " · " : "") + value : glyph[style.icon || c.kind] || "●";
             el.title = c.name + " — " + c.entityID + " (" + s + ", simulated)";
             el.style.cssText = `left:${c.x * 100}%;top:${c.y * 100}%;width:${v.icon + pad * 2}px;height:${v.icon + pad * 2}px;font-size:${v.icon * .8}px`;
-            el.onclick = e => { state[c.entityID] = e.altKey ? "unavailable" : (s === "on" ? "off" : "on"); render(); };
+            if (style.background) el.style.background = "rgb(" + ["r","g","b"].map(k => Math.round(style.background[k]*255)).join(",") + ")";
+            el.onclick = e => {
+              if (!e.altKey && v.actions[index] === "none") return;
+              if (!e.altKey && v.actions[index] === "more-info") { alert(el.title); return; }
+              state[c.entityID] = e.altKey ? "unavailable" : (s === "on" ? "off" : "on"); render(); };
             card.appendChild(el);
-            if (showLabels) { const t = document.createElement("div"); t.className = "tip"; t.textContent = c.name;
-              t.style.cssText = `left:${c.x * 100}%;top:calc(${c.y * 100}% + ${v.icon / 2 + pad + 3}px)`; card.appendChild(t); } });
+            if ((showLabels || style.showLabel) && !(value && style.showLabel)) { const t = document.createElement("div"); t.className = "tip"; t.textContent = c.name + (style.showLabel ? " · " + (value || s) : "");
+              t.style.cssText = `left:${c.x * 100}%;top:calc(${c.y * 100}% + ${v.icon / 2 + pad + 3}px)`;
+              if (c.y > .88) t.style.top = "calc(" + (c.y * 100) + "% - " + (v.icon / 2 + pad + 20) + "px)";
+              card.appendChild(t); } });
         }
         document.getElementById("size").onchange = render; document.getElementById("labels").onchange = render; document.getElementById("zones").onchange = render;
         const wanted = new URLSearchParams(location.search);   // e.g. preview.html?size=393x852&view=1
@@ -552,7 +585,8 @@ public enum HAExporter {
     static func percent(_ fraction: Double) -> String { String(format: "%.2f%%", fraction * 100) }
 
     static func quoted(_ text: String) -> String {
-        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\r", with: "\\r") + "\""
     }
 
     static func htmlEscaped(_ text: String) -> String {

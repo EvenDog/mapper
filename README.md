@@ -16,6 +16,13 @@ iPhone (Mapper Scan)  ──.mapperscan──▶  Mac (Mapper)  ──export fol
 
 ![The exported sample dashboard running in a test Home Assistant](docs/images/home-assistant-test.jpg)
 
+## New in 0.8.0
+
+- **Mapper Scan** highlights uncertain measurements, suggests room alignments and lets you rescan a saved room while keeping device markers.
+- **Edit House → Clean Up Floor** previews corrections to walls, corners and neighboring rooms.
+- **Dashboard → Design** customizes icons, labels, colors and tap actions per view. Preview lighting scenes on the Mac before applying them.
+- **Export → Measurement Report PDF** creates a floor-by-floor report. [See a sample report](Sample/Sample%20Measurements.pdf).
+
 ## What's in this folder
 
 | Folder | What it is |
@@ -41,7 +48,7 @@ Run the automated checks from Terminal:
 
 ```sh
 cd Packages/MapperCore
-swift test                              # 53 checks; expect "All tests passed"
+swift test                              # expect "All tests passed"
 swift run mapper-sample ../../Sample    # rebuilds everything in Sample/
 ```
 

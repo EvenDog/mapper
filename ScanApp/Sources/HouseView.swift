@@ -9,9 +9,12 @@ import SwiftUI
 struct HouseView: View {
     let scanID: UUID
     @EnvironmentObject private var store: ScanStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var overviewMode: Bool?
     @State private var inspected: UUID?
     @State private var deleting: ScanRoom?
     @State private var preparing = false
+    @State private var original: ScanRoom?
     @State private var simulated: ScanRoom?
     @State private var capturing = false
     @State private var cameraDenied = false
@@ -30,55 +33,66 @@ struct HouseView: View {
         if let scan = store.scan(scanID) {
             List {
                 if !scan.rooms.isEmpty {
-                    Section("Combined plan") {
-                        NavigationLink {
-                            ScanInspector(project: scan.previewProject)
-                        } label: {
-                            VStack(alignment: .leading) {
-                                PlanPreview(project: scan.previewProject, showWallLengths: false, showDevices: true)
-                                    .frame(height: 188).clipShape(RoundedRectangle(cornerRadius: 12))
-                                Label("Explore in 2D and 3D", systemImage: "cube")
-                                    .font(.headline).foregroundStyle(Color.accentColor)
+                    Section {
+                        HouseOverview(scan: scan, expand: { overviewMode = $0 }, inspect: { inspected = $0 })
+                            .id(store.modified[scan.id])
+                            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                    }
+                    if scan.rooms.count > 1 {
+                        Section {
+                            if needsAlignment(scan) {
+                                Label("Rooms from separate sessions may overlap. Line them up here or on your Mac.", systemImage: "square.2.layers.3d")
+                                    .font(.callout).foregroundStyle(.secondary)
                             }
+                            NavigationLink("Line Up Rooms") { AlignView(scanID: scanID) }
                         }
-                        if needsAlignment(scan) {
-                            Label("Some rooms were scanned in separate sessions, so the app can’t know where they sit relative to each other. Use Line Up Rooms to place them (or do it later on the Mac).", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
-                                .font(.callout)
-                        }
-                        NavigationLink("Line Up Rooms") { AlignView(scanID: scanID) }
-                            .disabled(scan.rooms.count < 2)
                     }
                 }
                 Section("Rooms") {
                     ForEach(scan.rooms) { room in
-                        HStack {
-                            VStack(alignment: .leading) {
+                        HStack(spacing: 8) {
+                            if !typeSize.isAccessibilitySize {
+                                PlanPreview(project: room.previewProject, showWallLengths: false, showRoomLabels: false)
+                                    .frame(width: 56, height: 54).clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .accessibilityHidden(true).onTapGesture { inspected = room.id }
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
                                 Button(room.name) {
                                     inspected = room.id
-                                }.buttonStyle(.borderless)
+                                }.buttonStyle(.borderless).font(.headline).tint(.primary)
                                 let deviceCount = room.devices?.count ?? 0
                                 Text("\(room.surfaces.filter { $0.category == .wall }.count) walls, \(room.objects.count) objects"
                                      + (deviceCount == 0 ? "" : ", \(deviceCount) \(deviceCount == 1 ? "device" : "devices")"))
                                     .font(.caption).foregroundStyle(.secondary)
+                                if room.surfaces.contains(where: { $0.confidence == .low }) || room.objects.contains(where: { $0.confidence == .low }) {
+                                    Label("Check scan", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                                }
                             }
-                            Spacer()
-                            Button { markingDevices = room.id } label: { Image(systemName: "lightbulb") }
+                            Spacer(minLength: 0)
+                            Button { markingDevices = room.id } label: { Image(systemName: "lightbulb").frame(width: 40, height: 44) }
                                 .buttonStyle(.borderless).accessibilityLabel("Devices in \(room.name)")
-                            Button("Rename") { renameText = room.name; renaming = room.id }.buttonStyle(.borderless)
+                            Button { renameText = room.name; renaming = room.id } label: { Image(systemName: "pencil").frame(width: 40, height: 44) }.accessibilityLabel("Rename").buttonStyle(.borderless)
+                        }
+                        .contextMenu {
+                            Button {
+                                original = room
+                                if RoomCaptureSession.isSupported { startCapture() } else { addSimulatedRoom() }
+                            } label: {
+                                Label(RoomCaptureSession.isSupported ? "Rescan Room" : "Simulate Rescan", systemImage: "viewfinder")
+                            }
                         }
                     }
                     .onDelete { offsets in
                         if let i = offsets.first { deleting = scan.rooms[i] }
                     }
                     if scan.rooms.isEmpty { Text("No rooms scanned yet.").foregroundStyle(.secondary) }
+                    else { Text("Touch and hold a room to rescan it.").font(.footnote).foregroundStyle(.secondary) }
                 }
                 if scan.rooms.isEmpty {
                     Section("Before you scan") { ScanTips() }
                 }
                 if !scan.rooms.isEmpty {
-                    Section("Send to Mac") {
-                        // The quick way: straight to the Mapper app on a Mac on the same Wi-Fi (see SendToMacView.swift).
-                        Button { sendingToMac = true } label: { Label("Send to Mac", systemImage: "laptopcomputer.and.arrow.down") }
+                    Section("Share and export") {
                         // ShareLink opens the standard share sheet: AirDrop, Save to Files, iCloud Drive, and so on.
                         ShareLink(item: store.fileURL(for: scan)) { Label("Share Scan File (.mapperscan)", systemImage: "square.and.arrow.up") }
                         if RoomCaptureSession.isSupported {
@@ -95,25 +109,52 @@ struct HouseView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(ScanBackdrop())
             .navigationTitle(scan.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !scan.rooms.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLink(item: store.fileURL(for: scan)) { Image(systemName: "square.and.arrow.up") }
+                            .accessibilityLabel("Share scan")
+                    }
+                }
+            }
+            .navigationDestination(item: $overviewMode) { threeD in
+                ScanInspector(project: scan.previewProject, startIn3D: threeD, scanID: scanID)
+            }
             .navigationDestination(item: $inspected) { id in
                 if let room = scan.rooms.first(where: { $0.id == id }) {
-                    ScanInspector(project: room.previewProject)
+                    ScanInspector(project: room.previewProject, scanID: scanID)
                 }
             }
             .navigationDestination(item: $markingDevices) { id in
                 RoomDevicesView(scanID: scanID, roomID: id)
             }
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    if RoomCaptureSession.isSupported {
-                        if scan.rooms.isEmpty { startCapture() } else { preparing = true }
-                    } else { addSimulatedRoom() }
-                } label: {
-                    Label(RoomCaptureSession.isSupported ? (scan.rooms.isEmpty ? "Scan First Room" : "Scan More Rooms") : "Add Simulated Room",
-                          systemImage: RoomCaptureSession.isSupported ? "viewfinder" : "wand.and.stars")
-                        .frame(maxWidth: .infinity)
-                }.controlSize(.large).buttonStyle(.borderedProminent).padding().background(.bar)
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    Button {
+                        original = nil
+                        if RoomCaptureSession.isSupported {
+                            if scan.rooms.isEmpty { startCapture() } else { preparing = true }
+                        } else { addSimulatedRoom() }
+                    } label: {
+                        Label(RoomCaptureSession.isSupported ? (scan.rooms.isEmpty ? "Scan First Room" : "Scan Room") : "Simulate",
+                              systemImage: RoomCaptureSession.isSupported ? "viewfinder" : "wand.and.stars")
+                            .frame(maxWidth: .infinity, minHeight: 27)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(RoomCaptureSession.isSupported ? (scan.rooms.isEmpty ? "Scan First Room" : "Scan Room") : "Add Simulated Room")
+                    if !scan.rooms.isEmpty {
+                        Button { sendingToMac = true } label: {
+                            Label("Send to Mac", systemImage: "laptopcomputer.and.arrow.down")
+                                .frame(maxWidth: .infinity, minHeight: 27)
+                        }.buttonStyle(.bordered)
+                    }
+                }.font(.subheadline.bold()).minimumScaleFactor(0.83).controlSize(.large)
+                    .buttonBorderShape(.capsule).padding(12).background(.ultraThinMaterial)
             }
             .onChange(of: scan.rooms) { usdzURL = nil }
             .scanErrors(store, active: !capturing && simulated == nil)
@@ -142,16 +183,16 @@ struct HouseView: View {
                 }
             }
             .sheet(item: $simulated, onDismiss: sendIfAsked) { room in
-                ReviewSheet(room: room, suggestedName: room.name, existingNames: scan.rooms.map(\.name), simulated: true) { decision in
+                ReviewSheet(room: room, suggestedName: room.name, existingNames: scan.rooms.map(\.name), simulated: true, original: original) { decision in
                     if case .save(let saved, let next) = decision {
-                        guard store.update(scanID, { $0.rooms.append(saved) }) else { return }
+                        guard store.update(scanID, { $0.saveCapture(saved, replacing: original != nil) }) else { return }
                         sendAfterSaving = next == .sendToMac
                     }
                     simulated = nil
                 }
             }
             .fullScreenCover(isPresented: $capturing, onDismiss: sendIfAsked) {
-                NavigationStack { CaptureScreen(scanID: scanID) { sendAfterSaving = true } }.environmentObject(store)
+                NavigationStack { CaptureScreen(scanID: scanID, original: original) { sendAfterSaving = true } }.environmentObject(store)
             }
             .alert("Rename room", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Name", text: $renameText)
@@ -185,6 +226,7 @@ struct HouseView: View {
     /// Opens the Send to Mac sheet if the room was saved with "Save & Send to Mac".
     /// It runs after the review screen has closed, because iOS won't open one sheet while another is still closing.
     private func sendIfAsked() {
+        original = nil
         guard sendAfterSaving else { return }
         sendAfterSaving = false
         sendingToMac = true
@@ -202,6 +244,7 @@ struct HouseView: View {
     private func addSimulatedRoom() {
         guard var room = SampleHouse.makeScan().rooms.first, let scan = store.scan(scanID) else { return }
         room.id = UUID()
+        if original != nil { room.objects[0].confidence = .low }
         room.name = "Simulated Room \(scan.rooms.count + 1)"
         simulated = room
     }
@@ -234,6 +277,9 @@ struct AlignView: View {
     let scanID: UUID
     @EnvironmentObject private var store: ScanStore
     @State private var selected: UUID?
+    @State private var suggestions: [ScanPlacement] = []
+    @State private var choice = 0
+    @State private var noMatch = false
     /// Movement of the current finger drag, in metres, not yet saved.
     @State private var liveDrag: Point2 = .zero
 
@@ -258,32 +304,56 @@ struct AlignView: View {
                                     }
                                 }
                         )
+                        .allowsHitTesting(suggestions.isEmpty)
                 }
                 Divider()
                 VStack(spacing: 10) {
-                    Picker("Room to move", selection: $selected) {
-                        Text("Choose a room").tag(UUID?.none)
-                        ForEach(scan.rooms) { Text($0.name).tag(Optional($0.id)) }
+                    if suggestions.isEmpty {
+                        Picker("Room to move", selection: $selected) {
+                            Text("Choose a room").tag(UUID?.none)
+                            ForEach(scan.rooms) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        HStack {
+                            Button("⟲ 90°") { rotate(-.pi / 2) }
+                            Button("⟲ 1°") { rotate(-.pi / 180) }
+                            Button("⟳ 1°") { rotate(.pi / 180) }
+                            Button("⟳ 90°") { rotate(.pi / 2) }
+                        }
+                        Button("Suggest Alignment") {
+                            guard let selected else { return }
+                            choice = 0
+                            suggestions = scan.placements(for: selected)
+                            noMatch = suggestions.isEmpty
+                        }.disabled(selected == nil)
+                        HStack {
+                            Button("Snap to Neighbour") { snap(scan) }
+                            Button("Reset") { store.update(scanID) { s in
+                                if let i = s.rooms.firstIndex(where: { $0.id == selected }) { s.rooms[i].alignOffset = .zero; s.rooms[i].alignRotation = 0 }
+                            } }
+                        }
+                        Text("Choose a room, then drag on the plan to slide it. Snap pulls it flush against the room next to it.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else {
+                        Text(suggestions[choice].label).font(.headline)
+                        Text("Preview · Rooms scanned together move together. Check the doors and walls before applying.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Stepper("Option \(choice + 1) of \(suggestions.count)", value: $choice, in: 0...(suggestions.count - 1))
+                        HStack {
+                            Button("Cancel") { suggestions = [] }
+                            Button("Apply Alignment") {
+                                let proposed = suggestions[choice].rooms
+                                if store.update(scanID, { $0.rooms = proposed }) { suggestions = [] }
+                            }.buttonStyle(.borderedProminent)
+                        }
                     }
-                    HStack {
-                        Button("⟲ 90°") { rotate(-.pi / 2) }
-                        Button("⟲ 1°") { rotate(-.pi / 180) }
-                        Button("⟳ 1°") { rotate(.pi / 180) }
-                        Button("⟳ 90°") { rotate(.pi / 2) }
-                    }
-                    HStack {
-                        Button("Snap to Neighbour") { snap(scan) }
-                        Button("Reset") { store.update(scanID) { s in
-                            if let i = s.rooms.firstIndex(where: { $0.id == selected }) { s.rooms[i].alignOffset = .zero; s.rooms[i].alignRotation = 0 }
-                        } }
-                    }
-                    Text("Choose a room, then drag on the plan to slide it. Snap pulls it flush against the room next to it.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .buttonStyle(.bordered)
                 .padding()
             }
             .scanErrors(store)
+            .alert("No matching rooms", isPresented: $noMatch) {
+                Button("OK") {}
+            } message: { Text("No separate scan matched these doors or walls without overlap. Drag a room close and try Snap to Neighbour.") }
             .navigationTitle("Line Up Rooms")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { if selected == nil { selected = scan.rooms.last?.id } }
@@ -293,6 +363,7 @@ struct AlignView: View {
     /// The preview project, with the unfinished finger drag applied to the selected room.
     private func preview(_ scan: ScanBundle, applyLiveDrag: Bool = true) -> HouseProject {
         var copy = scan
+        if suggestions.indices.contains(choice) { copy.rooms = suggestions[choice].rooms }
         if applyLiveDrag, let i = copy.rooms.firstIndex(where: { $0.id == selected }) {
             copy.rooms[i].alignOffset = copy.rooms[i].alignOffset + liveDrag
         }
@@ -317,5 +388,68 @@ struct AlignView: View {
         store.update(scanID) { s in
             if let i = s.rooms.firstIndex(where: { $0.id == selected }) { s.rooms[i].alignOffset = s.rooms[i].alignOffset + nudge }
         }
+    }
+}
+
+
+private struct HouseOverview: View {
+    @State private var project: HouseProject
+    @State private var threeD = true
+    @State private var reset = 0
+    @AppStorage("metric") private var metric = defaultMetric
+    let expand: (Bool) -> Void
+    let inspect: (UUID) -> Void
+
+    init(scan: ScanBundle, expand: @escaping (Bool) -> Void, inspect: @escaping (UUID) -> Void) {
+        self.expand = expand
+        _project = State(initialValue: scan.previewProject)
+        self.inspect = inspect
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Picker("Overview", selection: $threeD) {
+                Text("2D Plan").tag(false)
+                Text("3D Model").tag(true)
+            }.pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 12)
+            GeometryReader { geo in
+                if threeD {
+                    ModelPreview(project: project, size: geo.size, transparent: true, onRoom: inspect)
+                        .id(reset).accessibilityLabel("Interactive house model")
+                } else {
+                    PlanPreview(project: project, showWallLengths: false, showDevices: true)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("DashboardPlan")
+                        .onTapGesture { point in
+                            guard let transform = PlanPreview.fit(project, in: geo.size),
+                                  let room = project.roomID(at: transform.toWorld(point)),
+                                  let original = project.room(room)?.scanRoomID else { return }
+                            inspect(original)
+                        }
+                }
+            }.frame(height: 226)
+            .background(RadialGradient(colors: [.teal.opacity(0.24), .clear], center: .center, startRadius: 8, endRadius: 190))
+            .clipped()
+            .overlay(alignment: .bottomTrailing) {
+                HStack(spacing: 6) {
+                    if threeD {
+                        Button { reset += 1 } label: { Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44) }
+                            .background(.regularMaterial, in: Circle()).accessibilityLabel("Reset house view")
+                    }
+                    Button { expand(threeD) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 44, height: 44) }
+                        .background(.regularMaterial, in: Circle()).accessibilityLabel("Explore in 2D and 3D")
+                }.buttonStyle(.borderless).foregroundStyle(.primary).padding(8)
+            }
+            let area = project.allRooms.reduce(0) { $0 + $1.area }
+            HStack {
+                Label("\(project.allRooms.count)", systemImage: "square.grid.2x2")
+                    .accessibilityLabel("\(project.allRooms.count) rooms")
+                Spacer()
+                Text(LengthFormatter.area(area, units: metric ? .metric : .imperial))
+                Spacer()
+                Label("\(project.devices.count)", systemImage: "lightbulb")
+                    .accessibilityLabel("\(project.devices.count) devices")
+            }.font(.subheadline.weight(.semibold)).monospacedDigit().padding(.horizontal, 16).padding(.bottom, 12)
+        }.scanCard()
     }
 }

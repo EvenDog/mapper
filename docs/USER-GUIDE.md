@@ -2,18 +2,27 @@
 
 ## 1. Scan (iPhone, "Mapper Scan")
 
-1. Tap **New House Scan**, name the house and read the preparation tips. On a LiDAR device,
-   tap **Scan First Room** and allow camera access. Without LiDAR, **Add Simulated Room**
+[House library](images/ios-library.png) · [House dashboard](images/ios-dashboard.png) · [Room review](images/ios-review.png)
+
+Your most recently edited house appears first. Search by house name or open the top-right
+menu to change grid and list layouts or measurement units. House thumbnails come from
+the saved scan. An approximate total can indicate an open room outline.
+
+1. Tap **New Scan**, name the house and read the preparation tips. On a LiDAR device,
+   tap **Scan First Room** and allow camera access. Without LiDAR, **Simulate**
    opens the review screen with a sample office.
 2. Walk slowly and follow the coaching. Use the small plan and wall, door and window counts
-   to spot missing features. Tap **Finish Room** when the outline looks complete.
-3. Name the room and check the outline. Blue highlights mark uncertain items. Open **Explore in
+   to spot missing features. Tap the live plan to enlarge or shrink it. Tap **Finish Room** when the outline looks complete.
+3. Name the room, check the outline and switch between **Plan** and **3D**. Blue highlights
+   in Plan mark uncertain items. Expand **Capture details** for counts. Open **Explore in
    2D and 3D** to inspect them. Tap a wall for length and height or a room for area. Pinch to
    zoom, drag to pan in 2D or orbit in 3D, and use **Display** for units and furniture visibility.
 4. Choose **Save & Scan Next Room** to keep rooms in the same coordinate system, or **Save &
    Finish**. If saving fails, keep the review open, resolve the storage issue and retry.
-5. Open a saved house to continue. Tap a room name to inspect that room or the combined plan
-   to inspect the house. After a new session or tracking interruption, check **Line Up Rooms**.
+5. Open a saved house and choose **2D Plan** or **3D Model**. Tap a room in the overview
+   or its name below to inspect it. The diagonal arrows open the full house inspector.
+   Use **Scan Room** to continue or **Send to Mac** to transfer your scan.
+   After a new session or tracking interruption, check **Line Up Rooms**.
    Drag the selected room into place, rotate it or use **Snap to Neighbour**.
 
 The house menu lets you rename, duplicate, share, archive or delete a scan. Archiving hides it
@@ -23,13 +32,108 @@ filename in Files. Area totals sum the rooms, including any overlap.
 The interactive model includes manual placement changes. The optional RoomPlan USDZ uses the
 original capture, so use the scan file when transferring corrected placements.
 
+### Checking a capture and replacing a room
+
+On **Review Room**, scroll to **Review issues**. Tap a wall, opening, object or
+unjoined wall end to see a close-up with an orange ring and a plan for context.
+Use **Back to Review** to check the next item. An open end may be intentional.
+Items that could not be placed on the plan appear under **Capture notes**.
+
+To redo a saved room, touch and hold its row and choose **Rescan Room**.
+Compare the original plan with the new one. Check where doors, windows and
+markers sit, then turn the new scan in 90° or 1° steps as needed. A new session
+can start facing a different direction. **Replace Room** keeps the name, room
+identity, centre and existing device markers, including their links and heights.
+Only mark new devices while rescanning. Until replacement succeeds the original
+room stays saved. To abandon a real rescan, discard the attempt and exit capture.
+
+In **Line Up Rooms**, select a room and tap **Suggest Alignment**. Check the
+doorway matches first, then similar-length walls. Cycle through options and
+choose **Apply Alignment** or **Cancel**. Rooms captured continuously move as
+a group in the preview. If there is no separate group or no suitable match,
+use the manual controls. A fit can be ambiguous when rooms share similar doors.
+
+If you send a rescan to an existing Mac project, review the proposed changes.
+The Mac keeps edited walls and finishes. Newly detected furniture in a replaced
+room is optional so you can avoid adding duplicates.
+
+### Exploring a scan in 3D
+
+[Dusk preview from the opposite side](images/ios-3d-dusk.png) · [Room focus](images/ios-room-focus.png)
+
+To inspect a single room, expand the house with the diagonal arrows and tap a room
+in 3D. In either view, use the **Whole house** menu to choose a room by name. This
+also works when rooms overlap. The same room stays in focus when you switch between
+the plan and model. Use the arrows beside the room name to step through rooms in
+menu order. Moving past the last room takes you back to the first. Changing rooms
+clears the selected device or measurement and keeps your lighting, furniture and
+marker settings. Tap **Show all** to restore the house.
+
+Drag to orbit the model. Walls nearest the camera lower automatically as you turn.
+Use two fingers to pan and pinch to zoom. In the expanded viewer, tap **Overhead** to
+check the layout from above, **Opposite** to inspect the reverse side of the starting
+view, or **Reset view** to return to the original angle. The camera arcs around the
+model as it changes angles. Drag to take control mid-turn, or enable Reduce Motion
+in iPhone accessibility settings for instant angle changes. **Display → Furniture** lets
+you check the empty room without losing your camera position.
+
+Tap the diagonal arrows between **Reset view** and **Display** for [**Full screen**](images/ios-full-screen.png).
+Drag, pinch or pan to explore the model. The controls, markers and device card
+hide while you look around. Tap the inward arrows at the top right to bring them
+back and keep your new viewing angle. On an iPad, the model also keeps your angle
+when you turn the iPad or resize the window. With very large text sizes, the buttons
+under the model show icons only.
+
+In a saved scan, turn the 3D model to an angle you like, tap the star and choose
+**Save current angle**. A [filled star](images/ios-favorite-angle.png) means a favorite is available. Tap it to
+**Go to favorite**, replace the angle or remove it. Each room has its own favorite,
+and a multi-room scan has another for the whole house. Returning to a favorite
+fits the model to the screen and keeps your current lighting and furniture settings.
+The phone remembers the angle locally. Sharing the scan leaves favorites behind.
+
+Tap **Daylight** to try **Warm** or **Dusk**. These previews only change the way the
+model appears on your phone. They leave your scan and Home Assistant lights unchanged.
+
+### Finding devices in the viewer
+
+[Selected switch in the 3D model](images/ios-3d-device.png) · [Move preview](images/ios-move-device.png)
+
+Open **Explore in 2D and 3D** and tap a device marker. The card shows the device name,
+room, height above the floor and saved Home Assistant entity ID. A blue marker indicates
+the selected device. Switch views to see the same selection in the plan or model.
+The viewer checks the ID format and device type locally. It does not check live availability.
+
+Use the lightbulb menu to pick a device by room and name when markers overlap, or turn
+off **Show markers** for an unobstructed view. If a room is in focus, **Show all** first
+to find devices elsewhere.
+
+On a saved scan, tap the pencil on the device card to edit its name, type or Home
+Assistant entity. **Done** saves the change in the scan. **Cancel** leaves it untouched.
+Changing type updates the default height for manually placed devices and preserves
+the measured height for devices marked during capture.
+
+Tap the four-arrow **Move device** button to reposition the marker within its room.
+Tap or drag on the plan and check the distance from the original position. Turn off
+**Snap to nearby walls** for precise placement within 15 cm of a wall. Closed rooms
+reject locations outside the outline. For an incomplete outline, check the location
+visually. **Reset** clears the preview. **Save Move** keeps the original height and link.
+To delete a device, return to the house and tap the lightbulb beside its room.
+
 ### Marking devices (optional)
 
-- **While scanning:** aim the white **+** at the device, tap **Mark Device**, pick a family
+[Device placement](images/ios-devices.png) · [Device types](images/ios-device-palette.png)
+
+- **While scanning:** aim the white **+** at the device, tap **Mark**, pick a recent device or a family
   (Lights and Power, Sensors, Climate and Comfort, Security, Media and Cleaning) and then its kind.
   It lands on the wall, ceiling, floor or furniture RoomPlan has already outlined.
-- **Afterwards:** on a house, tap the lightbulb beside a room. Tap the plan to add a device,
-  tap a marker to change it, drag a marker to move it.
+  Use **Undo mark** to remove the most recent device before finishing the room.
+- **Afterwards:** on a house, tap the lightbulb beside a room. Tap the plan to add a single device,
+  then choose **Done** to save or **Cancel** to discard it.
+- **Repeated placement:** pick a shortcut or tap **All** to search by device type or category.
+  Tap each location on the plan, then **Finish placing**. Each tap saves a device immediately.
+  The plan and live scan share the four most recently used types.
+- **Corrections:** tap a marker to edit it, drag to move it, or swipe left on a device row to delete.
+  **Undo** reverses up to 30 changes while the room’s device screen stays open.
 - **Linking:** in a device's sheet, **Choose from Home Assistant** lists the real entities
   that suit that kind of device: a lock only offers locks (it asks once for your Home Assistant address
   and a long-lived access token, kept in the iPhone's Keychain). For lights and switches, the bolt
@@ -76,7 +180,7 @@ to leave space for the drawing.
 - Choose **2D**, **Split**, **3D** or **Dashboard** at the top. The floor menu lets you
   focus on one room. Changes to the plan appear in the 3D model and vice versa.
 
-The sidebar has four tabs. Each has a search box.
+The sidebar has five tabs. Each has a search box.
 
 - **House** searches the current floor and saved dashboard views. Enter a room name to
   see its contents, or find a piece, opening, zone or device directly.
@@ -88,6 +192,7 @@ The sidebar has four tabs. Each has a search box.
 - **Devices** groups devices by room on the current floor. Search by room, device name,
   kind or Home Assistant entity ID. **Needs entity ID** finds empty or incorrectly formatted
   IDs. Use **Add Device** to open the picker.
+- **Scenes** stores lighting presets and custom light combinations in this project. Pin a scene for quick 3D preview.
 - **Layers** controls plan visibility, grid and snapping, plus 3D cutaway and ceilings.
   These controls share the settings in the bottom-right view options.
 
@@ -202,6 +307,35 @@ correct them in the editor.
   so verify identical chairs and cabinets carefully. This mode updates furniture only.
 - **Cancel** leaves the house and scan archive alone. **Import** or **Apply Changes** records
   the original scan and applies the preview as one edit.
+
+### Cleaning up a floor
+
+Choose **Edit House → Clean Up Floor…** or **More → Clean Up Floor…**.
+Compare **Before** and **After** at the same scale. Blue outlines identify rooms
+that would change. Turn individual corrections on or off to review the effect.
+
+- Merge duplicate walls and openings that agree on their properties.
+- Join endpoints less than 6 cm apart.
+- Straighten near-square walls when no corner moves more than 5 cm during straightening.
+- Align neighboring rooms by small shifts. Earlier rooms serve as anchors.
+
+Cleanup applies to the current floor. Locked and curved walls, railings, linked
+openings, closets and rooms with unresolved geometry can prevent automatic edits.
+Review these rooms manually. **Apply Cleanup** records one undo step. **Cancel**
+leaves the document unchanged.
+
+### Moving walls and furniture precisely
+
+Drag a wall on the 2D plan to move it in inch or centimetre steps. With
+**Snap to Grid**, the step is one grid interval. Option-drag moves only that
+side freely. Escape cancels an active edit drag. Releasing the mouse records
+one undo step, including when bending a curved wall.
+
+For furniture in a rectangular room, expand **Position**. **Wall gap** measures
+from the rotated footprint to the nearest eligible wall. Enter a distance or
+choose **Move flush**. The wall must span the piece without an opening in the way.
+Mapper rejects placements outside the room or overlapping another solid item.
+After moving, the closest wall can change.
 
 ### Resize rooms and protect measurements
 
@@ -538,6 +672,17 @@ plan the opening is the dashed "DN" outline. Short steps and ramps do not cut an
 Labels and dimension lines belong to a floor and are fixed to the spot where you put them: if you
 move a room, move its labels too. They never appear on the Home Assistant dashboard.
 
+### House measurement report
+
+Choose **Export → Measurement Report PDF…** or **File → Export Measurement Report PDF…**.
+The report uses project units and includes every floor with rooms. Each page
+contains a reference plan and up to eight room rows. The floor totals repeat
+on continuation pages. Gross wall area includes openings and counts each room's
+interior face. A shared door can appear in both room rows but counts once in
+the floor total when the openings are linked. Open outlines are estimates and
+overlapping rooms can inflate totals. The drawing excludes device markers and
+custom annotations. For a drawing at a specific scale, use plan export below.
+
 ### Printing a plan to scale (PDF or PNG)
 
 Choose **File → Export Plan as PDF or PNG…** (⇧⌘P), or **More → Export Plan as PDF or PNG**.
@@ -586,13 +731,64 @@ The device list flags entity IDs that are empty, malformed, duplicated, or (when
 missing or unavailable in Home Assistant.
 
 **Live states on Mac.** Save and test your connection in **Mapper → Settings…**. Switch on
-**Live states** in the Devices sidebar or the 3D lighting panel (sun icon). This is read-only
-and shared across open windows until you switch it off or quit Mapper. The sidebar, inspector,
+**Live states** in the Devices sidebar or the 3D lighting panel (sun icon). Live states are
+shared across open windows until you switch it off or quit Mapper. The sidebar, inspector,
 and 3D markers show readings, including units when available. Mapped lights follow on/off
 and reported brightness. **Interior lights** scales the preview. Unlinked lamps stay simulated.
 Turn off **Show device markers** to hide readings while keeping the lighting. If the connection
 drops, Mapper clears readings and returns to preview lighting while it retries. Turning Live
-off also clears readings. Live data stays out of saved projects and exports.
+off also clears readings. Live readings stay out of projects and exports unless you explicitly capture and save a scene in your project.
+
+**Control a light in 3D or Split.** With Live states connected, click a light marker or its
+reading to select it. In the inspector, choose **Turn On Light…** or **Turn Off Light…**.
+Check the Home Assistant name and entity ID before confirming. This sends a real command.
+Selection, dragging, preview sliders and Dashboard simulation never send commands.
+
+The button appears for Lamps, Lights and Ceiling Lights linked to a `light.*` entity reporting
+on or off. Lights mapped to switches stay view-only. Mapper waits for Home Assistant to accept
+the request and report the new state. If confirmation times out, check the light before retrying.
+Mapper never resends a command automatically.
+
+**Adjust a light.** In 3D or Split, the inspector shows a brightness slider for dimmable
+lights and a white temperature slider when the light reports a Kelvin range. Move either or
+both, then choose **Apply…** and review the settings. For an off light, **Turn On & Apply…**
+also switches it on. **Reset** discards your edits. The 3D lighting follows reported values.
+The sun panel's interior lights slider still affects only the preview.
+
+**Control a room.** Select a room and use **All On…** or **All Off…** in its Live lights
+section. Review the names and IDs before confirming. Only available lights mapped directly
+to that room and needing a change appear. Repeated IDs count once. Entities reporting group
+members are excluded from both room and individual controls. Mapper waits for every target
+to report its state. If only some lights respond, check the room before trying again.
+
+**Lighting scenes.** Open **Scenes** in the sidebar or the 3D toolbar. The three starter
+presets work on a room or the active floor. Movie Night starts at 15% and 2400 K, Relax at
+45% and 3000 K. Both leave non-dimmable lights unchanged. All Off includes on/off-only lights.
+Choose **Edit** to change a name, icon, accent or settings. Use the scene’s **…** menu to
+duplicate or delete. Use **…** beside **New Scene** to restore a starter preset. Changes
+are saved with the house and support Undo.
+
+- **New Scene → Choose lights** lets you combine mapped lights across rooms and floors.
+  Check each light to include it, then choose on or off, brightness and either white temperature
+  or color. **Keep** leaves that setting out of the command. A room or floor preset uses the
+  same settings for each eligible light in the chosen location.
+- **Preview** opens 3D without sending commands. Pin a favorite for a shortcut to preview
+  it from the 3D toolbar. Use **End** to return to the normal view. Offline preview assumes
+  mapped lamps can dim and change color. It shows the current 3D view, so check the review
+  list for any additional rooms or floors affected by a custom scene.
+- **… → Capture Live Lights** creates a draft from reported on/off and available brightness,
+  white temperature or RGB values for mapped lights across this project. This requires Live
+  states. Check the draft before saving.
+- **… → Import from Home Assistant** copies supported light settings from a readable scene
+  configuration. Some integrations do not expose editable configurations. You may need scene
+  editing access. Unmapped lights, groups reporting member IDs, and non-light devices are
+  excluded. Editing the copy leaves the original Home Assistant scene alone.
+- With **Live states** connected, choose **Review…**. For a preset, check the location.
+  For a custom scene, review every listed target across the house. Only supported settings are
+  sent. Adjustable white lights use the nearest temperature in their reported range. Missing,
+  unavailable or unchanged lights are skipped. **Apply to Lights** operates the listed lights.
+  If the list changes, refresh and review it again. A failed request can leave some lights
+  changed. Check their live states before trying again.
 
 **Locks and garage doors.** By default a tap on one opens Home Assistant's pop-up, where you press
 Lock/Unlock or Open/Close, so a stray touch on a wall tablet can't unlock your door. To make one tap
@@ -622,11 +818,20 @@ choose what it shows (whole house or a room), the style (**3D Dollhouse** or **2
 (turn, tilt, zoom, slide), which walls to lower or hide, ceilings, room names, picture size, and
 icon size. The preview shows exactly the picture that will be exported with the controls on top.
 
+- Turn on **Design** and click a device marker. Pick an icon and a background
+  color, enter a label or use the original device name, and choose whether to
+  show its state alongside the label. **Reset** clears this marker's style.
+  The choices are saved per view. They leave device links and other views alone.
+- **Tap** can use the device default, show more information, or do nothing.
+  Toggle is available for switchable devices. Locks and garage doors continue
+  to follow the project's one-tap setting. Hold opens details in Home Assistant.
+- Turn off **Design** to test the tap action with **Simulated states** enabled.
+  Option-click marks a device unavailable. The offline HTML preview also uses
+  simulated states. Icons are approximations of Home Assistant's symbols.
 - Control positions are calculated from the camera. **Drag a control** to nudge it; the nudge is
   remembered and survives re-exports.
 - With **Simulated states** off, the preview uses live states or the last manual snapshot.
-- **Simulated states** lets you click controls to see on / off / unavailable styling. This is a
-  preview only; nothing is sent to Home Assistant.
+- Preview interactions do not send commands to Home Assistant.
 - **Zones** show as dashed outlines and glow when their entity is on; with simulated states, click a
   zone (or its device) to light it. In the export each zone is a separate see-through picture.
 

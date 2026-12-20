@@ -38,6 +38,8 @@ final class ScanStore: ObservableObject {
 
     func scan(_ id: UUID) -> ScanBundle? { scans.first { $0.id == id } }
 
+    static func angleKey(_ id: UUID) -> String { "favoriteAngles.\(id.uuidString)" }
+
     @discardableResult
     func create(name: String, copying original: ScanBundle? = nil) -> ScanBundle? {
         var scan = ScanBundle(name: name.isEmpty ? "My House" : name)
@@ -65,6 +67,7 @@ final class ScanStore: ObservableObject {
         guard let i = scans.firstIndex(where: { $0.id == id }) else { return }
         do {
             try FileManager.default.removeItem(at: fileURL(for: scans[i]))
+            UserDefaults.standard.removeObject(forKey: Self.angleKey(id))
             scans.remove(at: i)
             files[id] = nil
             modified[id] = nil

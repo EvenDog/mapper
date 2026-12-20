@@ -12,6 +12,8 @@ struct DashboardView: View {
     @ObservedObject var document: HouseDocument
     @EnvironmentObject private var homeAssistant: HomeAssistantStore
 
+    @State private var designing = false
+    @State private var editing: UUID?
     @State private var image: CGImage?
     /// While a control is being dragged: its id and how far it has moved, in fractions of the image.
     @State private var nudging: (id: UUID, delta: CGSize)?
@@ -65,7 +67,19 @@ struct DashboardView: View {
         .onAppear { if view == nil, let first = document.project.views.first { model.selection = .view(first.id) } }
     }
 
-    private struct RenderKey: Equatable { var project: HouseProject; var viewID: UUID }
+    private struct RenderKey: Equatable {
+        var project: HouseProject
+        var viewID: UUID
+        init(project: HouseProject, viewID: UUID) {
+            self.project = project
+            self.viewID = viewID
+            // Overlay changes do not need a new 3D background.
+            for i in self.project.views.indices {
+                self.project.views[i].controlStyles = nil
+                self.project.views[i].controlOffsets = [:]
+            }
+        }
+    }
 
     private func render(_ view: SavedView) {
         // The preview is rendered at up to 1100 px wide: fast, and plenty for the screen.
@@ -76,9 +90,12 @@ struct DashboardView: View {
 
     private var banner: some View {
         HStack {
+            Toggle("Design", isOn: $designing).toggleStyle(.button)
+                .help("Click a marker to customize it for this view")
             Toggle("Simulated states", isOn: $model.useSimulatedStates).toggleStyle(.switch).controlSize(.small)
-            Text(model.useSimulatedStates
-                 ? "SIMULATED — click a control to flip its pretend state (Option-click: unavailable). Drag to nudge."
+            Text(designing ? "Click a marker to style it. Drag to reposition."
+                 : model.useSimulatedStates
+                 ? "Simulated · Click to test. Option-click for unavailable."
                  : homeAssistant.live ? "Live states · read only. Drag a control to nudge it."
                  : (homeAssistant.isConnected ? "Showing states last fetched from Home Assistant. Drag a control to nudge it."
                                               : "Not connected — states unknown. Drag a control to nudge it."))
@@ -135,22 +152,29 @@ struct DashboardView: View {
     @ViewBuilder
     private func marker(_ control: ControlPlacement, in view: SavedView, size: CGSize) -> some View {
         let state = state(of: control)
+        let design = control.design
+        let live = homeAssistant.states[control.entityID]
+        let status = model.useSimulatedStates ? (state?.rawValue ?? "?") : (live?.state ?? "?")
+        let reading = control.showsReading ? (model.useSimulatedStates ? sampleReading(control.kind) : live?.reading ?? "—") : nil
+        let background = design.background?.color ?? (state == .on ? Color(red: 1, green: 0.99, blue: 0.9) : Color.white.opacity(0.9))
         let isExportable = !control.entityID.isEmpty && (document.project.devices.first { $0.id == control.deviceID }?.hasValidEntityID ?? false)
         // On screen the icon is drawn at the size it will have on a ~1000-pixel-wide dashboard.
         let diameter = max(26, (view.iconSize + 18) * size.width / 1000)
         let delta = nudging?.id == control.deviceID ? nudging!.delta : .zero
         ZStack(alignment: .topTrailing) {
             Circle()
-                .fill(state == .on ? Color(red: 1, green: 0.99, blue: 0.9) : Color.white.opacity(0.9))
+                .fill(background)
                 .overlay(Circle().stroke(state == .on ? Color.yellow.opacity(0.7) : .clear, lineWidth: 3))
                 .shadow(radius: 2)
-            Image(systemName: control.kind.sfSymbol)
-                .font(.system(size: diameter * (sampleReading(control.kind) == nil ? 0.5 : 0.3), weight: .medium))
-                .offset(y: sampleReading(control.kind) == nil ? 0 : -diameter * 0.17)
+            Image(systemName: (design.icon ?? control.kind).sfSymbol)
+                .font(.system(size: diameter * (reading == nil ? 0.5 : 0.3), weight: .medium))
+                .offset(y: reading == nil ? 0 : -diameter * 0.17)
                 .overlay {
-                    // Temperature, humidity and thermostats are a text reading on the dashboard; show a sample value.
-                    if let reading = sampleReading(control.kind) {
-                        Text(reading).font(.system(size: diameter * 0.3, weight: .semibold)).foregroundStyle(.black).offset(y: diameter * 0.16)
+                    // Use sample values only in simulation.
+                    if let reading {
+                        Text(reading).font(.system(size: diameter * 0.28, weight: .semibold))
+                            .fixedSize().foregroundStyle(.black).padding(.horizontal, 3)
+                            .background(background, in: Capsule()).offset(y: diameter * 0.2)
                     }
                 }
                 .foregroundStyle(state == .on ? Color.orange : (state == .unavailable || state == nil ? Color.gray.opacity(0.6) : Color(red: 0.27, green: 0.45, blue: 0.62)))
@@ -164,13 +188,19 @@ struct DashboardView: View {
         }
         .frame(width: diameter, height: diameter)
         .overlay(alignment: .bottom) {
-            Text(control.name).font(.system(size: 10, weight: .semibold)).fixedSize()
+            if design.showLabel || designing {
+                Text(control.name + (design.showLabel && reading == nil ? " · " + status : ""))
+                .font(.system(size: 10, weight: .semibold)).fixedSize()
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .background(Capsule().fill(.black.opacity(0.6))).foregroundStyle(.white)
-                .offset(y: 16)
+                .offset(y: control.y > 0.88 ? -diameter-2 : 16)
+            }
         }
         .overlay { if model.selection == .device(control.deviceID) { Circle().stroke(Color.accentColor, lineWidth: 3) } }
         .help(isExportable ? "\(control.name) — \(control.entityID)" : "\(control.name) has no usable entity ID and will be left out of the export")
+        .popover(isPresented: Binding(get: { editing == control.deviceID }, set: { if !$0 { editing = nil } })) {
+            ControlDesigner(model: model, viewID: view.id, control: control)
+        }
         .position(x: control.x * size.width + delta.width * size.width, y: control.y * size.height + delta.height * size.height)
         .gesture(
             DragGesture(minimumDistance: 3)
@@ -186,7 +216,16 @@ struct DashboardView: View {
                 }
         )
         .onTapGesture {
-            guard model.useSimulatedStates, !control.entityID.isEmpty else { return }
+            if designing { editing = control.deviceID; return }
+            guard model.useSimulatedStates, isExportable else { return }
+            if !NSEvent.modifierFlags.contains(.option) {
+                let action = control.action(locksToggleOnTap: document.project.homeAssistant.locksToggleOnTap ?? false)
+                if action == "none" { return }
+                if action == "more-info" {
+                    model.alert = AlertInfo(title: control.name, message: "Simulated · " + control.entityID + " · " + (reading ?? state?.rawValue ?? "unknown"))
+                    return
+                }
+            }
             let current = model.simulated[control.entityID] ?? .off
             model.simulated[control.entityID] = NSEvent.modifierFlags.contains(.option) ? .unavailable : (current == .on ? .off : .on)
         }
@@ -296,5 +335,63 @@ struct ViewInspector: View {
             Button("Duplicate View") { model.duplicateSelection() }
             Button("Delete View", role: .destructive) { model.deleteSelection() }
         }
+    }
+}
+
+private struct ControlDesigner: View {
+    @ObservedObject var model: EditorModel
+    let viewID: UUID
+    let control: ControlPlacement
+    @Environment(\.dismiss) private var dismiss
+
+    private var style: DashboardStyle {
+        model.project.views.first { $0.id == viewID }?.controlStyles?[control.deviceID] ?? DashboardStyle()
+    }
+
+    private func change(_ edit: (inout DashboardStyle) -> Void) {
+        model.edit("Style Dashboard Control") { project in
+            guard let i = project.views.firstIndex(where: { $0.id == viewID }) else { return }
+            var next = project.views[i].controlStyles?[control.deviceID] ?? DashboardStyle()
+            edit(&next)
+            project.views[i].setStyle(next, for: control.deviceID)
+        }
+    }
+
+    private func binding<T>(_ key: WritableKeyPath<DashboardStyle, T>) -> Binding<T> {
+        Binding(get: { style[keyPath: key] }, set: { value in change { $0[keyPath: key] = value } })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(model.project.devices.first { $0.id == control.deviceID }?.name ?? control.name).font(.headline)
+            Text(control.entityID.isEmpty ? "No entity linked" : control.entityID).font(.caption).foregroundStyle(.secondary)
+            NameField(label: "Label", value: style.label, prompt: "Use device name") { value in
+                change { $0.label = value; if !value.isEmpty { $0.showLabel = true } }
+            }
+            Toggle("Show label and state", isOn: binding(\.showLabel))
+            Picker("Icon", selection: binding(\.icon)) {
+                Text("Device default").tag(DeviceKind?.none)
+                ForEach(DeviceKind.allCases, id: \.self) { kind in
+                    Label(kind.label, systemImage: kind.sfSymbol).tag(Optional(kind))
+                }
+            }
+            ColorRow(label: "Background", value: style.background ?? .white,
+                     swatches: [0xffffff,0xffedbc,0xd9f6ee,0xdceaff,0xefe1ff,0xffded7].map { RGBA(hex: $0) }) { color in
+                change { $0.background = color }
+            }
+            Picker("Tap", selection: binding(\.tap)) {
+                ForEach(DashboardTap.allCases, id: \.self) { action in
+                    if action != .toggle || control.kind.dashboardControl == .toggle {
+                        Text(action.title).tag(action)
+                    }
+                }
+            }
+            Text("Applies to this view only. Holding opens device details.").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Reset") { change { $0 = DashboardStyle() } }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding().frame(width: 310)
     }
 }

@@ -62,6 +62,7 @@ final class StudioLighting {
     private var shades: [(SCNMaterial, String)] = []
     private var markers: [(node: SCNNode, id: String, original: Any?)] = []
     private var live: [String: HAEntity]?
+    private var offlinePreview = false
     private var badges = [ObjectIdentifier: SCNNode]()
     private var sun: SCNNode?
     private var ambient: SCNLight?
@@ -144,7 +145,6 @@ final class StudioLighting {
         let source = SCNNode()
         let light = SCNLight()
         light.type = .omni
-        light.color = NSColor(srgbRed: 1, green: 0.79, blue: 0.55, alpha: 1)
         light.attenuationStartDistance = ceiling ? 0.55 : 0.25
         light.attenuationEndDistance = ceiling ? 4.6 : 2.7
         light.attenuationFalloffExponent = 2
@@ -154,8 +154,9 @@ final class StudioLighting {
         fixtures.append((light, id))
     }
 
-    func setLive(_ states: [String: HAEntity]?) -> Bool {
-        guard states != live else { return false }
+    func setLive(_ states: [String: HAEntity]?, offlinePreview: Bool) -> Bool {
+        guard states != live || offlinePreview != self.offlinePreview else { return false }
+        self.offlinePreview = offlinePreview
         let previous = live
         live = states
         for marker in markers where previous == nil || states == nil || previous?[marker.id] != states?[marker.id] {
@@ -164,9 +165,15 @@ final class StudioLighting {
         return true
     }
 
+    private func rgb(_ id: String) -> NSColor? {
+        guard let info = live?[id]?.attributes, let c = info.rgb, c.count == 3,
+              info.colorMode != "color_temp", info.kelvin == nil else { return nil }
+        return NSColor(srgbRed: CGFloat(c[0]) / 255, green: CGFloat(c[1]) / 255, blue: CGFloat(c[2]) / 255, alpha: 1)
+    }
+
     private func power(_ id: String) -> Double {
         guard let live, !id.isEmpty else { return 1 }
-        return live[id]?.power ?? 0
+        return live[id]?.power ?? (offlinePreview ? 1 : 0)
     }
 
     private func badge(_ text: String) -> SCNNode {
@@ -237,13 +244,25 @@ final class StudioLighting {
         camera.screenSpaceAmbientOcclusionBias = 0.018
         // Compensate for bright daylight without forcing the user to readjust the lamps.
         let power = settings.lamps * (1.7 - 1.15 * twilight)
-        for (light, id) in fixtures { light.intensity = power * self.power(id) * (light.attenuationEndDistance > 3 ? 10 : 4) }
+        for (light, id) in fixtures {
+            light.intensity = power * self.power(id) * (light.attenuationEndDistance > 3 ? 10 : 4)
+            if let color = rgb(id) {
+                light.color = color
+                light.temperature = 6500
+            } else if let kelvin = live?[id]?.attributes.kelvin, (1000...40000).contains(kelvin) {
+                light.color = NSColor.white
+                light.temperature = CGFloat(kelvin)
+            } else {
+                light.color = NSColor(srgbRed: 1, green: 0.79, blue: 0.55, alpha: 1)
+                light.temperature = 6500
+            }
+        }
         updateShades(settings)
         // Hide only the geometry. A hidden parent would turn off the light as well.
         for (node, id, original) in markers {
             guard let material = node.geometry?.firstMaterial else { continue }
             material.transparency = settings.markers ? 1 : 0
-            guard let live, !id.isEmpty else {
+            guard let live, !id.isEmpty, !offlinePreview || live[id] != nil else {
                 material.diffuse.contents = original
                 continue
             }
@@ -270,8 +289,14 @@ final class StudioLighting {
     func updateShades(_ settings: StudioSettings) {
         for (shade, id) in shades {
             let intensity = settings.lamps * power(id)
-            shade.emission.contents = NSColor(srgbRed: intensity, green: intensity * 0.79,
-                                               blue: intensity * 0.44, alpha: 1)
+            if let color = rgb(id) {
+                shade.emission.contents = color.blended(withFraction: 1 - intensity, of: .black)
+                continue
+            }
+            // Approximate the warm-to-daylight shift on the visible shade as well.
+            let mix = min(1, max(0, (Double(live?[id]?.attributes.kelvin ?? 2700) - 2700) / 3800))
+            shade.emission.contents = NSColor(srgbRed: intensity, green: intensity * (0.79 + 0.21 * mix),
+                                               blue: intensity * (0.44 + 0.56 * mix), alpha: 1)
         }
     }
 }

@@ -199,6 +199,7 @@ public extension HouseProject {
 
 /// Where one device's control lands in an exported image.
 public struct ControlPlacement: Codable, Equatable, Sendable {
+    public var style: DashboardStyle? = nil
     public var deviceID: UUID
     public var name: String
     public var entityID: String
@@ -238,7 +239,9 @@ public extension HouseProject {
         guard let proj = projection(for: view) else { return [] }
         var placements: [ControlPlacement] = devices(in: view.scope).compactMap { device in
             guard let world = worldPosition(of: device), let p = proj.normalized(for: world) else { return nil }
-            return ControlPlacement(deviceID: device.id, name: device.name, entityID: device.entityID,
+            let style = view.controlStyles?[device.id]
+            let label = style?.label.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return ControlPlacement(style: style, deviceID: device.id, name: label.isEmpty ? device.name : label, entityID: device.entityID,
                                     kind: device.kind, x: p.x, y: p.y)
         }
         // Spread overlapping controls. Distances are measured in "image widths" so a tall picture behaves the same.

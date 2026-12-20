@@ -253,7 +253,6 @@ final class ExplorationView: SCNView {
 }
 
 struct ExplorationControls: View {
-    @EnvironmentObject private var homeAssistant: HomeAssistantStore
     @ObservedObject var model: EditorModel
     @ObservedObject var navigation: Navigation3D
     @State private var saving = false
@@ -334,15 +333,7 @@ struct ExplorationControls: View {
                 Spacer()
                 if !compact { ViewCube(navigation: navigation) }
             }
-            if homeAssistant.streaming {
-                Button { showingLight = true } label: {
-                    Label(homeAssistant.live ? "Live · read only" : "Preview · reconnecting",
-                          systemImage: homeAssistant.live ? "wave.3.right" : "wifi.slash")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.regularMaterial, in: Capsule())
-                }.buttonStyle(.plain).help(homeAssistant.statusMessage)
-            }
+            SceneShortcuts(model: model, document: model.document, compact: compact)
             if navigation.measuring {
                 HStack {
                     Text(navigation.distance3D.map { LengthFormatter.string($0, units: model.project.units) }
@@ -503,5 +494,116 @@ private struct MiniPlan: View {
             navigation.jump(box.center + Point2(point.x - 80, point.y - 58) * (1 / scale))
         }
         .help("Click to move the camera here")
+    }
+}
+
+
+struct LightingScenesView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: HomeAssistantStore
+    @ObservedObject var model: EditorModel
+    @ObservedObject var document: HouseDocument
+    @State private var roomID: UUID?
+    let scene: LightingScene
+    @State private var reviewed = [LightCommand]()
+    @State private var submitted = false
+
+    init(model: EditorModel, document: HouseDocument, initialScene: LightingScene) {
+        scene = initialScene
+        self.model = model
+        self.document = document
+        _roomID = State(initialValue: model.sceneRoomID)
+    }
+
+    private var rooms: [Room] { document.project.rooms(in: model.scope) }
+    private var devices: [Device] { model.sceneDevices(scene, roomID: roomID) }
+
+    private func refresh() {
+        submitted = false
+        reviewed = store.sceneCommands(scene, devices: devices)
+    }
+
+    var body: some View {
+        let current = store.sceneCommands(scene, devices: devices)
+        let changed = reviewed != current || !document.project.sceneList.contains(scene)
+        let count = reviewed.reduce(0) { $0 + $1.targets.count }
+        VStack(alignment: .leading, spacing: 14) {
+            Label(scene.name, systemImage: scene.symbol).font(.title2.bold()).foregroundStyle(scene.accent)
+            if scene.preset != nil {
+                Picker("Location", selection: $roomID) {
+                    if !model.scope.isRoom {
+                        Text("Entire floor · " + document.project.name(of: model.scope)).tag(UUID?.none)
+                    }
+                    ForEach(rooms) { room in Text(room.name).tag(Optional(room.id)) }
+                }.disabled(store.pending != nil)
+            } else {
+                Text("Selected lights across all rooms and floors").font(.headline)
+            }
+            Text("Only listed changes will be sent. Missing, unavailable and unchanged lights are skipped.")
+                .font(.callout).foregroundStyle(.secondary)
+            Divider()
+            Text("\(count) real \(count == 1 ? "light" : "lights") · Home Assistant").font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(reviewed, id: \.self) { command in
+                        ForEach(command.targets) { light in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(light.name).fontWeight(.medium)
+                                    Text(light.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(light.reading).foregroundStyle(.secondary)
+                                Image(systemName: "arrow.right").font(.caption)
+                                Text(command.percent.map { "\($0)%" } ?? (command.turnOn ? "On" : "Off")).bold()
+                                if let color = command.rgb {
+                                    Circle().fill(Color(sceneRGB: color)).frame(width: 16, height: 16)
+                                    Text(color.map(String.init).joined(separator: ",")).font(.caption)
+                                }
+                                if let kelvin = command.kelvin { Text("\(kelvin) K") }
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(height: 160)
+            if !document.project.sceneList.contains(scene) {
+                Text("This scene changed. Close and reopen it.").foregroundStyle(.orange)
+            } else if !store.live {
+                Text("Live connection lost. Reconnect and review before applying.").foregroundStyle(.orange)
+            } else if store.pending != nil {
+                ProgressView("Waiting for Home Assistant…").controlSize(.small)
+            } else if submitted {
+                if let error = store.commandError {
+                    Text(error.message).foregroundStyle(.orange)
+                } else if reviewed.allSatisfy({ $0.matches(store.states) }) {
+                    Label("Scene confirmed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Text("Lights changed since applying. Review again.")
+                }
+            } else if changed {
+                Text("Lights changed. Refresh the list before applying.").foregroundStyle(.orange)
+            } else if reviewed.isEmpty {
+                Text("No available lights need this change.").foregroundStyle(.secondary)
+            } else {
+                Text("Apply will operate the listed lights.").foregroundStyle(.secondary)
+            }
+            HStack {
+                Button(submitted ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if changed || submitted {
+                    Button("Refresh List") { refresh() }.disabled(!store.live || store.pending != nil)
+                } else {
+                    Button("Apply to Lights") {
+                        store.sendConfirmed(reviewed, scene: scene, devices: devices)
+                        submitted = true
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(reviewed.isEmpty || !store.live || store.pending != nil)
+                }
+            }
+        }
+        .padding(22).frame(width: 510)
+        .onAppear { refresh() }
+
+        .onChange(of: roomID) { _, _ in refresh() }
     }
 }

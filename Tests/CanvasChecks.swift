@@ -31,6 +31,40 @@ extension PlanCanvasView {
         controlTextDidEndEditing(Notification(name: NSText.didEndEditingNotification, object: dimensionField!))
         precondition(doc.project == original && dimensionField == nil)
         print("Unchanged dimension passed")
+        let draggedWall = original.allRooms[0].walls[0]
+        let normal = draggedWall.direction.perpendicular
+        let undo = UndoManager()
+        let previous = model.undoManager
+        model.undoManager = undo
+        model.beginDrag()
+        for i in 1...27 {
+            model.dragWall(draggedWall.id, from: .zero, to: normal * (Double(i) / 1000), free: false, snap: snap)
+        }
+        let delta = doc.project.wall(draggedWall.id)!.start - draggedWall.start
+        precondition(abs(delta.dot(normal) - snap(0.027)) < 1e-8)
+        model.cancelDrag()
+        precondition(doc.project == original && !undo.canUndo && model.placementHint == nil)
+        model.beginDrag()
+        model.dragWall(draggedWall.id, from: .zero, to: normal * 0.027, free: true, snap: snap)
+        precondition(abs(doc.project.wall(draggedWall.id)!.start.distance(to: draggedWall.start) - 0.027) < 1e-8)
+        model.endDrag("Move Wall")
+        undo.undo()
+        precondition(doc.project == original && !undo.canUndo)
+        model.undoManager = previous
+        print("Wall drag snapping, cancellation and undo passed")
+
+        let first = SampleHouse.makeScan()
+        var house = HouseProject(name: "Rescan")
+        _ = house.importScan(first, originalFileName: "first")
+        var second = first
+        second.rooms[0] = first.rooms[0].replacingCapture(with: SampleHouse.makeScan().rooms[0], turn: .pi / 2)
+        let review = ScanReview(project: house, floor: 0, bundle: second, previous: first, file: "second", data: Data())
+        let additions = review.changes.filter { $0.title.hasPrefix("Add ") }
+        precondition(additions.count == 3 && additions.allSatisfy { !$0.preferred })
+        additions[0].apply(&house)
+        let originalPosition = house.allRooms[0].furniture[0].position
+        precondition(house.allRooms[0].furniture.last!.position.distance(to: originalPosition.rotated(by: .pi / 2)) < 1e-6)
+        print("Rescan furniture review passed")
         // Retyping the number that is already shown is a real edit: a 4.003 m wall shown rounded
         // becomes exactly the rounded length when the user types that text and presses Return.
         guard case .wallLength(let wallID) = label.target else { preconditionFailure("expected a wall label") }
@@ -671,16 +705,112 @@ extension PlanCanvasView {
               case .snapshot(var states) = packet(#"{"type":"result","id":2,"success":true,"result":[{"entity_id":"light.pendant","state":"off","attributes":{}},{"entity_id":"sensor.hall","state":"21.5","attributes":{"unit_of_measurement":"°C","brightness":"invalid"}}]}"#)
         else { fatalError("Unexpected subscription sequence") }
         precondition(states["sensor.hall"]?.reading == "21.5 °C")
+        let session = UUID()
+        let on = LightCommand(device: lamp, entity: states[lamp.entityID], connection: session)!
+        let message = try! JSONSerialization.jsonObject(with: Data(on.payload(id: 3).utf8)) as! [String: Any]
+        precondition(message["type"] as? String == "call_service" && message["service"] as? String == "turn_on")
+        precondition(message["target"] as? [String: String] == ["entity_id": lamp.entityID])
+        precondition(LightCommand(device: lamp, entity: states[lamp.entityID], connection: UUID()) != on)
+        for (kind, id) in [(DeviceKind.plug, "light.pendant"), (.lamp, "switch.lamp"), (.lock, "lock.door"),
+                           (.garageDoor, "cover.garage"), (.lamp, "light.all")] {
+            var device = lamp
+            device.kind = kind
+            device.entityID = id
+            var entity = states[lamp.entityID]!
+            entity.entity_id = id
+            precondition(LightCommand(device: device, entity: entity, connection: session) == nil)
+        }
+        guard case .reply(3, true) = packet(#"{"id":3,"type":"result","success":true,"result":{"context":{"id":"abc"}}}"#),
+              case .reply(4, false) = packet(#"{"id":4,"type":"result","success":false,"error":{"code":"unauthorized"}}"#)
+        else { fatalError("Unexpected service reply") }
         driver.updateLive(states)
         precondition(bulb.intensity == 0 && marker.childNode(withName: "live-reading", recursively: true) != nil)
         guard case .change(let key, let light) = packet(#"{"id":1,"type":"event","event":{"data":{"entity_id":"light.pendant","new_state":{"entity_id":"light.pendant","state":"on","attributes":{"brightness":128}}}}}"#) else { fatalError() }
         states[key] = light
+        precondition(LightCommand(device: lamp, entity: light, connection: session)?.desiredState == "off")
         driver.updateLive(states)
         precondition(abs(bulb.intensity / fullPower - 128.0 / 255) < 0.001)
         nav.lighting.markers = false
         precondition(marker.childNode(withName: "live-reading", recursively: true)?.parent?.isHidden == true && bulb.intensity > 0)
         nav.lighting.markers = true
         states[key]?.state = "unavailable"
+        precondition(LightCommand(device: lamp, entity: states[key], connection: session) == nil)
+        print("Confirmed light command targets and service replies passed")
+        var tunable = try! JSONDecoder().decode(HAEntity.self, from: Data(#"{"entity_id":"light.pendant","state":"on","attributes":{"supported_color_modes":["color_temp"],"brightness":128,"color_temp_kelvin":4200,"min_color_temp_kelvin":2200,"max_color_temp_kelvin":6500}}"#.utf8))
+        func adjustment(_ pct: Int?, _ temperature: Int?) -> LightCommand? {
+            LightCommand(device: lamp, entity: tunable, connection: session, percent: pct, kelvin: temperature)
+        }
+        precondition(adjustment(0, nil) == nil && adjustment(101, nil) == nil && adjustment(nil, 2100) == nil)
+        precondition(LightCommand(device: lamp, entity: light, connection: session, percent: 50) == nil)
+        let adjustmentRequest = adjustment(50, 4200)!
+        let body = try! JSONSerialization.jsonObject(with: Data(adjustmentRequest.payload(id: 6).utf8)) as! [String: Any]
+        precondition(body["service_data"] as? [String: Int] == ["brightness_pct": 50, "color_temp_kelvin": 4200])
+        precondition(adjustmentRequest.matches([key: tunable]))
+        driver.updateLive([key: tunable])
+        precondition(bulb.temperature == 4200)
+        tunable.attributes.kelvin = 3000
+        precondition(!adjustmentRequest.matches([key: tunable]))
+        var second = lamp
+        second.entityID = "light.other"
+        var other = tunable
+        other.entity_id = second.entityID
+        let roomStates = [key: tunable, other.id: other]
+        let roomOff = LightCommand(devices: [lamp, lamp, second], states: roomStates, connection: session, turnOn: false)!
+        precondition(roomOff.ids == ["light.other", "light.pendant"])
+        precondition(LightCommand(devices: [lamp, second], states: roomStates, connection: session, turnOn: true) == nil)
+        other.state = "off"
+        precondition(!roomOff.matches([key: tunable, other.id: other]))
+        tunable.state = "off"
+        precondition(roomOff.matches([key: tunable, other.id: other]))
+        other.attributes.isGroup = true
+        other.state = "on"
+        precondition(LightCommand.eligible(second, other) == nil)
+        print("Light adjustments, live white temperature and room targeting passed")
+        other.attributes.isGroup = false
+        other.attributes.modes = ["brightness"]
+        tunable.attributes.minimum = 2700
+        var presetStates = [tunable.id: tunable, other.id: other]
+        func changes(_ preset: LightingScene) -> [LightCommand] {
+            preset.commands(devices: [second, lamp, second], states: presetStates, connection: session)
+        }
+        let movie = changes(.movie)
+        precondition(movie.count == 2 && movie.flatMap(\.ids) == [second.entityID, lamp.entityID])
+        precondition(movie.allSatisfy { $0.percent == 15 && $0.turnOn })
+        precondition(movie[0].kelvin == nil && movie[1].kelvin == 2700)
+        precondition(changes(.relax).last?.kelvin == 3000 && changes(.relax).last?.percent == 45)
+        precondition(changes(.off).first?.ids == [second.entityID])
+        presetStates[other.id]?.attributes.brightness = 38
+        precondition(changes(.movie).flatMap(\.ids) == [lamp.entityID])
+        presetStates[other.id]?.attributes.modes = ["onoff"]
+        precondition(changes(.relax).flatMap(\.ids) == [lamp.entityID])
+        precondition(changes(.off).first?.ids == [second.entityID])
+        presetStates[other.id]?.state = "unavailable"
+        precondition(changes(.off).isEmpty)
+        presetStates[other.id] = other
+        presetStates[other.id]?.attributes = tunable.attributes
+        precondition(changes(.movie).count == 1 && changes(.movie)[0].ids.count == 2)
+        print("Lighting scene presets, supported ranges, grouping and unchanged targets passed")
+        let config = Data(#"{"entities":{"light.pendant":{"state":"on","brightness":128,"color_mode":"rgb","rgb_color":[255,0,40]},"light.other":"off","lock.front":"unlocked","light.unmapped":"on"}}"#.utf8)
+        let imported = try! LightingScene.imported(config, name: "Evening", devices: [lamp, second])
+        precondition(imported.lights.count == 2 && imported.lights[key]?.percent == 50)
+        precondition(imported.lights[second.entityID]?.on == false)
+        let offline = imported.preview(devices: [lamp, second], states: nil)
+        precondition(offline[key]?.attributes.rgb == [255,0,40] && offline[second.entityID]?.state == "off")
+        driver.updateLive([:], offlinePreview: true)
+        precondition(bulb.intensity == fullPower && marker.childNode(withName: "live-reading", recursively: true) == nil)
+        driver.updateLive(offline, offlinePreview: true)
+        precondition((bulb.color as? NSColor)?.greenComponent == 0 && model.project == original)
+        let capture = try! LightingScene.captured(offline, name: "Captured", devices: [lamp, second])
+        precondition(capture.lights == imported.lights)
+        presetStates[key]?.attributes.modes = ["rgb"]
+        let mixed = imported.commands(devices: [lamp, second], states: presetStates, connection: session)
+        precondition(mixed.count == 2 && mixed.contains { !$0.turnOn })
+        let rgb = mixed.first { $0.turnOn }!
+        let colorRequest = try! JSONSerialization.jsonObject(with: Data(rgb.payload(id: 9).utf8)) as! [String: Any]
+        let parameters = colorRequest["service_data"] as! [String: Any]
+        precondition(parameters["rgb_color"] as? [Int] == [255,0,40] && parameters["color_temp_kelvin"] == nil)
+        precondition(rgb.matches(offline) && !rgb.matches(presetStates))
+        print("Scene import, capture, offline preview and mixed RGB commands passed")
         driver.updateLive(states)
         precondition(bulb.intensity == 0 && states[key]?.reading == "Unavailable")
         guard case .change(let removed, nil) = packet(#"{"id":1,"type":"event","event":{"data":{"entity_id":"light.pendant","new_state":null}}}"#) else { fatalError() }
@@ -856,6 +986,22 @@ extension PlanCanvasView {
         editor.resetFinish(ids)
         precondition(editor.project == before)
         print("Group finish, undo and individual defaults passed")
+        history.removeAllActions()
+        editor.openBrowser(.scenes)
+        var movie = LightingScene.movie
+        movie.name = "Cinema"
+        movie.pinned = true
+        history.beginUndoGrouping()
+        editor.saveScene(movie)
+        history.endUndoGrouping()
+        precondition(editor.project.sceneList.count == 3 && editor.project.sceneList.first == movie)
+        editor.preview(movie)
+        precondition(editor.previewScene == movie && editor.mode.showsScene)
+        editor.mode = .plan
+        precondition(editor.previewScene == nil)
+        history.undo()
+        precondition(editor.project == before)
+        print("Scene management, preview isolation and undo passed")
     }
 
     @MainActor static func main() {

@@ -32,7 +32,13 @@ struct Scene3DView: NSViewRepresentable {
     func updateNSView(_ view: ExplorationView, context: Context) {
         context.coordinator.setClearInsets(clearInsets)
         context.coordinator.refresh()
-        context.coordinator.updateLive(homeAssistant.live ? homeAssistant.states : nil)
+        let live = homeAssistant.live ? homeAssistant.states : nil
+        if let scene = model.previewScene {
+            let preview = scene.preview(devices: model.sceneDevices(scene, roomID: model.sceneRoomID), states: live)
+            context.coordinator.updateLive(preview, offlinePreview: live == nil)
+        } else {
+            context.coordinator.updateLive(live)
+        }
     }
 
     static func dismantleNSView(_ view: ExplorationView, coordinator: Coordinator) {
@@ -57,7 +63,7 @@ struct Scene3DView: NSViewRepresentable {
         private let studio = StudioLighting()
         private var detailed = true
 
-        func updateLive(_ states: [String: HAEntity]?) {
+        func updateLive(_ states: [String: HAEntity]?, offlinePreview: Bool = false) {
             let mapped = states.map { index in
                 var subset = [String: HAEntity]()
                 for device in model.project.devices where device.hasValidEntityID {
@@ -65,7 +71,7 @@ struct Scene3DView: NSViewRepresentable {
                 }
                 return subset
             }
-            if studio.setLive(mapped) { updateLighting() }
+            if studio.setLive(mapped, offlinePreview: offlinePreview) { updateLighting() }
         }
 
         func updateLighting() {
@@ -433,10 +439,10 @@ struct Scene3DView: NSViewRepresentable {
             return .init(p.x, y, p.y)
         }
 
-        private func visibleHits(_ point: CGPoint) -> [SCNHitTestResult] {
+        private func visibleHits(_ point: CGPoint, includeReadings: Bool = false) -> [SCNHitTestResult] {
             (view?.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue]) ?? []).filter { hit in
                 if hit.node.name == "tape" || hit.node.name == "placement" || hit.node.name == "selection-outline" { return false }
-                if hit.node.name == "live-reading" { return false }
+                if hit.node.name == "live-reading" && (!includeReadings || !navigation.lighting.markers) { return false }
                 if !navigation.lighting.markers && hit.node.name?.hasPrefix("device:") == true { return false }
                 var node: SCNNode? = hit.node
                 while let current = node {
@@ -512,13 +518,16 @@ struct Scene3DView: NSViewRepresentable {
 
         @objc func clicked(_ gesture: NSClickGestureRecognizer) {
             guard let view else { return }
-            let hits = visibleHits(gesture.location(in: view))
+            let hits = visibleHits(gesture.location(in: view), includeReadings: !navigation.measuring)
             if navigation.measuring {
                 if let p = hits.first?.worldCoordinates { navigation.measure(.init(p.x,p.y,p.z)) }
                 return
             }
             // Prefer small things over the surfaces behind them: device, furniture, wall, then the room's floor.
-            let parsed = hits.compactMap { SceneBuilder.parse(nodeName: $0.node.name) }
+            let parsed = hits.compactMap { hit in
+                let node = hit.node
+                return SceneBuilder.parse(nodeName: node.name == "live-reading" ? node.parent?.parent?.name : node.name)
+            }
             let rank = ["device": 0, "furniture": 1, "wall": 2, "room": 3]
             guard let first = parsed.first else { model.select(nil); return }
             let best = parsed.prefix(3).min { (rank[$0.type] ?? 9) < (rank[$1.type] ?? 9) } ?? first

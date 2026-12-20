@@ -65,10 +65,12 @@ struct EditorCommands: Commands {
             Divider()
             Button("Export Home Assistant Dashboard…") { model?.exportDashboard(views: nil) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
+            Button("Export Measurement Report PDF…") { model?.exportMeasurements() }
             Button("Export Plan as PDF or PNG…") { model?.showPlanExport = true }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
         }
         CommandMenu("Edit House") {
+            Button("Clean Up Floor…") { model?.showCleanup = true }
             Button("Duplicate") { model?.duplicateSelection() }
                 .keyboardShortcut("d")
             Button("Delete") { model?.deleteSelection() }

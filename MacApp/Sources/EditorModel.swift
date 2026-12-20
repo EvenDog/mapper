@@ -136,6 +136,7 @@ final class EditorModel: ObservableObject {
     static var clipboard: ArrangeClipboard?
     @Published var mode: EditorMode = .plan {
         didSet {
+            if !mode.showsScene { previewScene = nil }
             // A saved pixel offset from the full-width plan can put the house outside a split pane.
             if mode != oldValue && (mode == .split || oldValue == .split) { planTransform = nil }
         }
@@ -150,6 +151,39 @@ final class EditorModel: ObservableObject {
     @Published var smartPlacement = true
     @Published var placementHint: String?
 
+    @Published var previewScene: LightingScene?
+    @Published var reviewScene: LightingScene?
+
+    var sceneRoomID: UUID? {
+        if case .room(let id) = scope { return id }
+        let rooms = project.rooms(in: scope)
+        if case .room(let id) = selection, rooms.contains(where: { $0.id == id }) { return id }
+        if let id = navigation3D.pose.focus, rooms.contains(where: { $0.id == id }) { return id }
+        return nil
+    }
+
+    func sceneDevices(_ scene: LightingScene, roomID: UUID?) -> [Device] {
+        if scene.preset == nil { return project.devices.filter { scene.lights[$0.entityID] != nil } }
+        let included = Set(project.rooms(in: scope).filter { roomID == nil || $0.id == roomID }.map(\.id))
+        return project.devices.filter { project.deviceRoomID($0).map(included.contains) == true }
+    }
+
+    func preview(_ scene: LightingScene) {
+        if !mode.showsScene { mode = .model3D }
+        tool = .select
+        previewScene = scene
+    }
+
+    func saveScene(_ scene: LightingScene) {
+        previewScene = nil
+        edit("Save Lighting Scene") { project in
+            var scenes = project.sceneList
+            if let i = scenes.firstIndex(where: { $0.id == scene.id }) { scenes[i] = scene }
+            else { scenes.append(scene) }
+            project.lightingScenes = scenes
+        }
+    }
+
     @Published var sidebarTab: WorkspaceTab = .house
     @Published var showSidebar = true
     @Published var showDeviceGallery = false
@@ -160,7 +194,7 @@ final class EditorModel: ObservableObject {
     func openBrowser(_ tab: WorkspaceTab) {
         showSidebar = true
         sidebarTab = tab
-        if tab == .library || tab == .devices {
+        if tab == .library || tab == .devices || tab == .scenes {
             tool = .select
             navigation3D.setMeasuring(false)
             moveIn3D = false
@@ -204,6 +238,7 @@ final class EditorModel: ObservableObject {
     /// True while the "Export Plan" sheet is open.
     @Published var scanReview: ScanReview?
     @Published var showPlanExport = false
+    @Published var showCleanup = false
     /// When on, things drawn or dragged on the 2D plan land on the grid lines instead of the nearest inch/centimetre.
     @Published var snapToGrid = false
     /// Set by the 2D canvas so the tool rail's zoom buttons can reach it: call with 1.25 to zoom in, 0.8 to zoom out.
@@ -281,6 +316,33 @@ final class EditorModel: ObservableObject {
             }
         }
     }
+    func cancelDrag() {
+        guard let start = dragStart else { return }
+        document.project = start
+        dragStart = nil
+        movingItemIDs = []
+        placementHint = nil
+    }
+
+    func dragWall(_ id: UUID, from start: Point2, to end: Point2, free: Bool, snap: (Double) -> Double) {
+        guard var next = dragStart, let loc = next.wallLocation(id) else { return }
+        let room = next.floors[loc.path.floor].rooms[loc.path.room]
+        let normal = room.walls[loc.wall].direction.perpendicular
+        let raw = (end - start).rotated(by: -room.rotation).dot(normal)
+        let travel = free ? raw : snap(raw)
+        guard next.moveWall(id, by: normal * travel, includeNeighbors: !free) else { return }
+        document.project = next
+        placementHint = "Wall move · " + LengthFormatter.string(abs(travel), units: next.units)
+    }
+
+    func setGap(_ id: UUID, wallID: UUID, metres: Double) {
+        edit("Set Furniture Clearance") { p in
+            if !p.setFurnitureGap(id, from: wallID, to: metres) {
+                alert = AlertInfo(title: "Cannot place furniture", message: "Choose a nonnegative gap that keeps the piece inside the room and clear of other furniture.")
+            }
+        }
+    }
+
     func endDrag(_ actionName: String) {
         guard let start = dragStart else { return }
         dragStart = nil
@@ -1029,6 +1091,23 @@ final class EditorModel: ObservableObject {
             guard let path = p.roomPath(roomID) else { return }
             p.floors[path.floor].rooms[path.room].flooring.type = .image
             p.floors[path.floor].rooms[path.room].flooring.textureID = asset.id
+        }
+    }
+
+    func exportMeasurements() {
+        guard let data = MeasurementReport.pdf(project: project) else {
+            alert = AlertInfo(title: "Cannot create report", message: "Add a room to the house before exporting measurements.")
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = project.name + " Measurements.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try data.write(to: url, options: .atomic)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            alert = AlertInfo(title: "Could not save report", message: error.localizedDescription)
         }
     }
 

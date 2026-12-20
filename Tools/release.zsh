@@ -2,6 +2,7 @@
 # release.zsh — builds the Mac app for other people and publishes it on GitHub.
 # Usage (from the project folder):   zsh Tools/release.zsh
 #
+# Add --draft to check the assets on GitHub before publishing with gh release edit.
 # What it does, in order:
 #   1. Builds Mapper.app in Release mode, signed with the Developer ID certificate.
 #   2. Sends it to Apple to be "notarized" (Apple scans it; afterwards any Mac opens it without warnings).
@@ -14,8 +15,17 @@
 # Before running: raise MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml, run
 # `xcodegen generate`, and commit + push. Sparkle only offers an update when CURRENT_PROJECT_VERSION is higher.
 set -eu
+set -o pipefail
 cd "${0:A:h}/.."
 
+publish_args=()
+if [[ ${1:-} == --draft ]]; then
+    publish_args+=(--draft)
+elif (( $# )); then
+    echo "Usage: zsh Tools/release.zsh [--draft]" >&2
+    exit 2
+fi
+commit=$(git rev-parse HEAD)
 version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 tag="v$version"
 work=$(mktemp -d)
@@ -57,5 +67,5 @@ zsh Tools/make-dmg.zsh "$work/notarized/Mapper.app" "$work/Mapper.dmg"      # th
 
 # 5. Publish.
 gh release create "$tag" "$work/Mapper.dmg" "$work/updates/Mapper-$version.zip" "$work/updates/appcast.xml" \
-    --title "Mapper $version" --generate-notes
+    --target "$commit" --title "Mapper $version" --generate-notes "${publish_args[@]}"
 echo "Done: https://github.com/EvenDog/mapper/releases/tag/$tag"

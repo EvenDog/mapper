@@ -1,5 +1,5 @@
 // HomeAssistant.swift
-// Optional read-only snapshots and live state changes. Exports run independently.
+// Snapshots, live state changes and confirmed light commands. Exports run independently.
 // Terms: an "API" is a set of web addresses a program can call to get data; Home Assistant's is
 // at http://<your-ha>:8123/api/. A "long-lived access token" is a password-like string that lets
 // a program call that API as you. The token is stored in the macOS Keychain (the system's
@@ -18,9 +18,43 @@ struct HAEntity: Identifiable, Hashable, Decodable {
         var brightness: Double?
         var current_temperature: Double?
 
-        enum Key: CodingKey { case friendly_name, unit_of_measurement, brightness, current_temperature }
+        var modes: Set<String>
+        var kelvin: Int?
+        var minimum: Int?
+        var maximum: Int?
+        var isGroup: Bool
+        var configID: String?
+        var rgb: [Int]?
+        var colorMode: String?
+        var supportsRGB: Bool { !modes.isDisjoint(with: ["hs", "xy", "rgb", "rgbw", "rgbww"]) }
+
+        init() { modes = []; isGroup = false }
+
+        var dimmable: Bool {
+            !modes.isDisjoint(with: ["brightness", "color_temp", "hs", "xy", "rgb", "rgbw", "rgbww", "white"])
+        }
+
+        var temperatureRange: ClosedRange<Int>? {
+            guard modes.contains("color_temp"), let minimum, let maximum,
+                  minimum > 0, minimum < maximum, maximum <= 100_000 else { return nil }
+            return minimum...maximum
+        }
+
+        enum Key: CodingKey {
+            case friendly_name, unit_of_measurement, brightness, current_temperature, supported_color_modes
+            case color_temp_kelvin, min_color_temp_kelvin, max_color_temp_kelvin, entity_id, id, rgb_color, color_mode
+        }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: Key.self)
+            configID = try? values.decode(String.self, forKey: .id)
+            colorMode = try? values.decode(String.self, forKey: .color_mode)
+            if let color = try? values.decode([Int].self, forKey: .rgb_color), color.count == 3,
+               color.allSatisfy({ (0...255).contains($0) }) { rgb = color }
+            modes = (try? values.decode(Set<String>.self, forKey: .supported_color_modes)) ?? []
+            kelvin = try? values.decode(Int.self, forKey: .color_temp_kelvin)
+            minimum = try? values.decode(Int.self, forKey: .min_color_temp_kelvin)
+            maximum = try? values.decode(Int.self, forKey: .max_color_temp_kelvin)
+            isGroup = values.contains(.entity_id)
             friendly_name = try? values.decode(String.self, forKey: .friendly_name)
             unit_of_measurement = try? values.decode(String.self, forKey: .unit_of_measurement)
             brightness = try? values.decode(Double.self, forKey: .brightness)
@@ -108,10 +142,140 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Freeze the requested action at confirmation time. Never send a relative toggle.
+struct LightCommand: Hashable {
+    let connection: UUID
+    let targets: [HAEntity]
+    let turnOn: Bool
+    let percent: Int?
+    let kelvin: Int?
+    private(set) var rgb: [Int]? = nil
+    var ids: [String] { targets.map(\.id) }
+    var title: String { turnOn ? "Turn On" : "Turn Off" }
+    var desiredState: String { turnOn ? "on" : "off" }
+
+    static func eligible(_ device: Device, _ entity: HAEntity?) -> HAEntity? {
+        guard device.sceneLight,
+              let entity, !entity.attributes.isGroup, device.entityID == entity.id,
+              ["on", "off"].contains(entity.state) else { return nil }
+        return entity
+    }
+
+    init?(device: Device, entity: HAEntity?, connection: UUID, percent: Int? = nil, kelvin: Int? = nil) {
+        guard let light = Self.eligible(device, entity) else { return nil }
+        if let percent {
+            guard light.attributes.dimmable, (1...100).contains(percent) else { return nil }
+        }
+        if let kelvin {
+            guard light.attributes.temperatureRange?.contains(kelvin) == true else { return nil }
+        }
+        self.connection = connection
+        targets = [light]
+        self.percent = percent
+        self.kelvin = kelvin
+        turnOn = percent != nil || kelvin != nil || light.state == "off"
+    }
+
+    init?(devices: [Device], states: [String: HAEntity], connection: UUID, turnOn: Bool) {
+        var lights = [String: HAEntity]()
+        for device in devices {
+            guard let entity = Self.eligible(device, states[device.entityID]),
+                  entity.state == (turnOn ? "off" : "on") else { continue }
+            lights[entity.id] = entity
+        }
+        guard !lights.isEmpty else { return nil }
+        self.connection = connection
+        targets = lights.values.sorted { $0.id < $1.id }
+        self.turnOn = turnOn
+        percent = nil
+        kelvin = nil
+    }
+
+    fileprivate init(group: [HAEntity], connection: UUID, setting: SceneLight) {
+        self.connection = connection
+        targets = group.sorted { $0.id < $1.id }
+        turnOn = setting.on
+        percent = setting.percent
+        kelvin = setting.kelvin
+        rgb = setting.rgb
+    }
+
+    func matches(_ states: [String: HAEntity]) -> Bool {
+        targets.allSatisfy { target in
+            guard let current = states[target.id], current.state == desiredState else { return false }
+            if let rgb {
+                guard let actual = current.attributes.rgb, current.attributes.colorMode != "color_temp",
+                      zip(actual, rgb).allSatisfy({ abs($0 - $1) <= 5 }) else { return false }
+            }
+            if let percent {
+                guard current.attributes.brightness != nil, abs(current.power * 100 - Double(percent)) <= 0.5 else { return false }
+            }
+            if let kelvin {
+                // Some lamps quantize white temperature to whole reciprocal megakelvins.
+                guard let actual = current.attributes.kelvin, actual > 0,
+                      abs(1e6 / Double(actual) - 1e6 / Double(kelvin)) <= 1.1 else { return false }
+            }
+            return true
+        }
+    }
+
+    func payload(id: Int) throws -> String {
+        let target: Any = ids.count == 1 ? ids[0] as Any : ids
+        var message: [String: Any] = ["id": id, "type": "call_service", "domain": "light",
+                                      "service": turnOn ? "turn_on" : "turn_off",
+                                      "target": ["entity_id": target]]
+        var data = [String: Any]()
+        data["rgb_color"] = rgb
+        data["brightness_pct"] = percent
+        data["color_temp_kelvin"] = kelvin
+        if !data.isEmpty { message["service_data"] = data }
+        return String(decoding: try JSONSerialization.data(withJSONObject: message), as: UTF8.self)
+    }
+}
+
+extension LightingScene {
+    func setting(for entity: HAEntity) -> SceneLight? {
+        guard var value = preset ?? lights[entity.id] else { return nil }
+        guard value.on else { return SceneLight(on: false) }
+        let info = entity.attributes
+        if preset != nil && !info.dimmable { return nil }
+        if let percent = value.percent {
+            value.percent = info.dimmable ? min(100, max(1, percent)) : nil
+        }
+        if let rgb = value.rgb, info.supportsRGB, rgb.count == 3, rgb.allSatisfy({ (0...255).contains($0) }) {
+            value.kelvin = nil
+        } else {
+            value.rgb = nil
+            if let k = value.kelvin {
+                value.kelvin = info.temperatureRange.map { min($0.upperBound, max($0.lowerBound, k)) }
+            }
+        }
+        return value
+    }
+
+    func commands(devices: [Device], states: [String: HAEntity], connection: UUID) -> [LightCommand] {
+        var seen = Set<String>()
+        var groups = [SceneLight: [HAEntity]]()
+        for device in devices {
+            guard let entity = LightCommand.eligible(device, states[device.entityID]),
+                  seen.insert(entity.id).inserted, let value = setting(for: entity) else { continue }
+            let change = LightCommand(group: [entity], connection: connection, setting: value)
+            if !change.matches(states) { groups[value, default: []].append(entity) }
+        }
+        return groups.map { LightCommand(group: $0.value, connection: connection, setting: $0.key) }
+            .sorted { ($0.kelvin ?? 0, $0.ids[0]) < ($1.kelvin ?? 0, $1.ids[0]) }
+    }
+}
+
+struct LightBatch: Equatable {
+    let commands: [LightCommand]
+    var ids: [String] { commands.flatMap(\.ids) }
+}
+
 struct HAStream {
     enum Failure: Error { case credentials, subscription, invalid }
     enum Action {
-        case authenticate, subscribe, fetch, snapshot([String: HAEntity]), change(String, HAEntity?), ignore
+        case authenticate, subscribe, fetch, snapshot([String: HAEntity]), change(String, HAEntity?), reply(Int, Bool), ignore
     }
     private enum Stage { case greeting, authentication, subscription, snapshot, active }
     private var stage = Stage.greeting
@@ -119,7 +283,8 @@ struct HAStream {
         let type: String
         let id: Int?
         let success: Bool?
-        let result: [HAEntity]?
+        // Only get_states returns an array. Service replies can contain a context object.
+        struct Snapshot: Decodable { let result: [HAEntity] }
         let event: Event?
         struct Event: Decodable {
             let data: Change
@@ -146,11 +311,15 @@ struct HAStream {
             stage = .snapshot
             return .fetch
         case (.snapshot, "result") where frame.id == 2:
-            guard frame.success == true, let entities = frame.result else { throw Failure.subscription }
+            guard frame.success == true else { throw Failure.subscription }
+            let entities = try JSONDecoder().decode(Frame.Snapshot.self, from: data).result
             stage = .active
             var index = [String: HAEntity]()
-            for entity in entities where DeviceKind.allDomains.contains(entity.domain) { index[entity.id] = entity }
+            for entity in entities where entity.domain == "scene" || DeviceKind.allDomains.contains(entity.domain) { index[entity.id] = entity }
             return .snapshot(index)
+        case (.active, "result"):
+            guard let id = frame.id, id > 2, let success = frame.success else { throw Failure.invalid }
+            return .reply(id, success)
         case (.snapshot, "event"): return .ignore
         case (.active, "event") where frame.id == 1:
             guard let change = frame.event?.data,
@@ -172,6 +341,96 @@ final class HomeAssistantStore: ObservableObject {
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     private var connection: Task<Void, Never>?
     private var generation = UUID()
+
+    private var liveSocket: URLSessionWebSocketTask?
+    private var connectionID = UUID()
+    private var requestID = 2
+    private var deadline: Task<Void, Never>?
+    private var awaitingReplies = Set<Int>()
+    @Published private(set) var pending: LightBatch?
+    @Published private(set) var commandError: (ids: [String], message: String)?
+
+    func lightCommand(for device: Device, percent: Int? = nil, kelvin: Int? = nil) -> LightCommand? {
+        guard live, liveSocket != nil else { return nil }
+        return LightCommand(device: device, entity: states[device.entityID], connection: connectionID, percent: percent, kelvin: kelvin)
+    }
+
+    func roomCommand(_ devices: [Device], turnOn: Bool) -> LightCommand? {
+        guard live, liveSocket != nil else { return nil }
+        return LightCommand(devices: devices, states: states, connection: connectionID, turnOn: turnOn)
+    }
+
+    func sendConfirmed(_ command: LightCommand, for device: Device) {
+        send(command, current: lightCommand(for: device, percent: command.percent, kelvin: command.kelvin))
+    }
+
+    func sendConfirmed(_ command: LightCommand, roomDevices: [Device]) {
+        send(command, current: roomCommand(roomDevices, turnOn: command.turnOn))
+    }
+
+    func sceneCommands(_ scene: LightingScene, devices: [Device]) -> [LightCommand] {
+        guard live, liveSocket != nil else { return [] }
+        return scene.commands(devices: devices, states: states, connection: connectionID)
+    }
+
+    func sendConfirmed(_ commands: [LightCommand], scene: LightingScene, devices: [Device]) {
+        sendBatch(commands, current: sceneCommands(scene, devices: devices))
+    }
+
+    private func send(_ command: LightCommand, current: LightCommand?) {
+        sendBatch([command], current: current.map { [$0] } ?? [])
+    }
+
+    private func sendBatch(_ commands: [LightCommand], current: [LightCommand]) {
+        guard !commands.isEmpty, pending == nil, let socket = liveSocket else { return }
+        let batch = LightBatch(commands: commands)
+        guard current == commands else {
+            commandError = (batch.ids, "Lights changed. Review the current settings and try again.")
+            return
+        }
+        let firstID = requestID + 1
+        requestID += commands.count
+        let lastID = requestID
+        awaitingReplies = Set(firstID...lastID)
+        commandError = nil
+        pending = batch
+        deadline = Task {
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            guard lastID == requestID else { return }
+            finishCommand("No confirmation. Check the affected lights before trying again.")
+        }
+        Task {
+            for (offset, command) in commands.enumerated() {
+                guard lastID == requestID, pending == batch, liveSocket === socket else { return }
+                do {
+                    try await socket.send(.string(try command.payload(id: firstID + offset)))
+                } catch {
+                    if lastID == requestID { finishCommand("Couldn’t confirm delivery. Check the affected lights.") }
+                    return
+                }
+            }
+        }
+    }
+
+    // The state events can arrive before or after their service replies.
+    private func checkCommand() {
+        guard let pending, awaitingReplies.isEmpty, pending.commands.allSatisfy({ $0.matches(states) }) else { return }
+        finishCommand(nil)
+    }
+
+    private func finishCommand(_ error: String?) {
+        guard let pending else { return }
+        deadline?.cancel()
+        deadline = nil
+        if let error { commandError = (pending.ids, error) }
+        self.pending = nil
+    }
+
+    private func disconnectControls() {
+        liveSocket = nil
+        connectionID = UUID()
+        finishCommand("Connection lost. Check the affected lights before trying again.")
+    }
 
     var isConnected: Bool { lastFetched != nil }
     var live: Bool { streaming && isConnected }
@@ -195,6 +454,8 @@ final class HomeAssistantStore: ObservableObject {
 
     func stop() {
         generation = UUID()
+        disconnectControls()
+        commandError = nil
         connection?.cancel()
         connection = nil
         streaming = false
@@ -226,6 +487,7 @@ final class HomeAssistantStore: ObservableObject {
                         statusMessage = failure == .credentials ? "Token rejected. Check Settings." : "Live access denied."
                         return
                     }
+                    disconnectControls()
                     if live { delay = 2 }
                     lastFetched = nil
                     states = [:]
@@ -284,14 +546,40 @@ final class HomeAssistantStore: ObservableObject {
                 case .snapshot(let index):
                     states = index
                     lastFetched = Date()
-                    statusMessage = "Live · read only"
+                    liveSocket = socket
+                    statusMessage = "Live · connected"
+                case .reply(let id, let success):
+                    guard pending != nil, awaitingReplies.remove(id) != nil else { continue }
+                    if success {
+                        checkCommand()
+                    } else {
+                        finishCommand("Home Assistant rejected the request. Check light permissions.")
+                    }
                 case .change(let id, let entity):
-                    if let entity, !DeviceKind.allDomains.contains(entity.domain) { continue }
+                    if let entity, entity.domain != "scene", !DeviceKind.allDomains.contains(entity.domain) { continue }
                     if states[id] != entity { states[id] = entity }
+                    if pending?.ids.contains(id) == true { checkCommand() }
                 case .ignore: continue
                 }
             }
         } onCancel: { socket.cancel() }
+    }
+
+    func importScene(_ scene: HAEntity, devices: [Device]) async throws -> LightingScene {
+        guard scene.domain == "scene", states[scene.id] == scene, let id = scene.attributes.configID,
+              !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }),
+              let token = Keychain.loadToken(), let url = Self.endpoint(baseURL, live: false) else {
+            throw SceneImportError.unreadable
+        }
+        let current = generation
+        let endpoint = url.deletingLastPathComponent().appendingPathComponent("config/scene/config").appendingPathComponent(id)
+        var request = URLRequest(url: endpoint, timeoutInterval: 12)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard generation == current, (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw SceneImportError.unreadable
+        }
+        return try LightingScene.imported(data, name: scene.name, devices: devices)
     }
 
     func refresh() async {
@@ -447,5 +735,81 @@ struct EntityPicker: View {
         }
         .padding()
         .frame(width: 340)
+    }
+}
+
+enum SceneImportError: LocalizedError {
+    case unreadable, empty
+    var errorDescription: String? {
+        switch self {
+        case .unreadable: "Couldn’t read that scene. Check Home Assistant scene editing access."
+        case .empty: "No supported lights in this scene are mapped in this project."
+        }
+    }
+}
+
+extension Device {
+    var sceneLight: Bool {
+        [.lamp, .light, .ceilingLight].contains(kind) && hasValidEntityID && domain == "light" && entityID != "light.all"
+    }
+}
+
+extension HAEntity {
+    var sceneValue: SceneLight? {
+        guard !attributes.isGroup, domain == "light", state == "on" || state == "off" else { return nil }
+        guard state == "on" else { return SceneLight(on: false) }
+        let percent = attributes.brightness.map { _ in max(1, Int((power * 100).rounded())) }
+        let color = attributes.colorMode == "color_temp" || attributes.kelvin != nil ? nil : attributes.rgb
+        return SceneLight(percent: percent, kelvin: attributes.kelvin, rgb: color)
+    }
+}
+
+extension LightingScene {
+    static func captured(_ states: [String: HAEntity], name: String, devices: [Device]) throws -> LightingScene {
+        var result = LightingScene(name: name)
+        for device in devices where device.sceneLight {
+            result.lights[device.entityID] = states[device.entityID]?.sceneValue
+        }
+        guard !result.lights.isEmpty else { throw SceneImportError.empty }
+        return result
+    }
+
+    static func imported(_ data: Data, name: String, devices: [Device]) throws -> LightingScene {
+        guard let config = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entities = config["entities"] as? [String: Any] else { throw SceneImportError.unreadable }
+        var index = [String: HAEntity]()
+        for (id, raw) in entities where id.hasPrefix("light.") {
+            let attrs = raw as? [String: Any] ?? [:]
+            guard let state = raw as? String ?? attrs["state"] as? String else { continue }
+            let bytes = try JSONSerialization.data(withJSONObject: attrs)
+            let attributes = try JSONDecoder().decode(HAEntity.Attributes.self, from: bytes)
+            index[id] = HAEntity(entity_id: id, state: state, attributes: attributes)
+        }
+        return try captured(index, name: name, devices: devices)
+    }
+
+    /// Simulate locally, even without a connection. Keep unrelated live readings intact.
+    func preview(devices: [Device], states: [String: HAEntity]?) -> [String: HAEntity] {
+        var result = states ?? [:]
+        for device in devices where device.sceneLight {
+            let id = device.entityID
+            if states != nil && result[id] == nil { continue }
+            var entity = result[id] ?? HAEntity(entity_id: id, state: "on", attributes: .init())
+            if states == nil {
+                entity.attributes.modes = ["rgb", "color_temp"]
+                entity.attributes.minimum = 1000
+                entity.attributes.maximum = 10000
+            }
+            guard LightCommand.eligible(device, entity) != nil, let setting = setting(for: entity) else { continue }
+            entity.state = setting.on ? "on" : "off"
+            if let p = setting.percent { entity.attributes.brightness = Double(p) * 2.55 }
+            if setting.kelvin != nil || setting.rgb != nil {
+                entity.attributes.kelvin = setting.kelvin
+                entity.attributes.rgb = setting.rgb
+                entity.attributes.colorMode = setting.rgb == nil ? "color_temp" : "rgb"
+            }
+            result[id] = entity
+        }
+        return result
     }
 }

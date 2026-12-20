@@ -46,7 +46,7 @@ final class PlanCanvasView: NSView {
         case furniture(UUID, grabOffset: Point2)
         case device(UUID)
         case room(UUID, grabOffset: Point2)
-        case wall(UUID, lastWorld: Point2)
+        case wall(UUID, startWorld: Point2)
         case corner(roomID: UUID, at: Point2)
         /// Dragging the round handle on the middle of a curved wall, which changes how much it curves.
         case bend(UUID)
@@ -946,7 +946,7 @@ final class PlanCanvasView: NSView {
         }
         // 5. Walls.
         if let hit = wall(at: world, tolerance: reach) {
-            model.select(.wall(hit.wall.id)); model.beginDrag(); drag = .wall(hit.wall.id, lastWorld: world)
+            model.select(.wall(hit.wall.id)); model.beginDrag(); drag = .wall(hit.wall.id, startWorld: world)
             return
         }
         // 5b. A zone on the floor: select it, and drag to slide it. (Shift is left to the selection box.)
@@ -1017,13 +1017,9 @@ final class PlanCanvasView: NSView {
                 p.carryClosets(ofRoom: id, movedFrom: before)      // a room's closets move with it
             }
 
-        case .wall(let id, let last):
-            model.drag { p in
-                guard let loc = p.wallLocation(id) else { return }
-                let room = p.floors[loc.path.floor].rooms[loc.path.room]
-                p.moveWall(id, by: (world - last).rotated(by: -room.rotation), includeNeighbors: !event.modifierFlags.contains(.option))
-            }
-            drag = .wall(id, lastWorld: world)
+        case .wall(let id, let start):
+            // Round the full displacement so slow sub-grid motion isn't lost.
+            model.dragWall(id, from: start, to: world, free: event.modifierFlags.contains(.option), snap: snap)
 
         case .bend(let id):
             model.drag { p in
@@ -1154,6 +1150,7 @@ final class PlanCanvasView: NSView {
             if didMove { model.drag { $0.alignOpenings(inRoom: id) } }
             model.endDrag("Move Room")
         case .wall: model.endDrag("Move Wall")
+        case .bend: model.endDrag("Curve Wall")
         case .corner: model.endDrag("Move Corner")
         case .opening: model.endDrag("Move Opening")
         case .group(_, _, let items):
@@ -1337,6 +1334,12 @@ final class PlanCanvasView: NSView {
     // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, drag != nil {
+            model.cancelDrag()
+            drag = nil
+            needsDisplay = true
+            return
+        }
         if case .addFurniture = model.tool, event.charactersIgnoringModifiers?.lowercased() == "r",
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             model.placementRotation = (model.placementRotation + .pi/2).truncatingRemainder(dividingBy: 2 * .pi)

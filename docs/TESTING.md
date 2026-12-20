@@ -262,3 +262,121 @@ a change using a dummy token. A real installation still needs a manual check. En
 in Devices, change a light from Home Assistant, disconnect the network and reconnect. Check
 that the preview clears readings while offline, recovers current states, and stops updating
 when Live is disabled. Confirm that selecting and moving markers never operates devices.
+
+### Confirmed light controls
+
+The canvas suite checks light command targets, unsupported device kinds, unavailable states,
+and decoding service replies. A temporary loopback server verified both reply/event orders,
+duplicate and stale action suppression, rejection, timeout and stopping Live. No real devices
+were operated. For a manual check, use a test light in 3D or Split, select its reading, cancel
+the confirmation, and verify the state stays unchanged. Confirm an action on that test light
+and check that the inspector and scene agree with Home Assistant. Try disabling Live while
+a confirmation is open and verify that no pending action carries over after reconnect.
+
+Brightness and room tests cover capability and range checks, combined settings, white
+temperature in SceneKit, deduplicated targets, reported groups and partial updates. A
+temporary loopback server confirmed combined settings and room service payloads, rejection
+of a changed target list, and waiting for the last state update. For a manual test, use a
+room with two test lamps. Check slider edits and cancellation send nothing. Confirm the
+settings on one lamp, then switch both off from the room and compare the reported states.
+
+### Built-in lighting scenes
+
+Offscreen tests cover Movie Night, Relax and All Off, duplicate mappings, unavailable
+lights, grouping by supported settings, temperature bounds and unchanged targets. Temporary
+loopback checks exercised mixed dimming capabilities, out-of-order service replies, stale
+target lists, rejection, late replies and partial state updates. For a manual check, use
+test lamps in two rooms. Confirm the selected scope and listed IDs before applying, verify
+Cancel sends nothing, and check that a room scene leaves the other room alone. Change a
+target from Home Assistant during review and verify Mapper requires a refresh.
+
+### Scene Manager
+
+Package tests cover older projects, removal of all presets, renamed presets, colors and
+pinned scenes across project save/load. Canvas checks exercise Undo, local preview isolation,
+RGB payloads and mixed on/off targets. Offscreen AppKit snapshots covered the narrow
+sidebar and editor in Dark appearance using the sample house. A temporary loopback HTTP
+server verified a GET for a scene configuration, mapping only the matching light. The
+WebSocket checks used simulated lights. No real Home Assistant account or devices were used.
+
+For manual coverage, edit a preset, duplicate it, pin it, close and reopen the project,
+and preview it from 3D. Try a scene spanning two floors. Verify the review lists all
+affected lights before applying. Check permissions on an installation that exposes editable
+scenes and compare captured colors against physical bulbs.
+
+### Mapper Scan library and dashboard
+
+All three ScanFlowUITests passed on the iPhone Air simulator with iOS 27. The tests
+use simulated rooms and exercise 2D/3D review, the dashboard view switch, reset and
+expand controls, room alignment, and opening Send to Mac. The inspector test chooses
+Overhead, Opposite and Dusk, captures the result and resets the camera. The device
+test cancels a draft, places two lamps from the palette, undoes both, and saves a switch. It finds the switch by name, cancels a
+3D edit, toggles the markers, taps the switch in 3D and 2D, saves a change to Lamp,
+and previews a move. It checks cancellation and saves a new position, then relaunches
+the app, verifies the updated name and opens the existing marker at the new position.
+The test report includes screenshots. A Mac transfer and live Home Assistant were not
+configured for this run.
+
+A fourth test, testRotatingTheIPadKeepsTheModelAngle, runs only on an iPad simulator and is
+skipped on iPhone, which is portrait only. It passed on the iPad (A16) simulator. It orbits
+the model, pinches to zoom in, turns the iPad to landscape and back, and saves a screenshot
+at each step. The screenshots were compared by eye: the angle and zoom held, and the two
+portrait pictures matched. The test itself only checks that the view width changed and
+returned. Panning before rotating was not tried.
+
+The three iPhone tests also passed with Reduce Motion switched on in the simulator. With
+the accessibility-large text size, the viewer buttons show icons only and fit on one row.
+At that size the first test fails one check, because the larger text pushes the room rows
+below the bottom of the house screen where the test does not scroll. No simulator smaller
+than iPhone Air was available.
+
+On a LiDAR iPhone, check camera guidance, expanding the live plan, recent device choices
+and Undo mark. Check room picking in both dashboard modes with a real multi-room scan,
+including aligned rooms. With three rooms, choose Dusk, hide furniture and select a
+device. Step forward and backward through all rooms in 3D, then in the plan. Check
+the order against the room menu, including wraparound. The selection should clear,
+the settings should persist and Find device should list only the current room's
+markers. Check that Show all restores the whole house and that Reduce Motion
+disables the room fade. Try Opposite and Reset in quick succession, including after
+panning and zooming. Check that the camera turns around the house with a level
+horizon, a drag interrupts the turn, and Reduce Motion makes angle changes instant.
+Save a custom angle with the star, quit and reopen the app, and restore the angle
+from the same room. Check that a different room and the whole house each have
+their own favorite. Replace one and remove it without affecting the others.
+Enter Full screen with a device selected. Verify that the markers and card disappear,
+the model fills the display, and the exit control clears the camera cutout. Orbit,
+zoom and pan. Exit and check the camera, selected device, lighting and room focus.
+Orbit through a full turn and check that shared walls lower
+on both sides together. Hide furniture while zoomed in, then try all three lighting
+options and check that the camera stays put. Check thumbnail scrolling with a larger library and Dark Mode.
+
+### Guided review, rescans and placement
+
+- Run `ScanFlowUITests/testReviewReplacementAndSuggestAlignment` on iPhone and iPad.
+  The simulated rescan deliberately marks one object as uncertain. Open its close-up,
+  return, replace, add a second room and apply a suggestion.
+- On LiDAR hardware, capture two rooms continuously. Mark a device and link it.
+  Start a rescan from a different heading and cancel it. Verify the original
+  room is unchanged. Repeat, rotate the new plan to match, replace, reopen and
+  check the room order, marker location, link, height and adjoining room.
+- Send the replacement to a Mac project with edited walls and devices. Verify that
+  unchanged markers keep Mac edits and newly detected furniture is opt-in.
+- In a rectangular Mac room try a rotated chair near a doorway, enter a wall gap,
+  move flush, undo and redo. Drag a wall slowly with and without Option, then
+  cancel with Escape. Check that the previous undo action is still available.
+
+### Mac cleanup, dashboard designer and measurement report
+
+- Run the package tests. `HouseDesignTests` covers cleanup, locked walls,
+  nearby and distant rooms, style persistence, YAML output and guarded actions.
+  `MeasurementReportTests` checks empty houses and pagination across floors.
+  Set `MAPPER_REPORT_SAMPLE=/tmp/MapperMeasurements.pdf` to retain a PDF and
+  its dashboard test fixtures for inspection.
+- On a copy of an uneven scan, toggle each cleanup option, compare Before and
+  After, cancel and check the original. Apply and undo once. Check room positions
+  and doors against neighbors and verify the other floors stay untouched.
+- In Dashboard, design one marker, switch views, reopen the project and export.
+  Check the icon, background, label, tap action and unavailable badge in the
+  offline preview. Use simulation for all clicks.
+- Export the sample house report. Check floor totals, shared doors, printed
+  room dimensions and continuation pages. Repeat with metric units.

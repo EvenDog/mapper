@@ -75,6 +75,14 @@ struct ContentView: View {
         }
         .onChange(of: undoManager) { _, new in model.undoManager = new }
         // Selecting something swaps the house settings for that thing's properties.
+        .sheet(item: $model.reviewScene) { scene in
+            LightingScenesView(model: model, document: document, initialScene: scene)
+        }
+        .onChange(of: document.project.lightingScenes) { _, _ in
+            if let preview = model.previewScene, !document.project.sceneList.contains(preview) {
+                model.previewScene = nil
+            }
+        }
         .onChange(of: model.selected) { _, selected in
             if !selected.isEmpty { showHouseSettings = false }
         }
@@ -82,7 +90,7 @@ struct ContentView: View {
             if tool != .select { group = DockGroup(tool: tool) }
         }
         .onChange(of: model.sidebarTab) { _, tab in
-            if tab == .library || tab == .devices { group = nil }
+            if tab == .library || tab == .devices || tab == .scenes { group = nil }
         }
         .onChange(of: model.mode) { _, mode in
             if !mode.showsPlan { group = nil; model.tool = .select }
@@ -101,6 +109,7 @@ struct ContentView: View {
             }
         }
         .sheet(item: $model.scanReview) { ScanReviewSheet(model: model, review: $0) }
+        .sheet(isPresented: $model.showCleanup) { HouseCleanupSheet(model: model) }
         .sheet(isPresented: $model.showPlanExport) { ExportPlanView(model: model, document: document) }
         .alert(item: $model.alert) { info in
             Alert(title: Text(info.title), message: Text(info.message), dismissButton: .default(Text("OK")))
@@ -377,12 +386,14 @@ struct ContentView: View {
             Button { model.undoManager?.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(!(model.undoManager?.canRedo ?? false)).help("Redo (⇧⌘Z)")
             Menu {
+                Button("Measurement Report PDF…") { model.exportMeasurements() }
                 Button("Plan as PDF or PNG…") { model.showPlanExport = true }
                 Button("Home Assistant Dashboard…") { model.exportDashboard(views: nil) }
             } label: { Label("Export", systemImage: "square.and.arrow.up") }
-            .help("Export plan or dashboard")
+            .help("Export a plan, measurement report or dashboard")
             Menu {
                 ArrangeMenuItems(model: model)
+                Button("Clean Up Floor…") { model.showCleanup = true }
                 Section("Import and Export") {
                     Button("Import Scan… (⇧⌘I)") { model.importScanFromPanel() }
                     Button("Export Home Assistant Dashboard… (⇧⌘E)") { model.exportDashboard(views: nil) }

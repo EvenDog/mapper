@@ -7,13 +7,14 @@ import MapperCore
 import SwiftUI
 
 enum WorkspaceTab: String, CaseIterable {
-    case house = "House", library = "Library", devices = "Devices", layers = "Layers"
+    case house = "House", library = "Library", devices = "Devices", scenes = "Scenes", layers = "Layers"
 
     var icon: String {
         switch self {
         case .house: "house"
         case .library: "folder"
         case .devices: "powerplug"
+        case .scenes: "film.stack"
         case .layers: "square.3.layers.3d"
         }
     }
@@ -64,6 +65,7 @@ struct SidebarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var houseSearch = ""
     @State private var deviceSearch = ""
+    @State private var sceneSearch = ""
     @State private var layerSearch = ""
     @State private var needsID = false
     @State private var openRooms: Set<UUID> = []
@@ -79,6 +81,7 @@ struct SidebarView: View {
                 case .house: search("Search house", $houseSearch)
                 case .devices: search("Search devices", $deviceSearch)
                 case .library: search("Search furniture", $model.libraryFilter.search)
+                case .scenes: search("Search scenes", $sceneSearch)
                 case .layers: search("Search layers", $layerSearch)
                 }
                 HStack(spacing: 2) {
@@ -104,6 +107,7 @@ struct SidebarView: View {
             case .house: house
             case .library: FurnitureGallery(model: model, document: document)
             case .devices: devices
+            case .scenes: SceneManager(model: model, document: document, search: sceneSearch)
             case .layers: layers
             }
         }

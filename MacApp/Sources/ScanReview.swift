@@ -91,9 +91,28 @@ struct ScanReview: Identifiable {
         for scan in bundle.rooms {
             guard let existing = project.allRooms.first(where: { $0.scanRoomID == scan.id }),
                   let prior = previous?.rooms.first(where: { $0.id == scan.id }) else { continue }
-            var info = ScanImportReport()
-            let old = ScanImporter.room(from: prior, report: &info)
-            let new = ScanImporter.room(from: scan, report: &info)
+            // Compare both captures in the axes of the original Mac room.
+            func localCapture(_ source: ScanRoom) -> Room {
+                var info = ScanImportReport()
+                var value = ScanImporter.room(from: source, report: &info)
+                let angle = (source.captureHeading ?? 0) - (existing.importedCaptureHeading ?? 0)
+                guard angle != 0 else { return value }
+                for i in value.walls.indices {
+                    value.walls[i].start = value.walls[i].start.rotated(by: angle)
+                    value.walls[i].end = value.walls[i].end.rotated(by: angle)
+                }
+                for i in value.furniture.indices {
+                    value.furniture[i].position = value.furniture[i].position.rotated(by: angle)
+                    value.furniture[i].rotation += angle
+                }
+                return value
+            }
+            let old = localCapture(prior)
+            let new = localCapture(scan)
+            let replacement = scan.captureHeading != nil && scan.surfaces != prior.surfaces
+            if replacement {
+                notes.append("Rescan of \(existing.name) · Check new furniture against existing pieces before adding it.")
+            }
             if scan.surfaces != prior.surfaces {
                 notes.append("\(existing.name) has revised surfaces. Check the outline and door positions. Existing walls and finishes are retained.")
                 if let before = old.rectangularSpans, let after = new.rectangularSpans, existing.rectangularSpans != nil,
@@ -127,7 +146,7 @@ struct ScanReview: Identifiable {
                         }
                     })
                 } else if before == nil && !project.allRooms.contains(where: { $0.furniture.contains { $0.scanObjectID == item.scanObjectID } }) {
-                    changes.append(Change(id: item.id, title: "Add \(item.name) · \(existing.name)", preferred: true) {
+                    changes.append(Change(id: item.id, title: "Add \(item.name) · \(existing.name)", preferred: !replacement) {
                         $0.addFurniture(item, toRoom: existing.id)
                     })
                 }
@@ -465,5 +484,79 @@ struct ScanReviewSheet: View {
                 }
             }
         }
+    }
+}
+
+struct HouseCleanupSheet: View {
+    @ObservedObject var model: EditorModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var options = CleanupOptions()
+    @State private var before = false
+
+    var body: some View {
+        let source = model.project
+        let index = model.floorIndex
+        let preview = source.cleanupPreview(floor: index, options: options)
+        let shown = before ? source : preview.project
+        let scope = source.scope(forFloor: index)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Clean Up Floor · \(source.floors[index].name)").font(.title2.bold())
+            HStack(alignment: .top, spacing: 20) {
+                VStack {
+                    Picker("Compare", selection: $before) {
+                        Text("Before").tag(true)
+                        Text("After").tag(false)
+                    }.labelsHidden().pickerStyle(.segmented)
+                    Canvas { context, size in
+                        guard let box = source.bounds(of: scope)?.bounds else { return }
+                        let scale = min(size.width / (box.width + 1), size.height / (box.height + 1))
+                        let t = PlanTransform(scale: scale, offset: CGPoint(x: size.width/2-box.center.x*scale,
+                                                                          y: size.height/2-box.center.y*scale))
+                        var plan = PlanOptions()
+                        plan.scope = scope
+                        plan.units = shown.units
+                        plan.showDevices = false
+                        plan.showGrid = false
+                        plan.showFurniture = false
+                        plan.showZones = false
+                        plan.selection = preview.highlights
+                        context.withCGContext { cg in
+                            PlanRenderer(project: shown).draw(in: cg, transform: t, options: plan,
+                                                              visible: CGRect(origin: .zero, size: size))
+                        }
+                    }.background(.white).clipShape(RoundedRectangle(cornerRadius: 12))
+                    Text("Blue outlines mark rooms that would change.").font(.caption)
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("Merge duplicate walls and openings", isOn: $options.duplicates)
+                        Toggle("Join corners under 6 cm apart", isOn: $options.gaps)
+                        Toggle("Straighten near-square outlines", isOn: $options.straighten)
+                        Toggle("Align nearby rooms", isOn: $options.align)
+                        Divider()
+                        Text(preview.changes.isEmpty ? "No changes to apply" : "Proposed changes").font(.headline)
+                        ForEach(preview.changes.indices, id: \.self) { Text(preview.changes[$0]) }
+                        if !preview.protectedRooms.isEmpty {
+                            Divider()
+                            Text("Left unchanged").font(.headline)
+                            Text(preview.protectedRooms.joined(separator: ", "))
+                            Text("Protected geometry, closets, linked openings and unresolved outlines need manual review.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(width: 278)
+            }
+            HStack {
+                Text("One Undo restores the original floor.").foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply Cleanup") {
+                    model.edit("Clean Up Floor") { $0.floors[index] = preview.project.floors[index] }
+                    if case .wall(let id) = model.selection, model.project.wall(id) == nil { model.select(nil) }
+                    if case .opening(let id) = model.selection, model.project.opening(id) == nil { model.select(nil) }
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(preview.changes.isEmpty)
+            }
+        }.padding(20).frame(width: 900, height: 590)
     }
 }

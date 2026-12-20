@@ -14,6 +14,10 @@ final class ScanFlowUITests: XCTestCase {
 
     /// Saves a screenshot when the SCREENSHOT_DIR environment variable is set (handy for a visual check).
     private func snap(_ name: String) {
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
         guard let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"] else { return }
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
     }
@@ -24,6 +28,50 @@ final class ScanFlowUITests: XCTestCase {
         app.buttons["Manage \(name)"].tap()
         app.buttons["Delete"].tap()
         app.alerts.buttons["Delete House"].tap()
+    }
+
+    @MainActor
+    func testReviewReplacementAndSuggestAlignment() throws {
+        let app = XCUIApplication()
+        app.launch()
+        func tapButton(_ title: String) {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.waitForExistence(timeout: 6))
+            button.tap()
+        }
+        tapButton("New House Scan")
+        let name = "Review " + UUID().uuidString.prefix(6)
+        app.alerts.textFields.firstMatch.typeText(name)
+        app.alerts.buttons["Create"].tap()
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 5))
+        tapButton("Add Simulated Room")
+        tapButton("Save & Finish")
+        let room = app.buttons["Simulated Room 1"]
+        XCTAssertTrue(room.waitForExistence(timeout: 5))
+        room.press(forDuration: 1)
+        tapButton("Simulate Rescan")
+        XCTAssertTrue(app.buttons["Replace Room"].waitForExistence(timeout: 5))
+        app.swipeUp()
+        let issue = app.descendants(matching: .any)["ScanIssue-0"].firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout: 5))
+        issue.tap()
+        XCTAssertTrue(app.staticTexts["If the capture looks wrong, rescan before leaving the room."].waitForExistence(timeout: 5))
+        tapButton("Back to Review")
+        tapButton("Replace Room")
+        XCTAssertTrue(room.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 5))
+        tapButton("Add Simulated Room")
+        tapButton("Save & Finish")
+        XCTAssertTrue(app.buttons["Simulated Room 2"].waitForExistence(timeout: 5))
+        tapButton("Line Up Rooms")
+        XCTAssertTrue(app.navigationBars["Line Up Rooms"].waitForExistence(timeout: 5))
+        tapButton("Suggest Alignment")
+        tapButton("Apply Alignment")
+        XCTAssertTrue(app.buttons["Suggest Alignment"].exists)
+        app.navigationBars["Line Up Rooms"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 5))
+        app.navigationBars[name].buttons.firstMatch.tap()
+        deleteHouse(name, in: app)
     }
 
     @MainActor
@@ -40,9 +88,10 @@ final class ScanFlowUITests: XCTestCase {
         app.buttons["New House Scan"].tap()
         let nameField = app.alerts.textFields.firstMatch
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        nameField.typeText("UI Test House")
+        let houseName = "Test House " + UUID().uuidString.prefix(6)
+        nameField.typeText(houseName)
         app.alerts.buttons["Create"].tap()
-        XCTAssertTrue(app.navigationBars["UI Test House"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[houseName].waitForExistence(timeout: 5))
 
         // Add two rooms (simulated).
         let add = app.buttons["Add Simulated Room"]
@@ -51,12 +100,28 @@ final class ScanFlowUITests: XCTestCase {
             add.tap()
             XCTAssertTrue(app.navigationBars["Review Room"].waitForExistence(timeout: 5))
             if i == 1 {
+                let review3D = app.segmentedControls.buttons["3D"]
+                review3D.tap()
+                XCTAssertTrue(review3D.isSelected)
+                app.segmentedControls.buttons["Plan"].tap()
                 app.descendants(matching: .any)["ReviewInspector"].firstMatch.tap()
                 let model = app.segmentedControls.buttons["3D Model"]
                 XCTAssertTrue(model.waitForExistence(timeout: 5))
                 model.tap()
                 XCTAssertTrue(model.isSelected)
+                app.buttons["Overhead"].tap()
+                app.buttons["Opposite"].tap()
+                app.buttons["Preview lighting"].tap()
+                app.buttons["Dusk"].tap()
+                snap("ios-3d-dusk")
                 app.buttons["Reset view"].tap()
+                app.buttons["Opposite"].tap()
+                let preview = app.descendants(matching: .any)["House model"].firstMatch
+                preview.swipeLeft()
+                app.buttons["Reset view"].tap()
+                app.buttons["Preview lighting"].tap()
+                app.buttons["Daylight"].tap()
+                snap("ios-orbit-reset")
                 app.segmentedControls.buttons["2D Plan"].tap()
                 app.navigationBars.buttons.firstMatch.tap()
             }
@@ -65,6 +130,72 @@ final class ScanFlowUITests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["4 walls, 3 objects"].firstMatch.exists)
         snap("ios-2-house")
+        XCTAssertTrue(app.segmentedControls.buttons["3D Model"].isSelected)
+        app.buttons["Reset house view"].tap()
+        app.segmentedControls.buttons["2D Plan"].tap()
+        XCTAssertTrue(app.segmentedControls.buttons["2D Plan"].isSelected)
+        app.buttons["Explore in 2D and 3D"].tap()
+        XCTAssertTrue(app.buttons["Reset view"].waitForExistence(timeout: 5))
+        app.buttons["FocusPicker"].tap()
+        app.buttons["Simulated Room 2"].tap()
+        XCTAssertTrue(app.buttons["Show all"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["3D Model"].tap()
+        XCTAssertTrue(app.buttons["Show all"].exists)
+        let roomPicker = app.buttons["FocusPicker"]
+        XCTAssertEqual(roomPicker.label, "Simulated Room 2")
+        app.buttons["Preview lighting"].tap()
+        app.buttons["Dusk"].tap()
+        app.buttons["Next room"].tap()
+        XCTAssertEqual(roomPicker.label, "Simulated Room 1")
+        snap("ios-room-focus")
+        let modelView = app.descendants(matching: .any)["House model"].firstMatch
+        let normalHeight = modelView.frame.height
+        app.buttons["Full screen"].tap()
+        let exitFullScreen = app.buttons["Exit full screen"]
+        XCTAssertTrue(exitFullScreen.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Reset view"].exists)
+        XCTAssertFalse(roomPicker.exists)
+        XCTAssertGreaterThan(modelView.frame.height, normalHeight)
+        snap("ios-full-screen")
+        modelView.swipeLeft()
+        exitFullScreen.tap()
+        XCTAssertTrue(roomPicker.waitForExistence(timeout: 5))
+        XCTAssertEqual(roomPicker.label, "Simulated Room 1")
+        snap("ios-after-full-screen")
+        app.buttons["Overhead"].tap()
+        app.buttons["Favorite angle"].tap()
+        app.buttons["Save current angle"].tap()
+        app.buttons["Reset view"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Explore in 2D and 3D"].tap()
+        app.buttons["FocusPicker"].tap()
+        app.buttons["Simulated Room 1"].tap()
+        app.segmentedControls.buttons["3D Model"].tap()
+        app.buttons["Favorite angle"].tap()
+        app.buttons["Go to favorite"].tap()
+        XCTAssertTrue(app.buttons["Reset view"].waitForExistence(timeout: 5))
+        snap("ios-favorite-angle")
+        app.buttons["Next room"].tap()
+        app.buttons["Favorite angle"].tap()
+        XCTAssertFalse(app.buttons["Go to favorite"].exists)
+        app.buttons["Save current angle"].tap()
+        app.buttons["Previous room"].tap()
+        app.buttons["Favorite angle"].tap()
+        app.buttons["Remove favorite"].tap()
+        app.buttons["Remove"].tap()
+        app.buttons["Reset view"].tap()
+        app.segmentedControls.buttons["2D Plan"].tap()
+        app.buttons["Previous room"].tap()
+        XCTAssertEqual(roomPicker.label, "Simulated Room 2")
+        app.segmentedControls.buttons["3D Model"].tap()
+        app.buttons["Show all"].tap()
+        XCTAssertTrue(app.staticTexts["Tap a room to focus"].waitForExistence(timeout: 5))
+        let wholeModel = app.descendants(matching: .any)["House model"].firstMatch
+        XCTAssertTrue(wholeModel.waitForExistence(timeout: 5))
+        wholeModel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Show all"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[houseName].waitForExistence(timeout: 5))
 
         // Rename the first room.
         app.buttons["Rename"].firstMatch.tap()
@@ -89,7 +220,7 @@ final class ScanFlowUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         // After placing the room by hand the hint goes away, and sharing is offered.
-        XCTAssertTrue(app.navigationBars["UI Test House"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[houseName].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'separate sessions'")).firstMatch.exists)
         app.swipeUp()
         XCTAssertTrue(app.buttons["Share Scan File (.mapperscan)"].waitForExistence(timeout: 5))
@@ -97,9 +228,10 @@ final class ScanFlowUITests: XCTestCase {
 
         // Clean up so the test can run again from a blank slate.
         app.navigationBars.buttons.firstMatch.tap()
-        let row = app.staticTexts["UI Test House"]
+        let row = app.staticTexts[houseName]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        deleteHouse("UI Test House", in: app)
+        snap("ios-library")
+        deleteHouse(houseName, in: app)
         XCTAssertFalse(row.waitForExistence(timeout: 2))
     }
 
@@ -176,6 +308,27 @@ final class ScanFlowUITests: XCTestCase {
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         plan.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap()
 
+        XCTAssertTrue(app.navigationBars["Device"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["Tap the plan to add your first device."].waitForExistence(timeout: 5))
+        app.buttons["All device types"].tap()
+        XCTAssertTrue(app.buttons["Lamp"].waitForExistence(timeout: 5))
+        snap("ios-device-palette")
+        app.buttons["Lamp"].tap()
+        let finish = app.buttons["Finish placing"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 5))
+        for x in [0.33, 0.67] {
+            plan.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+        }
+        finish.tap()
+        let lamp = app.staticTexts["Simulated Room 1 Lamp"].firstMatch
+        XCTAssertTrue(lamp.waitForExistence(timeout: 5))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(lamp.exists)
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(lamp.waitForNonExistence(timeout: 5))
+        plan.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap()
+
         // The new device's sheet opens by itself. Make it a switch; the automatic name follows.
         XCTAssertTrue(app.navigationBars["Device"].waitForExistence(timeout: 5))
         app.buttons["DeviceKind"].tap()             // opens the drop-down list of kinds
@@ -217,10 +370,116 @@ final class ScanFlowUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["4 walls, 3 objects, 1 device"].waitForExistence(timeout: 5))
 
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Explore in 2D and 3D"].tap()
+        app.buttons["Find device"].tap()
+        app.buttons[expectedName].tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForExistence(timeout: 5))
+        snap("ios-3d-device")
+        app.buttons["Full screen"].tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForNonExistence(timeout: 5))
+        app.buttons["Exit full screen"].tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForExistence(timeout: 5))
+        app.buttons["Move device"].tap()
+        let movePlan = app.descendants(matching: .any)["MovePlan"].firstMatch
+        XCTAssertTrue(movePlan.waitForExistence(timeout: 5))
+        movePlan.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.50)).tap()
+        XCTAssertTrue(app.buttons["Save Move"].isEnabled)
+        app.buttons["Cancel"].tap()
+        app.buttons["Edit device"].tap()
+        app.buttons["DeviceKind"].tap()
+        app.buttons["Lamp"].tap()
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts[expectedName].waitForExistence(timeout: 5))
+        app.buttons["Find device"].tap()
+        app.buttons["Show markers"].tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForNonExistence(timeout: 5))
+        app.buttons["Find device"].tap()
+        app.buttons["Show markers"].tap()
+        let viewer = app.descendants(matching: .any)["House model"].firstMatch
+        viewer.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.46)).tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["2D Plan"].tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].exists)
+        app.buttons["Dismiss device"].tap()
+        let inspector = app.descendants(matching: .any)["InspectorPlan"].firstMatch
+        inspector.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.47)).tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForExistence(timeout: 5))
+        app.buttons["Edit device"].tap()
+        app.buttons["DeviceKind"].tap()
+        app.buttons["Lamp"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        let savedName = expectedName == "Desk Plug" ? expectedName : "Simulated Room 1 Lamp"
+        XCTAssertTrue(app.staticTexts[savedName].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["3D Model"].tap()
+        XCTAssertTrue(app.staticTexts[savedName].exists)
+        app.buttons["Move device"].tap()
+        XCTAssertTrue(movePlan.waitForExistence(timeout: 5))
+        movePlan.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.5)).tap()
+        snap("ios-move-device")
+        app.buttons["Save Move"].tap()
+        XCTAssertTrue(app.buttons["Dismiss device"].waitForExistence(timeout: 5))
+        app.terminate()
+        app.launch()
         let house = app.staticTexts["Device Test House"]
+        XCTAssertTrue(house.waitForExistence(timeout: 10))
+        house.tap()
+        app.buttons["Devices in Simulated Room 1"].tap()
+        XCTAssertTrue(app.staticTexts[savedName].waitForExistence(timeout: 5))
+        plan.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Delete Device"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(house.waitForExistence(timeout: 5))
         deleteHouse("Device Test House", in: app)
         XCTAssertFalse(house.waitForExistence(timeout: 2))
+    }
+
+    /// Turns an iPad on its side while the 3D model is orbited away from the starting view, and
+    /// saves a screenshot at each step. The angle and zoom the user chose should survive both turns.
+    /// The iPhone app is portrait only, so this is skipped there.
+    @MainActor
+    func testRotatingTheIPadKeepsTheModelAngle() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only the iPad app rotates")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["New House Scan"].tap()
+        let nameField = app.alerts.textFields.firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.typeText("Rotation Test House")
+        app.alerts.buttons["Create"].tap()
+        let add = app.buttons["Add Simulated Room"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        for i in 1...2 {
+            add.tap()
+            XCTAssertTrue(app.navigationBars["Review Room"].waitForExistence(timeout: 5))
+            app.buttons["Save & Finish"].tap()
+            XCTAssertTrue(app.buttons["Simulated Room \(i)"].waitForExistence(timeout: 5))
+        }
+        app.buttons["Explore in 2D and 3D"].tap()
+        app.segmentedControls.buttons["3D Model"].tap()
+        let modelView = app.descendants(matching: .any)["House model"].firstMatch
+        XCTAssertTrue(modelView.waitForExistence(timeout: 5))
+        modelView.swipeLeft()
+        sleep(2)        // let the orbit coast to a stop
+        modelView.pinch(withScale: 1.6, velocity: 1)    // zoom in, so the zoom must survive too
+        sleep(1)
+        let portraitWidth = modelView.frame.width
+        snap("ipad-orbit-portrait")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertGreaterThan(modelView.frame.width, portraitWidth)
+        snap("ipad-orbit-landscape")
+
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        XCTAssertEqual(modelView.frame.width, portraitWidth, accuracy: 1)
+        snap("ipad-orbit-portrait-again")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        deleteHouse("Rotation Test House", in: app)
     }
 }

@@ -142,6 +142,15 @@ struct InspectorView: View {
 
     @ViewBuilder private func roomSection(_ room: Room) -> some View {
         let closets = project.closets(of: room.id)
+        if model.mode.showsScene && homeAssistant.live && model.previewScene == nil {
+            let devices = project.devices.filter { project.deviceRoomID($0) == room.id }
+            let available = devices.compactMap { LightCommand.eligible($0, homeAssistant.states[$0.entityID]) }
+            if !available.isEmpty {
+                Section("Live lights · " + room.name) {
+                    RoomLightControls(devices: devices, lights: Set(available)).id(room.id)
+                }
+            }
+        }
         Section(room.isCloset ? "Closet" : "Room") {
             NameField(label: "Name", value: room.name) { name in editRoom(room.id, "Rename Room") { $0.name = name } }
             if let spans = room.rectangularSpans {
@@ -300,7 +309,7 @@ struct InspectorView: View {
                 Label("Shared with \(other.name). Drag to resize both rooms. Option-drag moves this side alone.", systemImage: "link")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Text("Changing the length moves the wall’s end corner; the joining wall follows. Shift-drag a rectangular room’s corner to keep it square.")
+            Text("Drag in measured steps, or hold Option for free movement. Escape cancels a drag. Changing length moves the end corner and joining wall. Shift-drag a rectangular room’s corner to keep it square.")
                 .font(.caption).foregroundStyle(.secondary)
             Button("Add a Corner in the Middle") { model.splitWall(wall.id) }
 Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
@@ -452,6 +461,17 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
         FurniturePanel("Appearance") { FurnitureFinish(model: model, items: [item]) }
         Divider()
         FurniturePanel("Position", expanded: false) {
+            if let near = project.nearestClearWall(for: item.id) {
+                LengthField(label: "Wall gap", metres: near.gap, units: units) { gap in
+                    model.setGap(item.id, wallID: near.wall.id, metres: gap)
+                }
+                HStack {
+                    Text("Nearest clear wall").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Move flush") { model.setGap(item.id, wallID: near.wall.id, metres: 0) }
+                        .disabled(near.gap < 1e-6)
+                }
+            }
             LengthField(label: "X", metres: item.position.x, units: units) { v in model.edit("Move Furniture") { $0.updateFurniture(item.id) { $0.position.x = v } } }
             LengthField(label: "Y", metres: item.position.y, units: units) { v in model.edit("Move Furniture") { $0.updateFurniture(item.id) { $0.position.y = v } } }
             LengthField(label: "Above floor", metres: item.elevation, units: units) { v in model.edit("Raise Furniture") { $0.updateFurniture(item.id) { $0.elevation = max(0, v) } } }
@@ -539,6 +559,9 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                 let status = homeAssistant.status(of: device.entityID)
                 if homeAssistant.live, let entity = homeAssistant.states[device.entityID] {
                     LabeledContent("Live state", value: entity.reading)
+                    if model.mode.showsScene, model.previewScene == nil, let command = homeAssistant.lightCommand(for: device) {
+                        LiveLightControl(device: device, command: command).id(command)
+                    }
                 } else {
                     Label(status.label, systemImage: "circle.fill").foregroundStyle(status.color).font(.callout)
                 }
@@ -825,6 +848,138 @@ private struct MaterialSample: View {
             LinearGradient(colors: [.gray, .white, .gray, .black.opacity(0.7), .gray], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .plastic:
             LinearGradient(colors: [RGBA(hex: 0x8099B1).color, RGBA(hex: 0x47617B).color], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
+
+private struct LightReview: Identifiable {
+    let id = UUID()
+    let command: LightCommand
+}
+
+private struct LightConfirmation: View {
+    @Environment(\.dismiss) private var dismiss
+    let command: LightCommand
+    let apply: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Confirm real lighting change").font(.headline)
+            let adjusting = command.percent != nil || command.kelvin != nil
+            let alreadyOn = adjusting && command.targets.first?.state == "on"
+            if alreadyOn {
+                Text("Home Assistant will apply these settings to the light below.")
+            } else {
+                Text("Home Assistant will turn \(command.turnOn ? "on" : "off") the lights listed below.")
+            }
+            if let percent = command.percent { Text("Brightness  \(percent)%") }
+            if let kelvin = command.kelvin { Text("White temperature  \(kelvin) K") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(command.targets) { light in
+                        VStack(alignment: .leading) {
+                            Text(light.name).fontWeight(.medium)
+                            Text(light.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(height: min(220, CGFloat(command.targets.count) * 52))
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(alreadyOn ? "Apply" : command.title) { dismiss(); apply() }.buttonStyle(.borderedProminent)
+            }
+        }.padding(20).frame(width: 380)
+    }
+}
+
+private struct RoomLightControls: View {
+    @EnvironmentObject private var store: HomeAssistantStore
+    let devices: [Device]
+    let lights: Set<HAEntity>
+    @State private var review: LightReview?
+
+    var body: some View {
+        let on = lights.filter { $0.state == "on" }.count
+        Text("\(on) of \(lights.count) available lights on").font(.callout)
+        HStack {
+            ForEach([true, false], id: \.self) { turnOn in
+                let command = store.roomCommand(devices, turnOn: turnOn)
+                Button(turnOn ? "All On…" : "All Off…") {
+                    if let command { review = LightReview(command: command) }
+                }.disabled(command == nil || store.pending != nil)
+            }
+        }
+        .sheet(item: $review) { item in
+            LightConfirmation(command: item.command) {
+                store.sendConfirmed(item.command, roomDevices: devices)
+            }
+        }
+        LightFeedback(ids: Set(devices.map(\.entityID)))
+    }
+}
+
+private struct LightFeedback: View {
+    @EnvironmentObject private var store: HomeAssistantStore
+    let ids: Set<String>
+    var body: some View {
+        if let pending = store.pending, !ids.isDisjoint(with: pending.ids) {
+            Text("Waiting for Home Assistant…").font(.caption)
+        } else if let error = store.commandError, !ids.isDisjoint(with: error.ids) {
+            Text(error.message).font(.caption).foregroundStyle(.orange)
+        } else {
+            Text("Controls real lights through Home Assistant.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct LiveLightControl: View {
+    @EnvironmentObject private var store: HomeAssistantStore
+    let device: Device
+    let command: LightCommand
+    @State private var review: LightReview?
+    @State private var percent: Int?
+    @State private var kelvin: Int?
+
+    var body: some View {
+        let light = command.targets[0]
+        let info = light.attributes
+        VStack(alignment: .leading, spacing: 8) {
+            Button { review = LightReview(command: command) } label: {
+                Label("\(command.title) Light…", systemImage: "lightbulb").frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent)
+            if info.dimmable {
+                let value = percent ?? info.brightness.map { max(1, Int((min(255, max(0, $0)) / 2.55).rounded())) }
+                LabeledContent("Brightness", value: value.map { "\($0)%" } ?? "Last setting")
+                Slider(value: Binding(get: { Double(value ?? 100) }, set: { percent = Int($0.rounded()) }),
+                       in: 1...100, step: 1).accessibilityLabel("Brightness")
+            }
+            if let range = info.temperatureRange {
+                let value = kelvin ?? info.kelvin.flatMap { range.contains($0) ? $0 : nil }
+                let low = range.lowerBound, high = range.upperBound
+                LabeledContent("White temperature", value: value.map { "\($0) K" } ?? "Unset")
+                Slider(value: Binding(get: { Double(value ?? (low + high) / 2) }, set: { kelvin = Int($0.rounded()) }),
+                       in: Double(low)...Double(high), step: 1).accessibilityLabel("White temperature")
+                HStack { Text("Warm"); Spacer(); Text("Cool") }.font(.caption).foregroundStyle(.secondary)
+            }
+            if percent != nil || kelvin != nil {
+                HStack {
+                    Button(light.state == "on" ? "Apply…" : "Turn On & Apply…") {
+                        if let updated = store.lightCommand(for: device, percent: percent, kelvin: kelvin) {
+                            review = LightReview(command: updated)
+                        }
+                    }
+                    Button("Reset") { percent = nil; kelvin = nil }
+                }
+            }
+            LightFeedback(ids: [device.entityID])
+        }
+        .disabled(store.pending != nil)
+        .sheet(item: $review) { item in
+            LightConfirmation(command: item.command) {
+                store.sendConfirmed(item.command, for: device)
+            }
         }
     }
 }

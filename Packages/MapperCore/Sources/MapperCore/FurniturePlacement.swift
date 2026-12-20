@@ -106,3 +106,44 @@ public extension Room {
         return FurniturePlacement(roomID: id, item: item, wallIDs: snapped, support: support?.name, overlap: collision?.name)
     }
 }
+
+public extension HouseProject {
+    /// Measure to the footprint edge, even when the furniture is rotated.
+    /// Only offer a wall that spans the piece without a conflicting opening.
+    func nearestClearWall(for id: UUID) -> (wall: Wall, gap: Double, normal: Point2)? {
+        guard let loc = furnitureLocation(id) else { return nil }
+        let room = floors[loc.path.floor].rooms[loc.path.room]
+        let item = room.furniture[loc.index]
+        guard room.rectangularSpans != nil else { return nil }
+        var best: (wall: Wall, gap: Double, normal: Point2)?
+        for wall in room.walls where !wall.isOpenEdge && !wall.isCurved {
+            let normal = room.outwardNormal(of: wall)
+            let along = (item.position - wall.start).dot(wall.direction)
+            let radius = item.reach(wall.direction)
+            let gap = (wall.start - item.position).dot(normal) - item.reach(normal)
+            guard gap >= -1e-6, gap < (best?.gap ?? .infinity),
+                  along >= radius - 1e-6, along + radius <= wall.length + 1e-6,
+                  !wall.openings.contains(where: {
+                      abs($0.offset - along) < radius + $0.width / 2 &&
+                      $0.sill < item.elevation + item.size.height && $0.sill + $0.height > item.elevation
+                  }) else { continue }
+            best = (wall, max(0, gap), normal)
+        }
+        return best
+    }
+
+    @discardableResult
+    mutating func setFurnitureGap(_ id: UUID, from wallID: UUID, to metres: Double) -> Bool {
+        guard metres.isFinite, metres >= 0, let loc = furnitureLocation(id),
+              let near = nearestClearWall(for: id), near.wall.id == wallID else { return false }
+        let room = floors[loc.path.floor].rooms[loc.path.room]
+        var item = room.furniture[loc.index]
+        item.position = item.position + near.normal * (near.gap - metres)
+        guard room.walls.allSatisfy({ wall in
+            let n = room.outwardNormal(of: wall)
+            return (wall.start - item.position).dot(n) >= item.reach(n) - 1e-6
+        }), !room.furniture.contains(where: { item.overlaps($0) }) else { return false }
+        updateFurniture(id) { $0.position = item.position }
+        return true
+    }
+}

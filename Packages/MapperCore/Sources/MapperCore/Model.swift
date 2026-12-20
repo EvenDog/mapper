@@ -68,6 +68,7 @@ public struct HouseProject: Codable, Equatable, Sendable {
     public var textures: [TextureAsset] = []
     /// One portable mesh per import, shared by every placement across all floors.
     public var furnitureModels: [FurnitureModel]?
+    public var lightingScenes: [LightingScene]?
 
     public func furnitureModel(_ ref: String?) -> FurnitureModel? {
         guard let ref else { return nil }
@@ -155,6 +156,7 @@ public struct Room: Codable, Equatable, Identifiable, Sendable {
     public var flooring = Flooring()
     /// Which imported scan room this came from (nil for hand-drawn rooms).
     public var scanRoomID: UUID?
+    public var importedCaptureHeading: Double?
     /// Glow areas drawn on this room's floor. Optional so house files saved before zones existed still open;
     /// use `zoneList` to read it as a plain list.
     public var zones: [Zone]?
@@ -878,6 +880,7 @@ public struct SavedView: Codable, Equatable, Identifiable, Sendable {
     public var iconSize: Double = 30
     /// Manual nudges for device controls, keyed by device ID, as a fraction of the image size.
     /// Stored as an OFFSET from the calculated position so they survive re-exporting.
+    public var controlStyles: [UUID: DashboardStyle]?
     public var controlOffsets: [UUID: Point2] = [:]
 
     public init(name: String, scope: ViewScope, mode: ViewMode) {

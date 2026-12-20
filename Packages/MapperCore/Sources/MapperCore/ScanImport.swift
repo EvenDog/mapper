@@ -36,6 +36,8 @@ public struct ScanRoom: Codable, Equatable, Identifiable, Sendable {
     /// the whole room is rotated by `alignRotation` (radians, about its own centre) and then shifted by `alignOffset`.
     public var alignOffset: Point2 = .zero
     public var alignRotation: Double = 0
+    /// Cumulative heading correction across replacement captures, independent of manual placement.
+    public var captureHeading: Double?
     /// True when this room was scanned in the same continuous session as the previous one,
     /// which means RoomPlan already placed it correctly relative to the others.
     public var sharesCoordinatesWithPrevious = false
@@ -196,6 +198,7 @@ public enum ScanImporter {
     public static func room(from scan: ScanRoom, report: inout ScanImportReport, preservingOpeningIDs: Bool = true) -> Room {
         var room = Room(name: scan.name)
         room.scanRoomID = scan.id
+        room.importedCaptureHeading = scan.captureHeading
 
         let wallSurfaces = scan.surfaces.filter { $0.category == .wall }
         let floorY = floorHeight(of: scan)
@@ -433,7 +436,20 @@ public extension HouseProject {
             var unused = ScanImportReport()
             let converted = ScanImporter.devices(from: scanRoom, placedIn: ScanImporter.room(from: scanRoom, report: &unused))
 
-            for (marked, incoming) in zip(scanRoom.devices ?? [], converted) {
+            // Existing Mac rooms retain the local axes of their first import.
+            let heading = (scanRoom.captureHeading ?? 0) - (room.importedCaptureHeading ?? 0)
+            var priorPositions: [UUID: Device] = [:]
+            if let prior = earlierRooms[scanRoom.id], prior.surfaces != scanRoom.surfaces || prior.captureHeading != scanRoom.captureHeading {
+                let previousRoom = ScanImporter.room(from: prior, report: &unused)
+                let priorHeading = (prior.captureHeading ?? 0) - (room.importedCaptureHeading ?? 0)
+                for var device in ScanImporter.devices(from: prior, placedIn: previousRoom, preservingIDs: true) {
+                    device.position = device.position.rotated(by: priorHeading)
+                    priorPositions[device.id] = device
+                }
+            }
+            for (marked, raw) in zip(scanRoom.devices ?? [], converted) {
+                var incoming = raw
+                incoming.position = raw.position.rotated(by: heading)
                 let earlier = earlierDevices[marked.id]
                 // Find the device this one became. Houses saved before devices remembered where they came from
                 // fall back to "same room, same kind, same name".
@@ -456,7 +472,10 @@ public extension HouseProject {
                     if earlier.name != marked.name { devices[index].name = marked.name }
                     if earlier.kind != marked.kind { devices[index].kind = marked.kind }
                     if earlier.entityID != marked.entityID { devices[index].entityID = marked.entityID }
-                    if earlier.position != marked.position {
+                    let moved = priorPositions[marked.id].map {
+                        $0.position.distance(to: incoming.position) > 1e-6 || abs($0.height - incoming.height) > 1e-6
+                    } ?? (earlier.position != marked.position)
+                    if moved {
                         devices[index].position = incoming.position
                         devices[index].height = incoming.height
                         devices[index].roomID = room.id

@@ -145,6 +145,7 @@ private struct RoomCaptureRepresentable: UIViewControllerRepresentable {
 /// The full-screen scanning flow: scan → review & name → save → (scan the next room | finish).
 struct CaptureScreen: View {
     let scanID: UUID
+    var original: ScanRoom? = nil
     /// Called when the user picked "Save & Send to Mac", just before this screen closes.
     var onSaveAndSend: () -> Void = {}
     @EnvironmentObject private var store: ScanStore
@@ -160,6 +161,8 @@ struct CaptureScreen: View {
     @State private var roomsSavedThisSession = 0
     @State private var errorMessage: String?
     /// Devices marked by aiming the phone during the current room's scan.
+    @State private var expandedPlan = false
+    @AppStorage("recentScanDevices") private var recent = ""
     @State private var marked: [ScanDevice] = []
 
     private enum Phase { case scanning, processing, failed, reviewing(ScanRoom, suggestedName: String) }
@@ -180,29 +183,52 @@ struct CaptureScreen: View {
                     .background(.ultraThinMaterial, in: Capsule())
                     .padding(.top, 8)
                 if let live, case .scanning = phase {
-                    HStack {
-                        PlanPreview(project: live.previewProject, showWallLengths: false)
-                            .frame(width: 104, height: 90).clipShape(RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading) {
-                            Text("\(live.surfaces.filter { $0.category == .wall }.count) walls")
-                            Text("\(live.surfaces.filter { $0.category == .door }.count) doors")
-                            Text("\(live.surfaces.filter { $0.category == .window }.count) windows")
-                            if !marked.isEmpty { Text("\(marked.count) \(marked.count == 1 ? "device" : "devices")") }
-                        }.font(.subheadline.monospacedDigit())
-                    }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    Button { expandedPlan.toggle() } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            PlanPreview(project: live.previewProject, showWallLengths: false, showRoomLabels: false)
+                                .frame(width: expandedPlan ? 232 : 126, height: expandedPlan ? 172 : 84)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(alignment: .topTrailing) {
+                                    Image(systemName: expandedPlan ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                        .font(.caption2.bold()).foregroundStyle(.black).padding(5)
+                                        .background(.white.opacity(0.85), in: Circle()).padding(4)
+                                }
+                            HStack(spacing: 9) {
+                                Label("\(live.surfaces.filter { $0.category == .wall }.count)", systemImage: "rectangle.split.3x1")
+                                Label("\(live.surfaces.filter { $0.category == .door }.count)", systemImage: "door.left.hand.open")
+                                Label("\(live.surfaces.filter { $0.category == .window }.count)", systemImage: "window.vertical.open")
+                            }.labelStyle(.titleAndIcon).font(.caption.monospacedDigit())
+                        }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    }.buttonStyle(.plain).accessibilityLabel(expandedPlan ? "Shrink live plan" : "Enlarge live plan")
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
                 }
                 Spacer()
                 if case .processing = phase {
                     ProgressView("Tidying up the scan…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
-                HStack {
+                if case .scanning = phase, !marked.isEmpty {
+                    Button {
+                        if !marked.isEmpty { marked.removeLast(); instruction = "Last device removed" }
+                    } label: {
+                        Label("Undo mark · \(marked.count)", systemImage: "arrow.uturn.backward")
+                            .font(.subheadline.weight(.medium)).padding(10).background(.regularMaterial, in: Capsule())
+                    }.buttonStyle(.plain)
+                }
+                HStack(spacing: 8) {
                     Button("Cancel") { confirmExit = true }
-                        .buttonStyle(.bordered).tint(.white)
+                        .buttonStyle(.borderless).foregroundStyle(.primary)
                     Spacer()
                     if case .scanning = phase {
                         // A Menu is a button that opens a short list; choosing a kind marks whatever the + is aimed at.
                         Menu {
+                            let kinds = recent.split(separator: ",").compactMap { DeviceKind(rawValue: String($0)) }
+                            if !kinds.isEmpty {
+                                Section("Recent") {
+                                    ForEach(kinds, id: \.self) { kind in
+                                        Button { mark(kind) } label: { Label(kind.label, systemImage: kind.sfSymbol) }
+                                    }
+                                }
+                            }
                             // One sub-menu per family of device, so the list stays short enough to use one-handed.
                             ForEach(DeviceGroup.allCases, id: \.self) { group in
                                 Menu(group.rawValue) {
@@ -211,14 +237,16 @@ struct CaptureScreen: View {
                                     }
                                 }
                             }
-                        } label: { Label("Mark Device", systemImage: "lightbulb") }
-                            .buttonStyle(.bordered).tint(.white)
+                        } label: { Label("Mark", systemImage: "lightbulb") }
+                            .accessibilityLabel("Mark Device").buttonStyle(.bordered)
                         Spacer()
                         Button("Finish Room") { phase = .processing; controller.finishRoom() }
                             .buttonStyle(.borderedProminent).controlSize(.large)
                     }
                 }
-                .padding()
+                .font(.subheadline.weight(.semibold)).buttonBorderShape(.capsule)
+                .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 32))
+                .padding(.horizontal, 12).padding(.bottom, 8)
             }
         }
         .navigationBarBackButtonHidden()
@@ -240,7 +268,7 @@ struct CaptureScreen: View {
         }
         .sheet(isPresented: Binding(get: { if case .reviewing = phase { true } else { false } }, set: { _ in })) {
             if case .reviewing(let room, let suggested) = phase {
-                ReviewSheet(room: room, suggestedName: uniqueName(suggested), existingNames: store.scan(scanID)?.rooms.map(\.name) ?? []) { decision in
+                ReviewSheet(room: room, suggestedName: uniqueName(suggested), existingNames: store.scan(scanID)?.rooms.map(\.name) ?? [], original: original) { decision in
                     handle(decision)
                 }
                 .interactiveDismissDisabled()
@@ -290,6 +318,7 @@ struct CaptureScreen: View {
             return
         }
         // Named properly ("Kitchen Switch") when the room is saved, once the room has its name.
+        recent = recent.remembering(kind)
         marked.append(ScanDevice(name: kind.label, kind: kind, position: spot, positionWasMeasured: true))
         instruction = "Marked a \(kind.label.lowercased()). Keep scanning, or aim at the next device."
     }
@@ -331,7 +360,7 @@ struct CaptureScreen: View {
         case .save(var room, let next):
             // Rooms after the first in one uninterrupted visit share RoomPlan's coordinates.
             room.sharesCoordinatesWithPrevious = roomsSavedThisSession > 0
-            guard store.update(scanID, { $0.rooms.append(room) }) else { return }
+            guard store.update(scanID, { $0.saveCapture(room, replacing: original != nil) }) else { return }
             if scenePhase == .active && !lostTracking { roomsSavedThisSession += 1 }
             if next == .scanNextRoom {
                 nextRoom("Walk to the next room, then start sweeping")
