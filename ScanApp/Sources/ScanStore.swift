@@ -59,8 +59,77 @@ final class ScanStore: ObservableObject {
         var candidate = scans[i]
         change(&candidate)
         guard save(candidate) else { return false }
+        beforeAlignment[id] = nil
+        for old in scans[i].rooms where !candidate.rooms.contains(where: { $0.id == old.id }) {
+            removeHistory(historyURL(id, old.id))
+        }
         scans[i] = candidate
         return true
+    }
+
+    struct Revision: Codable, Identifiable {
+        var id = UUID()
+        var replacedAt = Date()
+        let room: ScanRoom
+    }
+
+    // History stays outside Documents so AirDrop and Send to Mac include only the active capture.
+    private func historyFolder(_ id: UUID) -> URL {
+        URL.applicationSupportDirectory.appending(path: "ScanHistory/\(id.uuidString)", directoryHint: .isDirectory)
+    }
+
+    private func historyURL(_ id: UUID, _ room: UUID) -> URL {
+        historyFolder(id).appending(path: room.uuidString + ".json")
+    }
+
+    func revisions(_ id: UUID, _ room: UUID) throws -> [Revision] {
+        let url = historyURL(id, room)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try JSONDecoder().decode([Revision].self, from: Data(contentsOf: url))
+    }
+
+    private func removeHistory(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do { try FileManager.default.removeItem(at: url) }
+        catch { lastError = "Couldn’t remove local scan history. \(error.localizedDescription)" }
+    }
+
+    private var beforeAlignment: [UUID: [ScanRoom]] = [:]
+
+    func canUndoAlignment(_ id: UUID) -> Bool { beforeAlignment[id] != nil }
+
+    func undoAlignment(_ id: UUID) {
+        guard let rooms = beforeAlignment[id] else { return }
+        update(id) { $0.rooms = rooms }
+    }
+
+    func saveCapture(_ room: ScanRoom, in id: UUID, replacing: Bool, finished: Bool) -> Bool {
+        var undo: [ScanRoom]?
+        if replacing {
+            guard var old = scan(id)?.rooms.first(where: { $0.id == room.id }) else {
+                lastError = "The room is no longer available."
+                return false
+            }
+            do {
+                old.devices = nil // Device edits are independent of capture history.
+                var history = try revisions(id, room.id)
+                if history.first?.room != old { history.insert(Revision(room: old), at: 0) }
+                try FileManager.default.createDirectory(at: historyFolder(id), withIntermediateDirectories: true)
+                try JSONEncoder().encode(Array(history.prefix(5))).write(to: historyURL(id, room.id), options: .atomic)
+            } catch {
+                lastError = "Couldn’t back up this room. The original is unchanged. \(error.localizedDescription)"
+                return false
+            }
+        }
+        let saved = update(id) { scan in
+            scan.saveCapture(room, replacing: replacing)
+            if finished && !replacing {
+                let original = scan.rooms
+                if scan.alignLatestSession() { undo = original }
+            }
+        }
+        if saved { beforeAlignment[id] = undo }
+        return saved
     }
 
     func delete(_ id: UUID) {
@@ -68,6 +137,8 @@ final class ScanStore: ObservableObject {
         do {
             try FileManager.default.removeItem(at: fileURL(for: scans[i]))
             UserDefaults.standard.removeObject(forKey: Self.angleKey(id))
+            beforeAlignment[id] = nil
+            removeHistory(historyFolder(id))
             scans.remove(at: i)
             files[id] = nil
             modified[id] = nil

@@ -125,7 +125,29 @@ final class EditorModel: ObservableObject {
     weak var undoManager: UndoManager?
 
     /// Everything that is selected. Usually one thing; furniture and devices can be selected several at a time.
-    @Published var selected: Set<Selection> = []
+    @Published var selected: Set<Selection> = [] {
+        didSet {
+            if structureOnly && selected.contains(where: { item in
+                switch item {
+                case .device, .zone: return true
+                case .furniture(let id): return project.furniture(id)?.isBuildingElement != true
+                default: return false
+                }
+            }) { structureOnly = false }
+        }
+    }
+    @Published var structureOnly = false {
+        didSet {
+            if structureOnly {
+                selected = []
+                tool = .select
+            }
+        }
+    }
+    var displayedProject: HouseProject { structureOnly ? project.structurePlan : project }
+    var displayedLayers: Set<PlanLayer> {
+        structureOnly ? hiddenLayers.subtracting([.furniture]).union([.devices, .zones, .tracingPicture, .roomTints]) : hiddenLayers
+    }
     /// The one selected thing, or nil when nothing or several things are selected. Setting it replaces the selection.
     /// (A "computed property": it has no storage of its own, it reads and writes `selected`.)
     var selection: Selection? {
@@ -150,6 +172,7 @@ final class EditorModel: ObservableObject {
     @Published var placementRotation = 0.0
     @Published var smartPlacement = true
     @Published var placementHint: String?
+    var dragGuides: [PlanGuide] = []
 
     @Published var previewScene: LightingScene?
     @Published var reviewScene: LightingScene?
@@ -207,8 +230,19 @@ final class EditorModel: ObservableObject {
         else { addFurniture(kind: kind, atWorld: nil) }
     }
 
+    func startZoneMapping() {
+        showPlan()
+        navigation3D.setMeasuring(false)
+        moveIn3D = false
+        structureOnly = false
+        hiddenLayers.remove(.zones)
+        tool = .drawZone
+    }
+
     func pickDevice(_ kind: DeviceKind) {
         showDeviceGallery = false
+        structureOnly = false
+        hiddenLayers.remove(.devices)
         if mode == .dashboard { showPlan() }
         if mode.showsPlan { tool = .addDevice(kind) }
         else { addDevice(kind: kind, atWorld: nil) }
@@ -239,6 +273,23 @@ final class EditorModel: ObservableObject {
     @Published var scanReview: ScanReview?
     @Published var showPlanExport = false
     @Published var showCleanup = false
+    @Published var showPassages = false
+    @Published var showHistory = false
+    /// True while the command search (⌘K) is open. See CommandPalette.swift.
+    @Published var showCommandPalette = false
+
+    func restore(_ version: HouseDocument.Revision) {
+        guard document.history.contains(where: { $0.id == version.id }), version.project != project else { return }
+        cancelDrag()
+        document.apply(version.project, replacing: project, actionName: "Restore Version", undoManager: undoManager)
+        selected = []
+        scope = .wholeHouse
+        tool = .select
+        previewScene = nil
+        planTransform = nil
+        resetCamera3D.toggle()
+        showPlan()
+    }
     /// When on, things drawn or dragged on the 2D plan land on the grid lines instead of the nearest inch/centimetre.
     @Published var snapToGrid = false
     /// Set by the 2D canvas so the tool rail's zoom buttons can reach it: call with 1.25 to zoom in, 0.8 to zoom out.
@@ -268,6 +319,12 @@ final class EditorModel: ObservableObject {
     @Published var useSimulatedStates = true
     @Published var alert: AlertInfo?
     @Published var lastExportFolder: URL?
+    struct DashboardReview: Identifiable {
+        let id = UUID()
+        let views: [SavedView]
+    }
+    @Published var dashboardReview: DashboardReview?
+    var reviewedExport: [SavedView]?
 
     /// The project as it was when a mouse drag began (so the whole drag becomes one Undo step).
     private var dragStart: HouseProject?
@@ -320,6 +377,7 @@ final class EditorModel: ObservableObject {
         guard let start = dragStart else { return }
         document.project = start
         dragStart = nil
+        dragGuides = []
         movingItemIDs = []
         placementHint = nil
     }
@@ -346,6 +404,7 @@ final class EditorModel: ObservableObject {
     func endDrag(_ actionName: String) {
         guard let start = dragStart else { return }
         dragStart = nil
+        dragGuides = []
         placementHint = nil
         movingItemIDs = []
         let final = document.project
@@ -362,17 +421,48 @@ final class EditorModel: ObservableObject {
         selected.compactMap { $0.arrangeItem }
     }
 
-    /// Shift-click: adds a piece of furniture or a device to the selection, or takes it out again.
-    /// Other kinds of thing (rooms, walls, doors) can't be part of a group, so they are dropped first.
+    /// Respect the active scope so a room-only edit never moves hidden furniture.
+    func expandingGroups(_ items: Set<Selection>) -> Set<Selection> {
+        let groups = Set(items.compactMap { item -> UUID? in
+            guard case .furniture(let id) = item else { return nil }
+            return project.furniture(id)?.groupID
+        })
+        guard !groups.isEmpty else { return items }
+        let members = displayedProject.rooms(in: scope).flatMap(\.furniture).filter { $0.groupID.map(groups.contains) == true }
+        return items.union(members.map { .furniture($0.id) })
+    }
+
+    var canGroup: Bool {
+        selected.count > 1 && selected.allSatisfy {
+            guard case .furniture(let id) = $0 else { return false }
+            return project.furniture(id) != nil
+        }
+    }
+
+    var canUngroup: Bool {
+        selected.contains { if case .furniture(let id) = $0 { return project.furniture(id)?.groupID != nil }; return false }
+    }
+
+    func setGrouped(_ grouped: Bool) {
+        guard grouped ? canGroup : canUngroup else { return }
+        let group = grouped ? UUID() : nil
+        edit(grouped ? "Group Furniture" : "Ungroup Furniture") { p in
+            for case .furniture(let id) in selected { p.updateFurniture(id) { $0.groupID = group } }
+        }
+    }
+
     func toggleSelection(_ item: Selection) {
         var group = selected.filter { $0.arrangeItem != nil }
-        if group.contains(item) { group.remove(item) } else { group.insert(item) }
+        let members = expandingGroups([item])
+        if members.isSubset(of: group) { group.subtract(members) } else { group.formUnion(members) }
         selected = group
         if mode == .dashboard { mode = .plan }
     }
 
     /// ⌘A: selects all the furniture and devices in view (one room in single-room view, else the whole house).
     func selectAllObjects() {
+        let project = displayedProject
+        let hiddenLayers = displayedLayers
         let rooms = project.rooms(in: scope)
         let roomIDs = Set(rooms.map(\.id))
         // Things on a hidden layer are left out, so Select All then Delete can't remove what you can't see.
@@ -400,7 +490,7 @@ final class EditorModel: ObservableObject {
     }
 
     func select(_ selection: Selection?) {
-        self.selection = selection
+        selected = selection.map { expandingGroups([$0]) } ?? []
         if case .view = selection { mode = .dashboard }
         else if selection != nil, mode == .dashboard { mode = .plan }
     }
@@ -489,10 +579,9 @@ final class EditorModel: ObservableObject {
 
     func rotateSelection(by angle: Double) {
         if selected.count > 1 {
-            // A group: every piece of furniture turns on the spot.
             let items = arrangeItems
             edit("Rotate \(items.count) Items") { p in
-                for case .furniture(let id) in items { p.updateFurniture(id) { $0.rotation += angle } }
+                p.rotateLayout(items, by: angle)
             }
             return
         }
@@ -589,7 +678,7 @@ final class EditorModel: ObservableObject {
         var item = asset?.make(at: position) ?? FurnitureCatalog.make(kind, at: position)
         item.rotation = rotation
         let smart = smartPlacement && !bypass && hit != nil
-        return room.placement(of: item, tolerance: smart ? 0.12 : 0, surfaces: smart)
+        return smart ? room.guidedPlacement(of: item) : room.placement(of: item, tolerance: 0, surfaces: false)
     }
 
     @discardableResult
@@ -637,9 +726,37 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Snap the outside of a furniture selection as one rectangle in the room's axes.
+    /// A mixed selection or a layout spanning several rooms keeps its exact translation.
+    func moveLayout(_ items: [ArrangeItem], from base: HouseProject, delta: Point2, bypass: Bool) {
+        var shift = delta
+        dragGuides = []
+        if smartPlacement && !bypass, let first = items.first, case .furniture(let id) = first,
+           let loc = base.furnitureLocation(id) {
+            var room = base.floors[loc.path.floor].rooms[loc.path.room]
+            let moving = room.furniture.filter { movingItemIDs.contains($0.id) }
+            if moving.count == items.count {
+                room.furniture.removeAll { movingItemIDs.contains($0.id) }
+                if let result = room.guidedLayout(moving, delta: delta) {
+                    shift = result.shift
+                    dragGuides = result.guides
+                }
+            }
+        }
+        drag { p in
+            p = base
+            for item in items { p.move(item, byWorld: shift) }
+        }
+    }
+
     func movePiece(_ id: UUID, to local: Point2, bypass: Bool) {
         guard let loc = project.furnitureLocation(id) else { return }
         let source = project.floors[loc.path.floor].rooms[loc.path.room]
+        if movingItemIDs.count > 1, let base = dragStart, let original = base.furniture(id) {
+            let delta = (local - original.position).rotated(by: source.rotation)
+            moveLayout(movingItemIDs.map(ArrangeItem.furniture), from: base, delta: delta, bypass: bypass)
+            return
+        }
         let world = source.toWorld(local)
         let destination = project.rooms(in: scope).last { polygonContains($0.floorPolygon, $0.toLocal(world)) } ?? source
         var item = source.furniture[loc.index]
@@ -647,7 +764,9 @@ final class EditorModel: ObservableObject {
         item.rotation += source.rotation - destination.rotation
         item.elevation = dragStart?.furniture(id)?.elevation ?? item.elevation
         let smart = smartPlacement && !bypass
-        let proposal = destination.placement(of: item, tolerance: smart ? 0.12 : 0, surfaces: smart)
+        let proposal = smart ? destination.guidedPlacement(of: item)
+            : destination.placement(of: item, tolerance: 0, surfaces: false)
+        dragGuides = proposal.guides
         if placementHint != proposal.hint { placementHint = proposal.hint }
         drag { project in
             project.updateFurniture(id) {
@@ -1120,6 +1239,12 @@ final class EditorModel: ObservableObject {
             alert = AlertInfo(title: "No dashboard views yet", message: "Switch to Dashboard and add a view of the whole house or of a room first.")
             return
         }
+        dashboardReview = DashboardReview(views: chosen)
+    }
+
+    func finishDashboardReview() {
+        guard let chosen = reviewedExport else { return }
+        reviewedExport = nil
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false

@@ -44,6 +44,17 @@ final class MacBrowser: ObservableObject {
 struct SendToMacView: View {
     let scanName: String
     let fileURL: URL
+    let project: HouseProject
+    let issues: [HouseScanIssue]
+    @State private var reviewed = false
+
+    init(scan: ScanBundle, fileURL: URL) {
+        self.fileURL = fileURL
+        scanName = scan.name
+        let preview = scan.previewProject
+        project = preview
+        issues = preview.floors[0].scanChecks()
+    }
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var browser = MacBrowser()
@@ -64,29 +75,36 @@ struct SendToMacView: View {
     var body: some View {
         NavigationStack {
             List {
-                switch phase {
-                case .choosing:
-                    Section {
-                        if browser.macs.isEmpty {
-                            HStack(spacing: 12) { ProgressView(); Text("Looking for Macs…").foregroundStyle(.secondary) }
+                if !issues.isEmpty && !reviewed {
+                    HouseChecks(project: project, issues: issues)
+                    Button("Continue to Macs") { reviewed = true }
+                    Text("Choose Done to correct the scan, or continue and choose a Mac to send it as is.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    switch phase {
+                    case .choosing:
+                        Section {
+                            if browser.macs.isEmpty {
+                                HStack(spacing: 12) { ProgressView(); Text("Looking for Macs…").foregroundStyle(.secondary) }
+                            }
+                            ForEach(browser.macs) { mac in
+                                Button { send(to: mac) } label: { Label(mac.name, systemImage: "laptopcomputer") }
+                            }
+                        } header: {
+                            if issues.isEmpty && mayUseRememberedMac && !lastMacName.isEmpty { Text("Looking for \(lastMacName)…") }
+                        } footer: {
+                            Text("Open Mapper on your Mac and make sure both devices are on the same Wi-Fi. The first time, allow Mapper Scan to find devices on your local network.")
                         }
-                        ForEach(browser.macs) { mac in
-                            Button { send(to: mac) } label: { Label(mac.name, systemImage: "laptopcomputer") }
-                        }
-                    } header: {
-                        if mayUseRememberedMac && !lastMacName.isEmpty { Text("Looking for \(lastMacName)…") }
-                    } footer: {
-                        Text("Open Mapper on your Mac and make sure both devices are on the same Wi-Fi. The first time, allow Mapper Scan to find devices on your local network.")
+                    case .sending(let mac):
+                        HStack(spacing: 12) { ProgressView(); Text("Sending “\(scanName)” to \(mac)…") }
+                    case .sent(let mac):
+                        Label("Sent to \(mac). Finish the import on the Mac.", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Button("Send to a Different Mac") { chooseByHand() }
+                    case .failed(let reason):
+                        Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Button("Try Again") { chooseByHand() }
                     }
-                case .sending(let mac):
-                    HStack(spacing: 12) { ProgressView(); Text("Sending “\(scanName)” to \(mac)…") }
-                case .sent(let mac):
-                    Label("Sent to \(mac). Finish the import on the Mac.", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Button("Send to a Different Mac") { chooseByHand() }
-                case .failed(let reason):
-                    Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Button("Try Again") { chooseByHand() }
                 }
             }
             .navigationTitle("Send to Mac")
@@ -98,7 +116,7 @@ struct SendToMacView: View {
         .onAppear { browser.start() }
         // `onReceive` runs this every time the list of Macs changes: if the remembered Mac has shown up, send to it.
         .onReceive(browser.$macs) { macs in
-            guard mayUseRememberedMac, phase == .choosing,
+            guard issues.isEmpty, mayUseRememberedMac, phase == .choosing,
                   let remembered = macs.first(where: { $0.name == lastMacName }) else { return }
             send(to: remembered)
         }

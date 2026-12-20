@@ -2,6 +2,7 @@ import Foundation
 
 /// A proposed placement in room coordinates. Previewing never mutates the project.
 public struct FurniturePlacement: Sendable {
+    public internal(set) var guides: [PlanGuide] = []
     public let roomID: UUID
     public let item: Furniture
     public let wallIDs: [UUID]

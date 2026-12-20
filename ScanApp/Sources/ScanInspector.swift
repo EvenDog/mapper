@@ -21,6 +21,7 @@ struct ScanInspector: View {
     @State private var cameraRequest = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var structureOnly = false
     @State private var furniture = true
     @State private var dimensions = true
     @State private var showDevices = true
@@ -159,7 +160,8 @@ struct ScanInspector: View {
                     Spacer()
                 }
                 Menu {
-                    Toggle("Furniture", isOn: $furniture)
+                    Toggle("Structure Only", isOn: $structureOnly)
+                    Toggle("Furniture", isOn: $furniture).disabled(structureOnly)
                     if !model { Toggle("Wall lengths", isOn: $dimensions) }
                     Picker("Units", selection: $metric) {
                         Text("Feet and inches").tag(false)
@@ -171,6 +173,7 @@ struct ScanInspector: View {
     }
 
     private var displayed: HouseProject {
+        if structureOnly { return focusedProject.structurePlan }
         var copy = focusedProject
         if !furniture {
             for i in copy.floors[0].rooms.indices { copy.floors[0].rooms[i].furniture = [] }
@@ -190,15 +193,15 @@ struct ScanInspector: View {
             GeometryReader { geo in
                 if model {
                     ModelPreview(project: focusedProject, size: geo.size, angle: angle, cameraRequest: cameraRequest,
-                                 cameraReader: camera, lighting: lighting, furniture: furniture, reduceMotion: reduceMotion,
-                                 showDevices: showDevices && !fullScreen, selectedDevice: selectedDevice?.id,
+                                 cameraReader: camera, lighting: lighting, furniture: furniture, structureOnly: structureOnly, reduceMotion: reduceMotion,
+                                 showDevices: showDevices && !structureOnly && !fullScreen, selectedDevice: selectedDevice?.id,
                                  onDevice: { selection = $0 },
                                  onRoom: !fullScreen && project.allRooms.count > 1 && focus == nil ? focusRoom : nil)
-                        .accessibilityLabel("House model")
+                        .accessibilityLabel(structureOnly ? "Structure model" : "House model")
                 } else {
-                    InteractivePlan(project: displayed, dimensions: dimensions, highlights: highlights, showDevices: showDevices, selection: $selection)
+                    InteractivePlan(project: displayed, dimensions: dimensions, structureOnly: structureOnly, highlights: highlights, showDevices: showDevices && !structureOnly, selection: $selection)
                         .accessibilityElement()
-                        .accessibilityLabel("Floor plan")
+                        .accessibilityLabel(structureOnly ? "Structure plan" : "Floor plan")
                         .accessibilityIdentifier("InspectorPlan")
                 }
             }.id(model ? 0 : reset).id(focus)
@@ -236,7 +239,7 @@ struct ScanInspector: View {
             if model, scanID != nil {
                 ToolbarItem(placement: .topBarTrailing) { angleMenu }
             }
-            if !focusedProject.devices.isEmpty {
+            if !structureOnly && !focusedProject.devices.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Toggle("Show markers", isOn: $showDevices)
@@ -259,6 +262,7 @@ struct ScanInspector: View {
                 }
             }
         }
+        .onChange(of: structureOnly) { selection = nil }
         .onChange(of: showDevices) {
             if !showDevices && selectedDevice != nil { selection = nil }
         }
@@ -369,6 +373,7 @@ struct ScanInspector: View {
 private struct InteractivePlan: View {
     let project: HouseProject
     let dimensions: Bool
+    let structureOnly: Bool
     let highlights: Set<UUID>
     let showDevices: Bool
     @Binding var selection: UUID?
@@ -382,7 +387,7 @@ private struct InteractivePlan: View {
             if let fit = PlanPreview.fit(project, in: geo.size) {
                 let transform = viewport(fit, size: geo.size)
                 PlanPreview(project: project, showWallLengths: dimensions,
-                            highlights: selection.map { [$0] } ?? highlights, viewport: transform, showDevices: showDevices)
+                            highlights: selection.map { [$0] } ?? highlights, viewport: transform, showDevices: showDevices, plainFloors: structureOnly)
                     .contentShape(Rectangle())
                     .gesture(DragGesture().updating($drag) { value, state, _ in state = value.translation }
                         .onEnded { pan.width += $0.translation.width; pan.height += $0.translation.height })
@@ -531,6 +536,7 @@ struct ModelPreview: UIViewRepresentable {
     var cameraReader: CameraReader?
     var lighting = PreviewLight.daylight
     var furniture = true
+    var structureOnly = false
     var reduceMotion = false
     var transparent = false
     var showDevices = false
@@ -691,7 +697,9 @@ struct ModelPreview: UIViewRepresentable {
     private func showFurniture(in scene: SCNScene) {
         for room in scene.rootNode.childNodes {
             for node in room.childNodes where node.name?.hasPrefix("furniture:") == true {
-                node.isHidden = !furniture
+                if structureOnly, let id = SceneBuilder.parse(nodeName: node.name)?.id {
+                    node.isHidden = project.furniture(id)?.isBuildingElement != true
+                } else { node.isHidden = !furniture }
             }
         }
     }
@@ -719,7 +727,7 @@ struct ModelPreview: UIViewRepresentable {
         if previous.selectedDevice != selectedDevice || previous.showDevices != showDevices || previous.project.devices != project.devices {
             updateMarkers(context.coordinator)
         }
-        if previous.furniture != furniture { showFurniture(in: scene) }
+        if previous.furniture != furniture || previous.structureOnly != structureOnly { showFurniture(in: scene) }
         if previous.lighting != lighting { lighting.apply(to: scene) }
         // Keep the live orbit, pan and zoom when the viewport changes shape (controls hiding for
         // full screen, iPad rotation or a window resize). Widen or narrow the lens by as much as

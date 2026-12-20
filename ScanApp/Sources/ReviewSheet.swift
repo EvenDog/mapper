@@ -63,12 +63,13 @@ struct ReviewSheet: View {
     var body: some View {
         let result = imported
         let room = self.room
+        let issues = result.room.scanIssues(uncertain: result.report.lowConfidenceIDs)
         let units: UnitSystem = metric ? .metric : .imperial
         NavigationStack {
             Form {
                 if let original {
                     Section("Rescan · \(original.name)") {
-                        Text("Check the orientation against the original plan. Existing markers stay in place. Saving replaces the old capture.")
+                        Text("Check the orientation against the original plan. Existing markers stay in place. The old capture will be saved in Scan History.")
                         PlanPreview(project: original.previewProject, showWallLengths: false, showDevices: true)
                             .frame(height: 110).accessibilityLabel("Original plan")
                         Stepper("Rotate new scan · \(Int(degrees))°", value: $degrees, step: 1)
@@ -102,7 +103,7 @@ struct ReviewSheet: View {
                                 ModelPreview(project: result.project, size: geo.size)
                             }.frame(height: 190).clipShape(RoundedRectangle(cornerRadius: 14))
                         } else {
-                            PlanPreview(project: result.project, highlights: result.report.lowConfidenceIDs, showDevices: true)
+                            PlanPreview(project: result.project, highlights: Set(issues.map(\.highlight)), showDevices: true)
                                 .frame(height: 190).clipShape(RoundedRectangle(cornerRadius: 14))
                         }
                         HStack {
@@ -113,22 +114,29 @@ struct ReviewSheet: View {
                             Text("\(room.objects.count) objects")
                         }.font(.subheadline.weight(.medium)).monospacedDigit()
                     }
-                    if result.room.hasClosedPerimeter {
-                        Label("Room outline closes", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else {
-                        Label("Check for gaps in the walls. The floor area is an estimate.", systemImage: "exclamationmark.triangle.fill")
+                    NavigationLink {
+                        ScanInspector(project: result.project, highlights: Set(issues.map(\.highlight)))
+                    } label: {
+                        Text("Explore in 2D and 3D")
+                    }.accessibilityIdentifier("ReviewInspector")
+                    let quality = room.quality(of: result.room)
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent("Scan quality", value: "\(quality.rating) · \(quality.score)/100")
+                            .font(.subheadline.bold())
+                        ProgressView(value: Double(quality.score), total: 100)
+                            .tint(quality.score >= 90 ? .green : .orange)
+                        ForEach(quality.advice, id: \.self) { Text($0).font(.callout) }
+                        Text("Based on the outline and detection confidence. Check measurements before relying on them.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !result.room.hasClosedPerimeter {
+                        Label("Floor area is an estimate.", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                     }
                     if !result.report.lowConfidenceIDs.isEmpty {
                         Label("Check the blue highlights in Plan before saving.", systemImage: "exclamationmark.triangle")
                             .font(.callout).foregroundStyle(.orange)
                     }
-                    NavigationLink {
-                        ScanInspector(project: result.project, highlights: result.report.lowConfidenceIDs)
-                    } label: {
-                        Text("Explore in 2D and 3D")
-                    }.accessibilityIdentifier("ReviewInspector")
                     DisclosureGroup("Capture details") {
                         LabeledContent("Doors", value: "\(count(.door))")
                         LabeledContent("Windows", value: "\(count(.window))")
@@ -137,7 +145,6 @@ struct ReviewSheet: View {
                         LabeledContent("Devices marked", value: "\(room.devices?.count ?? 0)")
                     }
                 }
-                let issues = result.room.scanIssues(uncertain: result.report.lowConfidenceIDs)
                 if !issues.isEmpty {
                     Section("Review issues (\(issues.count))") {
                         ForEach(issues.indices, id: \.self) { index in

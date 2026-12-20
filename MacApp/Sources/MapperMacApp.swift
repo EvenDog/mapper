@@ -15,6 +15,8 @@ struct MapperMacApp: App {
     init() {
         // Start listening for scans sent from the iPhone app (see ScanInbox.swift).
         ScanInbox.shared.start()
+        // Use the light or dark look chosen last time (see Appearance.swift).
+        AppAppearance.saved.apply()
     }
 
     var body: some Scene {
@@ -57,6 +59,13 @@ struct EditorCommands: Commands {
     @FocusedValue(\.editorModel) private var model
 
     var body: some Commands {
+        // "before: .toolbar" puts this at the top of the View menu.
+        CommandGroup(before: .toolbar) {
+            Button("Find Command…") { model?.showCommandPalette = true }
+                .keyboardShortcut("k").disabled(model == nil)
+            AppearanceMenu()
+            Divider()
+        }
         CommandGroup(after: .importExport) {
             Button("Import Scan…") { model?.importScanFromPanel() }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
@@ -70,7 +79,15 @@ struct EditorCommands: Commands {
                 .keyboardShortcut("p", modifiers: [.command, .shift])
         }
         CommandMenu("Edit House") {
+            Toggle("Structure Only", isOn: Binding(get: { model?.structureOnly ?? false }, set: { model?.structureOnly = $0 }))
+                .keyboardShortcut("b", modifiers: [.command, .shift]).disabled(model == nil || model?.mode == .dashboard)
+            Button("Project History…") { model?.showHistory = true }
+            Button("Check Clearances…") { model?.showPassages = true }
             Button("Clean Up Floor…") { model?.showCleanup = true }
+            Button("Group Furniture") { model?.setGrouped(true) }
+                .keyboardShortcut("g").disabled(model?.canGroup != true)
+            Button("Ungroup Furniture") { model?.setGrouped(false) }
+                .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(model?.canUngroup != true)
             Button("Duplicate") { model?.duplicateSelection() }
                 .keyboardShortcut("d")
             Button("Delete") { model?.deleteSelection() }

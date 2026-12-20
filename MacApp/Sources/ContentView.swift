@@ -5,6 +5,7 @@
 // bottom (ToolRail.swift). The title bar switches between the views.
 
 import MapperCore
+import MapperRender
 import SwiftUI
 
 struct ContentView: View {
@@ -15,13 +16,25 @@ struct ContentView: View {
     @Environment(\.controlActiveState) private var windowState
     /// True while the gear button is showing the house's own settings in the properties card.
     @State private var showHouseSettings = false
-    /// True once this window's house has had a room in it. After that the "Start your house" panel
+    /// True once this window's house has had a room in it. After that the "Map your home" panel
     /// never comes back, even if Undo or Delete empties the house again.
     @State private var houseWasStarted = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var panelMotion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.16) }
     @State private var group: DockGroup?
+    /// The window's width, kept so the dock can show every tool when there is room (see `wideDock`).
+    @State private var windowWidth: CGFloat = 0
+    /// The narrowest window that fits the hint, the wide dock and the view options side by side.
+    private static let wideDockMinimum: CGFloat = 1430
+    /// True when the dock shows every tool at once. Only in 2D: the drawing tools do nothing in 3D,
+    /// and Split needs the room for its extra view options.
+    private var wideDock: Bool { model.mode == .plan && windowWidth >= Self.wideDockMinimum }
+    /// The second row of tools that is open, if any. The wide dock never has one.
+    private var openGroup: DockGroup? { wideDock ? nil : group }
+    /// Light or dark right now, whichever way it was chosen.
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
     @State private var focusedCanvas = false
     @State private var inspectorHidden = false
     @AppStorage("workspace.sidebarWidth") private var preferredSidebar = 240.0
@@ -32,7 +45,7 @@ struct ContentView: View {
     private var bottomHeight: CGFloat {
         if focusedCanvas { return 0 }
         if model.mode == .dashboard { return 44 }
-        return group == nil ? 62 : 124
+        return openGroup == nil ? 62 : 124
     }
 
     init(document: HouseDocument) {
@@ -54,10 +67,19 @@ struct ContentView: View {
             ZStack {
                 drawing(titleBarHeight: titleBarHeight, panels: panels)
                 if model.mode != .dashboard { titleBarFade(height: titleBarHeight) }
-                if document.project.allRooms.isEmpty && !houseWasStarted && model.mode != .dashboard && model.tool == .select && group == nil && !focusedCanvas { emptyState }
+                if document.project.allRooms.isEmpty && !houseWasStarted && model.mode != .dashboard && model.tool == .select && openGroup == nil && !focusedCanvas { emptyState }
                 if !focusedCanvas { cards(panels).transition(.opacity) }
+                if model.showCommandPalette {
+                    // A faint veil over the window; clicking it closes the search.
+                    Color.black.opacity(0.15).ignoresSafeArea()
+                        .onTapGesture { model.showCommandPalette = false }
+                    CommandPalette(commands: model.paletteCommands + windowCommands, isShown: $model.showCommandPalette)
+                        .frame(maxHeight: .infinity, alignment: .top).padding(.top, 56)
+                }
             }
+            .onChange(of: geometry.size.width, initial: true) { _, width in windowWidth = width }
         }
+        .tint(.mapperTint)
         .toolbar { toolbar }
         .toolbarBackground(.hidden, for: .windowToolbar)     // a see-through title bar, so the drawing shows behind it
         .focusedSceneValue(\.editorModel, model)
@@ -87,8 +109,10 @@ struct ContentView: View {
             if !selected.isEmpty { showHouseSettings = false }
         }
         .onChange(of: model.tool) { _, tool in
-            if tool != .select { group = DockGroup(tool: tool) }
+            if tool != .select && !wideDock { group = DockGroup(tool: tool) }
         }
+        // Going wide closes the second row; going narrow reopens it for a tool that is in use.
+        .onChange(of: wideDock) { _, wide in group = wide ? nil : DockGroup(tool: model.tool) }
         .onChange(of: model.sidebarTab) { _, tab in
             if tab == .library || tab == .devices || tab == .scenes { group = nil }
         }
@@ -109,6 +133,11 @@ struct ContentView: View {
             }
         }
         .sheet(item: $model.scanReview) { ScanReviewSheet(model: model, review: $0) }
+        .sheet(item: $model.dashboardReview, onDismiss: model.finishDashboardReview) { review in
+            DashboardReviewSheet(model: model, views: review.views)
+        }
+        .sheet(isPresented: $model.showPassages) { PassageReview(model: model, floor: model.floorIndex) }
+        .sheet(isPresented: $model.showHistory) { ProjectHistory(model: model, document: document) }
         .sheet(isPresented: $model.showCleanup) { HouseCleanupSheet(model: model) }
         .sheet(isPresented: $model.showPlanExport) { ExportPlanView(model: model, document: document) }
         .alert(item: $model.alert) { info in
@@ -253,7 +282,7 @@ struct ContentView: View {
 
     /// Along the bottom: the hint for the current tool, the tool dock in the middle, the view options on the right.
     private var showActions: Bool {
-        guard !focusedCanvas, model.tool == .select, group == nil, model.movingItemIDs.isEmpty else { return false }
+        guard !focusedCanvas, model.tool == .select, openGroup == nil, model.movingItemIDs.isEmpty else { return false }
         switch model.selection {
         case .wall(let id): return document.project.wall(id) != nil
         case .furniture(let id): return document.project.furniture(id) != nil
@@ -268,12 +297,12 @@ struct ContentView: View {
             hint.frame(maxWidth: .infinity, alignment: .leading)
             if model.mode != .dashboard {
                 VStack(spacing: 8) {
-                    if let group {
-                        ToolRail(model: model, document: document, part: .tools(group))
+                    if let openGroup {
+                        ToolRail(model: model, document: document, part: .tools(openGroup))
                             .padding(6).floatingCard(cornerRadius: 14)
                             .transition(.offset(y: 8).combined(with: .opacity))
                     }
-                    ToolRail(model: model, document: document, part: .dock($group))
+                    ToolRail(model: model, document: document, part: wideDock ? .allTools : .dock($group))
                         .padding(6).floatingCard(cornerRadius: 16)
                         .overlay(alignment: .top) {
                             if showActions && model.mode.showsScene && model.explorationMode != .walk {
@@ -281,10 +310,11 @@ struct ContentView: View {
                             }
                         }
                 }
-                .animation(panelMotion, value: group)
+                .animation(panelMotion, value: openGroup)
+                // Beside the wide dock the options keep their full width, so they do not fold into one button.
                 ToolRail(model: model, document: document, part: .viewOptions)
                     .padding(8).floatingCard(cornerRadius: 14)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(minWidth: wideDock ? 310 : nil, maxWidth: .infinity, alignment: .trailing)
             }
         }
         .frame(minHeight: bottomHeight)
@@ -316,18 +346,32 @@ struct ContentView: View {
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "house").font(.system(size: 44)).foregroundStyle(.secondary)
-            Text("Start your house").font(.title2.bold())
-            Text("Import a scan from the iPhone app, draw rooms by hand, or explore the furnished sample.")
+            Text("Map your home").font(.title2.bold())
+            Text("Import an iPhone scan or add a room, then place devices and link them to Home Assistant.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             HStack {
-                Button("Import Scan…") { model.importScanFromPanel() }
-                Button("Draw a Room") { model.showPlan(); model.tool = .drawRoom }
-                Button("Load Sample House") { model.loadSampleHouse() }.buttonStyle(.borderedProminent)
+                Button("Import Scan…") { model.importScanFromPanel() }.buttonStyle(.borderedProminent)
+                Button("Add Room") { model.showPlan(); model.tool = .drawRoom }
+                Button("Load Sample House") { model.loadSampleHouse() }
             }
         }
         .padding(28)
         .frame(maxWidth: 440)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Commands for the search that change this window itself, so they live here and not in the editor model.
+    private var windowCommands: [PaletteCommand] {
+        [PaletteCommand(title: focusedCanvas ? "Show Panels and Tools" : "Focus Canvas (Hide Panels and Tools)",
+                        icon: "arrow.up.left.and.arrow.down.right", keywords: "full clean distraction") { focusedCanvas.toggle() },
+         PaletteCommand(title: "House Settings", icon: "gearshape", keywords: "units floors feet metres tracing picture home assistant") {
+             focusedCanvas = false; inspectorHidden = false
+             model.select(nil); showHouseSettings = true
+         },
+         PaletteCommand(title: inspectorIsShown ? "Hide Inspector" : "Show Inspector", icon: "sidebar.right", keywords: "properties panel") {
+             if inspectorIsShown { inspectorHidden = true }
+             else { focusedCanvas = false; inspectorHidden = false; showHouseSettings = model.selected.isEmpty }
+         }]
     }
 
     // MARK: The title bar
@@ -337,7 +381,7 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .navigation) {
             Toggle(isOn: $model.showSidebar) { Label("Sidebar", systemImage: "sidebar.left") }
                 .disabled(focusedCanvas)
-                .help("Show or hide House, Library, Devices and Layers")
+                .help("Show or hide House, Devices, Scenes, Layers and Library")
             Button {
                 focusedCanvas = false
                 if inspectorHidden { showHouseSettings = false }
@@ -367,6 +411,13 @@ struct ContentView: View {
             .help("Switch between 2D, split editing, 3D and the dashboard preview")
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.showCommandPalette = true } label: { Label("Find Command", systemImage: "magnifyingglass") }
+                .help("Find any command by typing its name (⌘K)")
+            if model.mode != .dashboard {
+                Toggle(isOn: $model.structureOnly) { Label("Structure Only", systemImage: "square.split.2x2") }
+                    .toggleStyle(.button)
+                    .help("Structure Only · Keep walls, doors, windows, stairs and dimensions (⇧⌘B)")
+            }
             Button {
                 if inspectorIsShown { inspectorHidden = true }
                 else {
@@ -381,18 +432,30 @@ struct ContentView: View {
             }
             .keyboardShortcut("f", modifiers: [.command, .shift])
             .help("Hide or restore panels and tools (⇧⌘F)")
+            // One click flips between light and dark. View > Appearance also offers Match System.
+            Button {
+                appearance = colorScheme == .dark ? .light : .dark
+                appearance.apply()
+            } label: { Label(colorScheme == .dark ? "Light Mode" : "Dark Mode", systemImage: colorScheme == .dark ? "sun.max" : "moon") }
+                .help(colorScheme == .dark ? "Switch to light mode" : "Switch to dark mode")
             Button { model.undoManager?.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                 .disabled(!(model.undoManager?.canUndo ?? false)).help("Undo (⌘Z)")
             Button { model.undoManager?.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
                 .disabled(!(model.undoManager?.canRedo ?? false)).help("Redo (⇧⌘Z)")
             Menu {
-                Button("Measurement Report PDF…") { model.exportMeasurements() }
-                Button("Plan as PDF or PNG…") { model.showPlanExport = true }
                 Button("Home Assistant Dashboard…") { model.exportDashboard(views: nil) }
+                Divider()
+                Button("Plan as PDF or PNG…") { model.showPlanExport = true }
+                Button("Measurement Report PDF…") { model.exportMeasurements() }
             } label: { Label("Export", systemImage: "square.and.arrow.up") }
             .help("Export a plan, measurement report or dashboard")
             Menu {
                 ArrangeMenuItems(model: model)
+                Button("Group Furniture") { model.setGrouped(true) }.disabled(!model.canGroup)
+                Button("Ungroup Furniture") { model.setGrouped(false) }.disabled(!model.canUngroup)
+                Divider()
+                Button("Project History…") { model.showHistory = true }
+                Button("Check Clearances…") { model.showPassages = true }
                 Button("Clean Up Floor…") { model.showCleanup = true }
                 Section("Import and Export") {
                     Button("Import Scan… (⇧⌘I)") { model.importScanFromPanel() }
@@ -486,5 +549,170 @@ private struct FurnitureTitle: View {
                 Image(systemName: editing ? "checkmark" : "pencil").font(.caption)
             }.buttonStyle(.plain).foregroundStyle(.secondary).help("Rename furniture")
         }
+    }
+}
+
+private struct ReviewPlan: View {
+    let project: HouseProject
+    let floor: Int
+    var highlights: Set<UUID> = []
+
+    var body: some View {
+        let scope = project.scope(forFloor: floor)
+        Canvas { context, size in
+            guard let box = project.bounds(of: scope)?.bounds else { return }
+            let scale = min(size.width / (box.width + 1), size.height / (box.height + 1))
+            let transform = PlanTransform(scale: scale, offset: CGPoint(x: size.width/2 - box.center.x * scale,
+                                                                        y: size.height/2 - box.center.y * scale))
+            var options = PlanOptions()
+            options.scope = scope
+            options.units = project.units
+            options.selection = highlights
+            options.showGrid = false
+            options.showWallLengths = false
+            options.showDevices = false
+            context.withCGContext { cg in
+                PlanRenderer(project: project).draw(in: cg, transform: transform, options: options,
+                                                     visible: CGRect(origin: .zero, size: size))
+            }
+        }.background(.white).clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct PassageReview: View {
+    @ObservedObject var model: EditorModel
+    let floor: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Int? = 0
+    @State private var minimum = 0.76
+
+    private func title(_ issue: PassageIssue) -> String {
+        switch issue.kind {
+        case .swing: return "Blocked door swing"
+        case .approach: return "Obstructed approach"
+        case .narrow: return "Narrow passage · " + LengthFormatter.string(issue.width ?? 0, units: model.project.units)
+        }
+    }
+
+    private func focus(_ selection: Selection) {
+        model.showPlan()
+        model.scope = model.project.scope(forFloor: floor)
+        model.tool = .select
+        model.structureOnly = false
+        model.hiddenLayers.remove(.furniture)
+        model.select(selection)
+        model.planTransform = nil
+        dismiss()
+    }
+
+    var body: some View {
+        let project = model.project
+        let level = project.floors[floor]
+        let issues = level.passageIssues(minimum: minimum)
+        let current = selected.flatMap { issues.indices.contains($0) ? issues[$0] : nil }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Check Clearances").font(.title2.bold())
+                Text(level.name).foregroundStyle(.secondary)
+                Spacer()
+                Picker("Target width", selection: $minimum) {
+                    ForEach([0.61, 0.76, 0.91, 1.07], id: \.self) {
+                        Text(LengthFormatter.string($0, units: project.units)).tag($0)
+                    }
+                }.fixedSize().onChange(of: minimum) { _, _ in selected = 0 }
+            }
+            HStack(spacing: 16) {
+                ReviewPlan(project: project, floor: floor, highlights: current?.highlights ?? [])
+                if issues.isEmpty {
+                    ContentUnavailableView("No conflicts found", systemImage: "checkmark.circle").frame(width: 280)
+                } else {
+                    List(issues.indices, id: \.self, selection: $selected) { i in
+                        let issue = issues[i]
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title(issue)).font(.headline)
+                            Text(issue.roomName + " · " + issue.name).font(.callout).foregroundStyle(.secondary)
+                        }.padding(.vertical, 5).tag(i)
+                    }.frame(width: 280)
+                }
+            }
+            Text("Blue highlights show the selected check. Gaps between parallel faces may be intentional. These are planning estimates, not a code compliance assessment.")
+                .foregroundStyle(.secondary).font(.callout)
+            HStack {
+                if let id = current?.openingID { Button("Select Opening") { focus(.opening(id)) } }
+                if let id = current?.furnitureID { Button("Select Furniture") { focus(.furniture(id)) } }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(22).frame(width: 810, height: 530)
+    }
+}
+
+private struct ProjectHistory: View {
+    @ObservedObject var model: EditorModel
+    @ObservedObject var document: HouseDocument
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: UUID?
+    @State private var floor = 0
+    @State private var name = ""
+    @State private var confirming = false
+    @State private var clearing = false
+
+    var body: some View {
+        let version = document.history.first { $0.id == selected }
+        let shown = version?.project ?? document.project
+        let index = shown.floors.indices.contains(floor) ? floor : 0
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Project History").font(.title2.bold())
+            HStack {
+                TextField("Version name", text: $name)
+                Button("Save Current Version") {
+                    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    document.checkpoint(title.isEmpty ? "Manual version" : title, undoManager: model.undoManager)
+                    selected = document.history.first?.id
+                    name = ""
+                }
+            }
+            HStack(spacing: 16) {
+                List(selection: $selected) {
+                    Text("Current project").font(.headline).tag(nil as UUID?)
+                    ForEach(document.history) { item in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title).font(.headline)
+                            Text(item.date.formatted(date: .abbreviated, time: .standard)).foregroundStyle(.secondary)
+                        }.padding(.vertical, 4).tag(item.id)
+                    }
+                }.frame(width: 265)
+                VStack {
+                    ReviewPlan(project: shown, floor: index)
+                    HStack {
+                        Picker("Floor", selection: $floor) {
+                            ForEach(shown.floors.indices, id: \.self) { i in Text(shown.floors[i].name).tag(i) }
+                        }.fixedSize()
+                        Spacer()
+                        Text("\(shown.allRooms.count) rooms · \(shown.devices.count) devices")
+                    }
+                }
+            }.onChange(of: selected) { _, _ in floor = 0 }
+            if document.historyUnreadable { Text("Some older versions couldn’t be read.").foregroundStyle(.orange) }
+            Text("This house file keeps the latest \(HouseDocument.limit) versions, including earlier scans and images. Clear history before sharing if you want to exclude old versions.")
+                .foregroundStyle(.secondary).font(.callout)
+            HStack {
+                Button("Clear History…", role: .destructive) { clearing = true }.disabled(document.history.isEmpty)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Restore Version…") { confirming = true }.disabled(version == nil || shown == document.project)
+            }
+        }.padding(22).frame(width: 800, height: 550)
+        .alert("Restore the whole project?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Restore") { if let version { model.restore(version); dismiss() } }
+        } message: { Text("All floors, devices and views will revert together. The current project will be saved as a version.") }
+        .alert("Clear all earlier versions?", isPresented: $clearing) {
+            Button("Cancel", role: .cancel) {}
+            Button("Clear History", role: .destructive) {
+                selected = nil
+                document.replaceHistory([], undoManager: model.undoManager)
+            }
+        } message: { Text("The current project stays unchanged. Save the house to remove its old versions from disk.") }
     }
 }

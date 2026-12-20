@@ -12,6 +12,7 @@ struct DashboardView: View {
     @ObservedObject var document: HouseDocument
     @EnvironmentObject private var homeAssistant: HomeAssistantStore
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var designing = false
     @State private var editing: UUID?
     @State private var image: CGImage?
@@ -75,6 +76,7 @@ struct DashboardView: View {
             self.viewID = viewID
             // Overlay changes do not need a new 3D background.
             for i in self.project.views.indices {
+                self.project.views[i].illuminateRooms = nil
                 self.project.views[i].controlStyles = nil
                 self.project.views[i].controlOffsets = [:]
             }
@@ -101,6 +103,9 @@ struct DashboardView: View {
                                               : "Not connected — states unknown. Drag a control to nudge it."))
                 .font(.callout).foregroundStyle(.secondary)
             Spacer()
+            Button {
+                if let view { model.exportDashboard(views: [view]) }
+            } label: { Label("Check View", systemImage: "checklist") }.help("Check links, assets and marker spacing")
             Button("Export…") { model.exportDashboard(views: nil) }.buttonStyle(.borderedProminent)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -111,7 +116,9 @@ struct DashboardView: View {
     private func state(of control: ControlPlacement) -> SimulatedState? {
         if model.useSimulatedStates { return model.simulated[control.entityID] ?? .off }
         switch homeAssistant.status(of: control.entityID) {
-        case .ok(let s): return s == "on" ? .on : .off
+        case .ok(let s):
+            if s == "unknown" { return .unavailable }
+            return control.kind.isActiveState(s) ? .on : .off
         case .unavailable: return .unavailable
         case .missing, .notChecked: return nil
         }
@@ -132,9 +139,13 @@ struct DashboardView: View {
         }
         let color = Color(red: zone.color.r, green: zone.color.g, blue: zone.color.b)
         ZStack {
-            shape.fill(color.opacity(isOn ? 0.38 : 0.001))      // never fully clear, so the whole area stays clickable
-            shape.stroke(color.opacity(isOn ? 0.85 : 0.6), style: StrokeStyle(lineWidth: isOn ? 2.5 : 1.2, dash: isOn ? [] : [5, 4]))
+            shape.fill(color.opacity(isOn ? (zone.automatic == true ? 0.20 : 0.38) : 0.001))      // never fully clear, so the whole area stays clickable
+            if zone.automatic != true {
+                shape.stroke(color.opacity(isOn ? 0.85 : 0.6), style: StrokeStyle(lineWidth: isOn ? 2.5 : 1.2, dash: isOn ? [] : [5, 4]))
+            }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: isOn)
+        .allowsHitTesting(zone.automatic != true)
         .contentShape(shape)
         .help(zone.entityID.isEmpty ? "\(zone.name) has no entity yet and will be left out of the export" : "\(zone.name) — glows while \(zone.entityID) is on")
         .onTapGesture {
@@ -166,7 +177,7 @@ struct DashboardView: View {
                 .fill(background)
                 .overlay(Circle().stroke(state == .on ? Color.yellow.opacity(0.7) : .clear, lineWidth: 3))
                 .shadow(radius: 2)
-            Image(systemName: (design.icon ?? control.kind).sfSymbol)
+            DeviceGlyph(kind: design.icon ?? control.kind, active: state == .on, size: diameter * 0.50)
                 .font(.system(size: diameter * (reading == nil ? 0.5 : 0.3), weight: .medium))
                 .offset(y: reading == nil ? 0 : -diameter * 0.17)
                 .overlay {
@@ -187,6 +198,15 @@ struct DashboardView: View {
             }
         }
         .frame(width: diameter, height: diameter)
+        .shadow(color: state == .on && control.kind.isLightMarker ? Color.yellow.opacity(0.7) : .clear, radius: diameter * 0.55)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: state)
+        .contextMenu {
+            if model.useSimulatedStates && isExportable {
+                Button("Simulate Active") { model.simulated[control.entityID] = .on }
+                Button("Simulate Inactive") { model.simulated[control.entityID] = .off }
+                Button("Simulate Unavailable") { model.simulated[control.entityID] = .unavailable }
+            }
+        }
         .overlay(alignment: .bottom) {
             if design.showLabel || designing {
                 Text(control.name + (design.showLabel && reading == nil ? " · " + status : ""))
@@ -196,7 +216,7 @@ struct DashboardView: View {
                 .offset(y: control.y > 0.88 ? -diameter-2 : 16)
             }
         }
-        .overlay { if model.selection == .device(control.deviceID) { Circle().stroke(Color.accentColor, lineWidth: 3) } }
+        .overlay { if model.selection == .device(control.deviceID) { Circle().stroke(Color.mapperAccentLine, lineWidth: 3) } }
         .help(isExportable ? "\(control.name) — \(control.entityID)" : "\(control.name) has no usable entity ID and will be left out of the export")
         .popover(isPresented: Binding(get: { editing == control.deviceID }, set: { if !$0 { editing = nil } })) {
             ControlDesigner(model: model, viewID: view.id, control: control)
@@ -307,6 +327,11 @@ struct ViewInspector: View {
                     }
                 }
             }
+            Toggle("Light up rooms", isOn: Binding(get: { view.illuminateRooms == true }, set: { value in
+                edit("Room Lighting") { $0.illuminateRooms = value ? true : nil }
+            }))
+            Text("Linked lamps and lights illuminate the room floor. Draw a zone to limit a light to a smaller area.")
+                .font(.caption).foregroundStyle(.secondary)
             Toggle("Room names in the picture", isOn: Binding(get: { view.showRoomLabels }, set: { new in edit("Change Labels") { $0.showRoomLabels = new } }))
         }
         Section("Picture") {
@@ -393,5 +418,81 @@ private struct ControlDesigner: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }.padding().frame(width: 310)
+    }
+}
+
+private struct DeviceGlyph: View {
+    let kind: DeviceKind
+    let active: Bool
+    let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        switch kind {
+        case .fan:
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active || reduceMotion)) { tick in
+                let turn = tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6)
+                Image(systemName: kind.sfSymbol).rotationEffect(.degrees(active && !reduceMotion ? turn * 225 : 0))
+            }
+        case .garageDoor, .blind:
+            ZStack(alignment: .top) {
+                RoundedRectangle(cornerRadius: 2).stroke(lineWidth: 1.4)
+                VStack(spacing: size * 0.08) {
+                    ForEach(0..<5) { _ in Capsule().frame(height: size * 0.08) }
+                }.padding(.horizontal, 2).padding(.top, size * 0.13)
+                    .scaleEffect(x: 1, y: active ? 0.18 : 1, anchor: .top)
+            }.frame(width: size, height: size)
+        default: Image(systemName: kind.sfSymbol)
+        }
+    }
+}
+
+struct DashboardReviewSheet: View {
+    @ObservedObject var model: EditorModel
+    let views: [SavedView]
+    @EnvironmentObject private var connection: HomeAssistantStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let states = connection.isConnected ? connection.states.mapValues(\.state) : nil
+        let findings = model.project.dashboardChecks(views: views, textures: model.document.textures, states: states)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Dashboard Check").font(.title2.bold())
+            Text(connection.live ? "Checking live states" : connection.isConnected ? "Using the last Home Assistant snapshot" :
+                "Offline · Link formats, assets and layout checked. Device availability is unknown.")
+                .font(.callout).foregroundStyle(.secondary)
+            if findings.isEmpty {
+                ContentUnavailableView("No issues found", systemImage: "checkmark.circle", description: Text("Checked \(views.count) dashboard view(s)."))
+            } else {
+                List {
+                    ForEach(views) { view in
+                        let rows = findings.filter { $0.viewID == view.id }
+                        if !rows.isEmpty {
+                            Section(view.name) {
+                                ForEach(rows.indices, id: \.self) { i in
+                                    let issue = rows[i]
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(issue.title).font(.headline)
+                                            Text(issue.detail).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Button("Open View") { model.select(.view(view.id)); dismiss() }
+                                    }.padding(.vertical, 4)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HStack {
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(findings.isEmpty ? "Export…" : "Export Anyway…") {
+                    model.reviewedExport = views
+                    dismiss()
+                }.buttonStyle(.borderedProminent).disabled(findings.contains { $0.kind == .view })
+            }
+        }.padding(20).frame(width: 590, height: 440)
     }
 }

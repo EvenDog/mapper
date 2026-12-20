@@ -291,3 +291,28 @@ final class RailingTests: XCTestCase {
         XCTAssertEqual(low.boundingBox.max.y,1.1,accuracy: 0.001)
     }
 }
+
+final class LabelPlacementTests: XCTestCase {
+    /// A room or zone name moves out from under a device marker, stays inside its room, and stays put when nothing is in the way.
+    func testLabelsKeepClearOfDeviceMarkers() {
+        let room = [CGPoint(x: 0, y: 0), CGPoint(x: 400, y: 0), CGPoint(x: 400, y: 300), CGPoint(x: 0, y: 300)]
+        let size = CGSize(width: 90, height: 36), preferred = CGPoint(x: 200, y: 150)
+        func marker(_ x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x - 9, y: y - 9, width: 18, height: 18) }
+        func box(_ c: CGPoint) -> CGRect { CGRect(x: c.x - 45, y: c.y - 18, width: 90, height: 36) }
+
+        // Nothing near: the name does not move.
+        XCTAssertEqual(PlanRenderer.clearLabelCenter(size: size, preferred: preferred, inside: room, avoiding: [marker(20, 20)]), preferred)
+
+        // A marker on the name: it moves, clears the marker, stays in the room and does not go far.
+        let onTop = [marker(210, 155)]
+        let moved = PlanRenderer.clearLabelCenter(size: size, preferred: preferred, inside: room, avoiding: onTop)
+        XCTAssertNotEqual(moved, preferred)
+        XCTAssertFalse(box(moved).intersects(onTop[0]))
+        XCTAssertTrue(CGRect(x: 0, y: 0, width: 400, height: 300).contains(box(moved)))
+        XCTAssertLessThan(hypot(moved.x - preferred.x, moved.y - preferred.y), 50)
+
+        // A room too small to hold the name anywhere else: it stays where it was.
+        let tiny = [CGPoint(x: 150, y: 130), CGPoint(x: 250, y: 130), CGPoint(x: 250, y: 170), CGPoint(x: 150, y: 170)]
+        XCTAssertEqual(PlanRenderer.clearLabelCenter(size: size, preferred: preferred, inside: tiny, avoiding: onTop), preferred)
+    }
+}

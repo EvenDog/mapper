@@ -47,6 +47,7 @@ public struct PlanOptions: Sendable {
     public var ghostOtherRooms = false
     /// Lay each room type's colour faintly over its floor (kitchen orange, bedroom purple…). Off for exported pictures.
     public var showRoomTints = false
+    public var plainFloors = false
     public init() {}
 }
 
@@ -84,11 +85,21 @@ public struct PlanRenderer {
         // (A single-room view shows the room and its closets.)
         func inScope(_ room: Room) -> Bool { project.scopeShows(options.scope, room) }
         let rooms = floor.rooms.filter { inScope($0) || options.ghostOtherRooms }
+        // Where each device marker will be drawn, so room and zone names can be kept out from under them.
+        let markers: [CGRect] = !options.showDevices ? [] : project.devices(in: options.scope).compactMap { device in
+            guard let world = project.worldPosition(of: device) else { return nil }
+            let p = t.toView(Point2(world.x, world.z)), r = Self.markerRadius
+            return CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
+        }
 
         for room in rooms {
             ctx.saveGState()
             if !inScope(room) { ctx.setAlpha(0.25) }
-            drawFloor(ctx, t, room)
+            if options.plainFloors {
+                fillPolygon(ctx, room.floorPolygon.map { t.toView(room.toWorld($0)) }, CGColor(gray: 1, alpha: 1))
+            } else {
+                drawFloor(ctx, t, room)
+            }
             if options.showRoomTints, let type = room.resolvedType {
                 fillPolygon(ctx, room.floorPolygon.map { t.toView(room.toWorld($0)) }, type.tint.cgColor.copy(alpha: 0.16) ?? type.tint.cgColor)
             }
@@ -97,6 +108,10 @@ public struct PlanRenderer {
             }
             for item in room.furniture.sorted(by: { $0.elevation + $0.size.height < $1.elevation + $1.size.height }) where options.showFurniture {
                 drawFurniture(ctx, t, room, item, selected: options.selection.contains(item.id))
+            }
+            // Zone names go on after the furniture, so a chair or table never hides one.
+            if options.showZones {
+                for zone in room.zoneList { drawZoneName(ctx, t, room, zone, selected: options.selection.contains(zone.id), avoiding: markers) }
             }
             ctx.restoreGState()
         }
@@ -118,7 +133,7 @@ public struct PlanRenderer {
             ctx.restoreGState()
         }
         if options.showRoomLabels {
-            for room in rooms where inScope(room) { drawRoomLabel(ctx, t, room, options) }
+            for room in rooms where inScope(room) { drawRoomLabel(ctx, t, room, options, avoiding: markers) }
         }
         if options.showDevices {
             // Only devices in the rooms being shown: this floor's, or the one room in a single-room view.
@@ -430,10 +445,19 @@ public struct PlanRenderer {
             // Length label: outside the room where there is space, inside for a wall shared with a neighbour.
             // (On a small-scale print 0.26 m is only a few points, so a shared wall's two labels are kept at least
             // 26 points off the wall to stop them printing on top of each other.)
-            let mid = view(wall.midpoint + out * (sharedGap == nil ? thickness + 0.26 : -max(0.26, 26 / t.scale)))
-            drawText(ctx, LengthFormatter.string(wall.length, units: options.units), center: mid, size: 10.5,
+            let outside = options.plainFloors ? max(0.26, 11 / t.scale) : 0.26
+            let mid = view(wall.midpoint + out * (sharedGap == nil ? thickness + outside : -max(0.26, 26 / t.scale)))
+            ctx.saveGState()
+            ctx.translateBy(x: mid.x, y: mid.y)
+            if options.plainFloors {
+                let axis = wall.direction.rotated(by: room.rotation)
+                let angle = atan2(axis.y, axis.x)
+                ctx.rotate(by: angle >= .pi/2 ? angle - .pi : angle < -.pi/2 ? angle + .pi : angle)
+            }
+            drawText(ctx, LengthFormatter.string(wall.length, units: options.units), center: .zero, size: 10.5,
                      color: selected ? Self.highlight : CGColor(gray: 0.25, alpha: 1), bold: selected,
                      background: CGColor(gray: 1, alpha: 0.75))
+            ctx.restoreGState()
         }
     }
 
@@ -682,19 +706,77 @@ public struct PlanRenderer {
         }
     }
 
-    private func drawRoomLabel(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ options: PlanOptions) {
+    /// The radius of a device marker on the plan, in screen points. It stays the same size at every zoom.
+    static let markerRadius: CGFloat = 9
+
+    /// Finds where to put a name so that no device marker covers it.
+    /// `size` is the space the name takes up, `preferred` is where it would normally go, `outline` is the room
+    /// or zone it belongs to, and `markers` are the device markers to keep clear of (all in screen points).
+    /// Returns `preferred` if nothing is in the way. Otherwise it returns the nearest spot that is clear of
+    /// every marker and still wholly inside the outline, or `preferred` again if there is no such spot.
+    static func clearLabelCenter(size: CGSize, preferred: CGPoint, inside outline: [CGPoint], avoiding markers: [CGRect]) -> CGPoint {
+        func box(at center: CGPoint) -> CGRect {
+            CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+        }
+        // A little breathing room around each marker, so a name never quite touches one.
+        let obstacles = markers.map { $0.insetBy(dx: -3, dy: -3) }
+        func isClear(_ center: CGPoint) -> Bool { !obstacles.contains { $0.intersects(box(at: center)) } }
+        if isClear(preferred) { return preferred }
+
+        // The standard "is this point inside this shape" test: count how many edges a line going right
+        // from the point crosses. An odd count means inside.
+        func isInside(_ p: CGPoint) -> Bool {
+            var inside = false
+            var previous = outline[outline.count - 1]
+            for corner in outline {
+                if (corner.y > p.y) != (previous.y > p.y),
+                   p.x < (previous.x - corner.x) * (p.y - corner.y) / (previous.y - corner.y) + corner.x { inside.toggle() }
+                previous = corner
+            }
+            return inside
+        }
+        func fits(_ center: CGPoint) -> Bool {
+            let b = box(at: center)
+            return [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY)]
+                .allSatisfy(isInside)
+        }
+        guard outline.count >= 3 else { return preferred }
+        // Try spots on a grid around the preferred place, nearest first.
+        let step: CGFloat = 8, reach = 12
+        var best: (distance: CGFloat, center: CGPoint)?
+        for column in -reach...reach {
+            for row in -reach...reach where column != 0 || row != 0 {
+                let center = CGPoint(x: preferred.x + CGFloat(column) * step, y: preferred.y + CGFloat(row) * step)
+                let distance = hypot(center.x - preferred.x, center.y - preferred.y)
+                if distance < (best?.distance ?? .infinity), isClear(center), fits(center) { best = (distance, center) }
+            }
+        }
+        return best?.center ?? preferred
+    }
+
+    private func drawRoomLabel(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ options: PlanOptions, avoiding markers: [CGRect]) {
         let poly = room.floorPolygon
         guard !poly.isEmpty else { return }
+        let outline = poly.map { t.toView(room.toWorld($0)) }
         let c = t.toView(room.toWorld(poly.reduce(.zero, +) * (1 / Double(poly.count))))
         if room.isCloset {
             // A closet is part of its room: just a small name, and its area is counted in the room's.
-            drawText(ctx, room.name, center: c, size: 10, color: CGColor(gray: 0.3, alpha: 1), bold: false,
-                     background: CGColor(gray: 1, alpha: 0.7))
+            let size = pillSize(room.name, size: 10, bold: false)
+            drawText(ctx, room.name, center: Self.clearLabelCenter(size: size, preferred: c, inside: outline, avoiding: markers),
+                     size: 10, color: CGColor(gray: 0.3, alpha: 1), bold: false, background: CGColor(gray: 1, alpha: 0.7))
             return
         }
-        drawText(ctx, room.name, center: CGPoint(x: c.x, y: c.y - 34), size: 14, color: CGColor(gray: 0.12, alpha: 1),
+        // The name and the area under it move together, as one block 18 points apart.
+        let area = LengthFormatter.area(project.floorArea(of: room), units: options.units)
+        let name = pillSize(room.name, size: 14, bold: true), areaPill = pillSize(area, size: 10.5, bold: false)
+        let block = CGSize(width: max(name.width, areaPill.width), height: 18 + (name.height + areaPill.height) / 2)
+        // How far the name sits above the middle of the block. With nothing in the way the name is 34 points
+        // above the room's centre and the area 16 above, exactly where they have always been drawn.
+        let nameOffset = -9 + (name.height - areaPill.height) / 4
+        let middle = Self.clearLabelCenter(size: block, preferred: CGPoint(x: c.x, y: c.y - 34 - nameOffset), inside: outline, avoiding: markers)
+        drawText(ctx, room.name, center: CGPoint(x: middle.x, y: middle.y + nameOffset), size: 14, color: CGColor(gray: 0.12, alpha: 1),
                  bold: true, background: CGColor(gray: 1, alpha: 0.7))
-        drawText(ctx, LengthFormatter.area(project.floorArea(of: room), units: options.units), center: CGPoint(x: c.x, y: c.y - 16), size: 10.5,
+        drawText(ctx, area, center: CGPoint(x: middle.x, y: middle.y + nameOffset + 18), size: 10.5,
                  color: CGColor(gray: 0.3, alpha: 1), bold: false, background: CGColor(gray: 1, alpha: 0.7))
     }
 
@@ -711,20 +793,29 @@ public struct PlanRenderer {
         ctx.restoreGState()
     }
 
-    /// A zone on the plan: its shape tinted in its colour with a dashed edge, and its name in the middle.
+    /// A zone on the plan: its shape tinted in its colour with a dashed edge. Its name is drawn by `drawZoneName`.
     private func drawZone(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ zone: Zone, selected: Bool) {
         let points = zone.points.map { t.toView(room.toWorld($0)) }
         guard points.count >= 3 else { return }
         var tint = zone.color; tint.a = 0.28
         fillPolygon(ctx, points, tint.cgColor)
         strokePolygon(ctx, points, selected ? Self.highlight : zone.color.adjusted(-0.25).cgColor, width: selected ? 2.5 : 1.5, dash: [5, 4])
+    }
+
+    /// A zone's name, in the middle of its shape unless a device marker is there.
+    private func drawZoneName(_ ctx: CGContext, _ t: PlanTransform, _ room: Room, _ zone: Zone, selected: Bool, avoiding markers: [CGRect]) {
+        let points = zone.points.map { t.toView(room.toWorld($0)) }
+        guard points.count >= 3 else { return }
         let middle = points.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
-        drawText(ctx, zone.name, center: CGPoint(x: middle.x / CGFloat(points.count), y: middle.y / CGFloat(points.count)), size: 10,
+        let center = Self.clearLabelCenter(size: pillSize(zone.name, size: 10, bold: selected),
+                                           preferred: CGPoint(x: middle.x / CGFloat(points.count), y: middle.y / CGFloat(points.count)),
+                                           inside: points, avoiding: markers)
+        drawText(ctx, zone.name, center: center, size: 10,
                  color: selected ? Self.highlight : CGColor(gray: 0.2, alpha: 1), bold: selected, background: CGColor(gray: 1, alpha: 0.6))
     }
 
     private func drawDevice(_ ctx: CGContext, at p: CGPoint, device: Device, selected: Bool) {
-        let r: CGFloat = 9
+        let r = Self.markerRadius
         let circle = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
         ctx.setFillColor(device.kind.group.color.cgColor)       // each family of device has its own colour
         ctx.fillEllipse(in: circle)
@@ -751,6 +842,17 @@ public struct PlanRenderer {
         ctx.strokePath()
         ctx.setLineDash(phase: 0, lengths: [])
     }
+}
+
+/// The size of the rounded background "pill" that `drawText` draws behind a piece of text.
+/// The padding numbers here match the ones in `drawText`.
+func pillSize(_ text: String, size: CGFloat, bold: Bool) -> CGSize {
+    let font = CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system, size, nil)
+        ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+    let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+    var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+    let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+    return CGSize(width: width + size * 0.8, height: ascent + descent + size * 0.24)
 }
 
 /// Draws one line of text centred on a point, optionally on a rounded background "pill".

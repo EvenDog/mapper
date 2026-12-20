@@ -11,7 +11,19 @@ struct StudioSettings: Equatable {
     var lamps = 0.65
     var detailed = true
     var markers = true
-    var daylight: Double { max(0, sin((hour - 6) * .pi / 12)) }
+    var latitude = 40.0
+    var declination = 0.0
+    var interiorShadows = true
+    // Solar time, with noon at 12. Rotate the horizontal vector to match the plan.
+    var sunlight: (altitude: Double, bearing: Double) {
+        let lat = latitude * .pi / 180, dec = declination * .pi / 180
+        let h = (hour - 12) * .pi / 12
+        let up = sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(h)
+        let south = sin(lat) * cos(dec) * cos(h) - cos(lat) * sin(dec)
+        let east = -cos(dec) * sin(h)
+        return (asin(max(-1, min(1, up))), atan2(east, south) + orientation * .pi / 180)
+    }
+    var daylight: Double { max(0, sin(sunlight.altitude)) }
 }
 
 struct StudioPanel: View {
@@ -45,6 +57,20 @@ struct StudioPanel: View {
                 Text("Interior lights")
                 Slider(value: $settings.lamps, in: 0...1)
                 Text(settings.lamps.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+            }
+            DisclosureGroup("Sun path and shadows") {
+                Picker("Season", selection: $settings.declination) {
+                    Text("December").tag(-23.44)
+                    Text("Equinox").tag(0.0)
+                    Text("June").tag(23.44)
+                }
+                HStack {
+                    Text("Latitude")
+                    Slider(value: $settings.latitude, in: -80...80, step: 1)
+                    Text("\(Int(abs(settings.latitude)))° \(settings.latitude < 0 ? "S" : "N")").monospacedDigit()
+                }
+                Text("Approximate solar time · Noon at 12:00").font(.caption).foregroundStyle(.secondary)
+                Toggle("Ceiling light shadows", isOn: $settings.interiorShadows).disabled(!settings.detailed)
             }
             Toggle("Detailed materials and contact shadows", isOn: $settings.detailed)
             Toggle("Show device markers", isOn: $settings.markers)
@@ -144,7 +170,19 @@ final class StudioLighting {
     private func fixture(on node: SCNNode, height: Double, ceiling: Bool, id: String) {
         let source = SCNNode()
         let light = SCNLight()
-        light.type = .omni
+        light.type = ceiling ? .spot : .omni
+        if ceiling {
+            source.eulerAngles.x = -.pi / 2
+            light.spotInnerAngle = 72
+            light.spotOuterAngle = 126
+            light.zNear = 0.05
+            light.zFar = 5
+            light.shadowMapSize = CGSize(width: 1024, height: 1024)
+            light.shadowRadius = 4
+            light.shadowSampleCount = 12
+            light.shadowBias = 0.01
+            light.shadowColor = NSColor.black.withAlphaComponent(0.48)
+        }
         light.attenuationStartDistance = ceiling ? 0.55 : 0.25
         light.attenuationEndDistance = ceiling ? 4.6 : 2.7
         light.attenuationFalloffExponent = 2
@@ -220,8 +258,7 @@ final class StudioLighting {
     func apply(_ settings: StudioSettings, scene: SCNScene, camera: SCNCamera) {
         let day = settings.daylight
         let twilight = min(1, day * 2.5)
-        let altitude = 0.12 + 1.08 * day
-        let bearing = ((settings.hour - 12) * 15 + settings.orientation) * .pi / 180
+        let (altitude, bearing) = settings.sunlight
         sun?.eulerAngles = SCNVector3(-altitude, bearing, 0)
         let reach = radius * 2
         sun?.position = SCNVector3(lightTarget.x + reach * cos(altitude) * sin(bearing),
@@ -244,8 +281,14 @@ final class StudioLighting {
         camera.screenSpaceAmbientOcclusionBias = 0.018
         // Compensate for bright daylight without forcing the user to readjust the lamps.
         let power = settings.lamps * (1.7 - 1.15 * twilight)
+        // Limit simultaneous shadow maps when previewing a whole house.
+        var shadowSlots = settings.detailed && settings.interiorShadows ? 2 : 0
         for (light, id) in fixtures {
             light.intensity = power * self.power(id) * (light.attenuationEndDistance > 3 ? 10 : 4)
+            if light.type == .spot {
+                light.castsShadow = light.intensity > 0 && shadowSlots > 0
+                if light.castsShadow { shadowSlots -= 1 }
+            }
             if let color = rgb(id) {
                 light.color = color
                 light.temperature = 6500

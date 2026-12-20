@@ -21,6 +21,7 @@ struct ExportPlanView: View {
     /// `dismiss` closes this sheet.
     @Environment(\.dismiss) private var dismiss
 
+    @State private var structureOnly: Bool
     @State private var options: SheetOptions
     @State private var scaleChoice = ScaleChoice.best
     /// Which page of a many-page drawing the preview shows (0 is the first).
@@ -31,16 +32,23 @@ struct ExportPlanView: View {
         self.model = model; self.document = document
         var start = SheetOptions()
         start.scope = model.scope
+        _structureOnly = State(initialValue: model.structureOnly)
         // Start with the paper most people using these measurements have.
         start.paper = document.project.units == .imperial ? .letter : .a4
         _options = State(initialValue: start)
     }
 
-    private var project: HouseProject { document.project }
+    private var project: HouseProject { structureOnly ? document.project.structurePlan : document.project }
 
     /// The options with the Scale menu's choice applied.
     private var resolvedOptions: SheetOptions {
         var resolved = options
+        if structureOnly {
+            resolved.plainFloors = true
+            resolved.showFurniture = true
+            resolved.showZones = false
+            resolved.showDevices = false
+        }
         switch scaleChoice {
         case .best: resolved.scaleMode = .bestStandard
         case .fit: resolved.scaleMode = .fitToPage
@@ -104,12 +112,15 @@ struct ExportPlanView: View {
                 Toggle("Title strip with name, scale and scale bar", isOn: $options.showTitleStrip)
             }
             Section("Include") {
-                Toggle("Furniture", isOn: $options.showFurniture)
+                Toggle("Structure Only", isOn: $structureOnly)
+                if !structureOnly { Toggle("Furniture", isOn: $options.showFurniture) }
                 Toggle("Wall lengths", isOn: $options.showWallLengths)
                 Toggle("Room names and areas", isOn: $options.showRoomLabels)
                 Toggle("Labels and dimension lines", isOn: $options.showAnnotations)
-                Toggle("Device markers", isOn: $options.showDevices)
-                Toggle("Zones", isOn: $options.showZones)
+                if !structureOnly {
+                    Toggle("Device markers", isOn: $options.showDevices)
+                    Toggle("Zones", isOn: $options.showZones)
+                }
                 Toggle("Grid", isOn: $options.showGrid)
             }
             Section("PNG picture") {

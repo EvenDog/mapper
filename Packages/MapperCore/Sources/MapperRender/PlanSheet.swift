@@ -90,6 +90,7 @@ public struct SheetOptions: Sendable {
     /// The strip along the bottom with the house name, scale and scale bar.
     public var showTitleStrip = true
     // Which layers are drawn.
+    public var plainFloors = false
     public var showFurniture = true
     public var showDevices = false
     public var showZones = false
@@ -200,6 +201,7 @@ public enum PlanSheet {
         plan.units = project.units
         plan.scope = options.scope
         plan.showTraceImage = false
+        plan.plainFloors = options.plainFloors
         plan.showFurniture = options.showFurniture
         plan.showDevices = options.showDevices
         plan.showZones = options.showZones

@@ -208,7 +208,7 @@ Undo and redo were tried by hand in the Mac app (undo removed an imported room, 
 - Exploded Floors is an editor preview. Exports still show a single floor or room.
 - Zone glows and the non-light device kinds (locks, sensors, thermostats…) have not been tried in a real Home Assistant.
 - Furniture can be dragged into another room on the same floor, but not to another floor.
-- No multi-select.
+- Saved groups contain furniture. A mixed selection of furniture and devices is temporary.
 - Walls shared for only part of their length are detected but the non-overlapping part may draw imperfectly.
 - Furniture is simple shapes. The catalogue is built so custom 3D models can be added, but there is no importer yet.
 - Undoing a scan import or texture import leaves the room/texture out of the project, and the unused file is dropped at the next save.
@@ -354,7 +354,18 @@ options and check that the camera stays put. Check thumbnail scrolling with a la
 
 - Run `ScanFlowUITests/testReviewReplacementAndSuggestAlignment` on iPhone and iPad.
   The simulated rescan deliberately marks one object as uncertain. Open its close-up,
-  return, replace, add a second room and apply a suggestion.
+  return, replace, compare the earlier plan in Scan History, restore, add a
+  second room, review transfer warnings and apply a suggestion.
+- Run `ScanChecksTests` for score changes, automatic placement and rejection,
+  multi-room transforms, layout warnings and restoration after marker edits.
+- On a test house, replace one room six times. Quit and reopen, check the
+  latest five versions, then restore the oldest available version. Check that
+  marker edits persist. Share a copy and verify it contains only the active rooms.
+- Capture a matching doorway with similar wall ends in separate sessions.
+  Verify the automatic placement and undo before making other edits. Repeat
+  with two similar doorway candidates and check that both remain manual.
+- On a house with overlap warnings and a previously remembered test Mac,
+  open Send to Mac. Check that nothing transfers without an explicit selection.
 - On LiDAR hardware, capture two rooms continuously. Mark a device and link it.
   Start a rescan from a different heading and cancel it. Verify the original
   room is unchanged. Repeat, rotate the new plan to match, replace, reopen and
@@ -380,3 +391,30 @@ options and check that the camera stays put. Check thumbnail scrolling with a la
   offline preview. Use simulation for all clicks.
 - Export the sample house report. Check floor totals, shared doors, printed
   room dimensions and continuation pages. Repeat with metric units.
+
+### Mac grouping, guides, clearance checks and history
+
+- Run `swift test --package-path Packages/MapperCore`. `PlanRefinementTests`
+  covers rigid rotation, independent copied groups, gaps in rotated rooms,
+  hinge direction, sliding doors and narrow passages.
+- Run `zsh Tests/check-canvas.zsh` for selection, movement, bypass, cancellation,
+  version serialization, retained files, history limits and restore/undo.
+- Group a table and two chairs, duplicate and rotate the copies. Reopen the file,
+  check the two groups are independent and ungroup one. Drag near a wall and
+  hold Option. Compare the spacing guides and labels in both unit systems.
+- Place a chair at a door and review Check Clearances. Flip the door and repeat.
+  Save a named version before cleanup. Restore it, undo, clear history on a copy
+  and save. Confirm that the current project's referenced files are present.
+
+### Structure Only, lighting and dashboard checks
+
+- Run `StructureDashboardTests` and `StructureOutputTests` in MapperCore.
+  Set `MAPPER_STRUCTURE_SAMPLE` to a PNG path for a sample plan and
+  `MAPPER_MOTION_SAMPLE` to a temporary directory for YAML, SVG and HTML fixtures.
+- Run `ScanFlowUITests/testStructureOnly` to switch the scan viewer between
+  a structure plan, structure model and furnished model.
+- The Mac canvas checks cover hidden selection, switching Split back, solar
+  elevation and disabling ceiling-light shadows.
+- On a test dashboard, check projected markers and room lighting with a real
+  Home Assistant client. Confirm the SVG overlay leaves taps on the original
+  control and respects Reduce Motion. Verify disconnected state checks offline.

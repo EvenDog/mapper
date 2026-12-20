@@ -17,7 +17,9 @@ Assistant, and once it's set up the Mac app isn't needed.
 
 | Item | Purpose |
 |---|---|
-| `www/mapper/<house>/…jpg` | The pictures. |
+| `www/mapper/<house>/…jpg` | The background pictures. |
+| `www/mapper/<house>/…png` | Transparent room and zone lighting. |
+| `www/mapper/<house>/mapper-state-*.svg` | Local animations for fans, lights, blinds and garage doors. |
 | `dashboard.yaml` | A whole dashboard, one tab per view. |
 | `cards/…yaml` | Each view as a single card, to paste into a dashboard you already have. |
 | `preview.html` | Open in a browser to try the layout. States here are **simulated**. |

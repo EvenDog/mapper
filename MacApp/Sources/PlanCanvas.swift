@@ -179,13 +179,14 @@ final class PlanCanvasView: NSView {
         options.units = project.units
         options.scope = model.scope
         options.ghostOtherRooms = true
+        options.plainFloors = model.structureOnly
         options.showGrid = model.showGrid
         // On an upper floor, the floor below shows through faintly as a guide for where walls go.
         if !model.scope.isRoom, model.floorIndex > 0 { options.underlayFloor = model.floorIndex - 1 }
         options.selection = model.selectionIDs
         options.showWallLengths = false  // Lay out all clickable labels together below.
         // The Layers menu: anything switched off there is not drawn.
-        let hidden = model.hiddenLayers
+        let hidden = model.displayedLayers
         options.showFurniture = !hidden.contains(.furniture)
         options.showDevices = !hidden.contains(.devices)
         options.showZones = !hidden.contains(.zones)
@@ -193,7 +194,7 @@ final class PlanCanvasView: NSView {
         options.showRoomTints = !hidden.contains(.roomTints)
         options.showAnnotations = !hidden.contains(.annotations)
         options.showTraceImage = !hidden.contains(.tracingPicture)
-        PlanRenderer(project: project, textures: model.document.textures).draw(in: ctx, transform: t, options: options, visible: bounds)
+        PlanRenderer(project: model.displayedProject, textures: model.document.textures).draw(in: ctx, transform: t, options: options, visible: bounds)
 
         // Square handles on the ends of a selected wall: drag them to reshape the room.
         if case .wall(let id) = model.selection, let loc = project.wallLocation(id) {
@@ -247,6 +248,7 @@ final class PlanCanvasView: NSView {
         drawOutlineInProgress(ctx, t)
         drawMeasurement(ctx, t)
         drawPlacement(ctx, t)
+        drawGuides(model.dragGuides, ctx, t)
     }
 
     /// Draws the tape measure: a line with a tick at each end and the distance in the middle.
@@ -299,7 +301,7 @@ final class PlanCanvasView: NSView {
 
     // MARK: Labels and dimension lines
 
-    private var annotationsAreShown: Bool { !model.hiddenLayers.contains(.annotations) }
+    private var annotationsAreShown: Bool { !model.displayedLayers.contains(.annotations) }
 
     /// The dimension line that is selected on its own (its end handles are only shown then).
     private var dimensionWithHandles: DimensionLine? {
@@ -424,13 +426,13 @@ final class PlanCanvasView: NSView {
             guard let box = project.bounds(of: item) else { return false }
             return box.min.x <= hi.x && box.max.x >= lo.x && box.min.y <= hi.y && box.max.y >= lo.y
         }
-        let visibleRooms = rooms(), roomIDs = Set(visibleRooms.map(\.id))
+        let visibleRooms = model.displayedProject.rooms(in: model.scope), roomIDs = Set(visibleRooms.map(\.id))
         // Hidden layers are skipped, so a box can't pick up things that aren't on screen.
         var found: Set<Selection> = []
-        if !model.hiddenLayers.contains(.furniture) {
+        if !model.displayedLayers.contains(.furniture) {
             found = Set(visibleRooms.flatMap(\.furniture).filter { touches(.furniture($0.id)) }.map { Selection.furniture($0.id) })
         }
-        for device in project.devices where !model.hiddenLayers.contains(.devices) && touches(.device(device.id))
+        for device in project.devices where !model.displayedLayers.contains(.devices) && touches(.device(device.id))
             && (project.deviceRoomID(device).map(roomIDs.contains) ?? false) {
             found.insert(.device(device.id))
         }
@@ -606,7 +608,7 @@ final class PlanCanvasView: NSView {
     }
 
     private func device(at world: Point2, tolerance: Double) -> Device? {
-        guard !model.hiddenLayers.contains(.devices) else { return nil }
+        guard !model.displayedLayers.contains(.devices) else { return nil }
         // Only devices in the rooms being shown (this floor's, or the one room in single-room view).
         return project.devices(in: model.scope).last { d in
             guard let p = project.worldPosition(of: d) else { return false }
@@ -629,11 +631,11 @@ final class PlanCanvasView: NSView {
     }
 
     private func furniture(at world: Point2) -> (room: Room, item: Furniture)? {
-        guard !model.hiddenLayers.contains(.furniture) else { return nil }
+        guard !model.displayedLayers.contains(.furniture) else { return nil }
         var best: (Room, Furniture)?
         for room in rooms() {
             let local = room.toLocal(world)
-            for item in room.furniture {
+            for item in room.furniture where !model.structureOnly || item.isBuildingElement {
                 let p = (local - item.position).rotated(by: -item.rotation)       // into the furniture's own axes
                 guard abs(p.x) <= max(0.12, item.size.width / 2), abs(p.y) <= max(0.12, item.size.depth / 2) else { continue }
                 // If several overlap (a lamp on a table, a table on a rug), prefer the one that is highest up.
@@ -668,6 +670,26 @@ final class PlanCanvasView: NSView {
                                rotation: drop ? 0 : model.placementRotation)
     }
 
+    private func drawGuides(_ guides: [PlanGuide], _ ctx: CGContext, _ t: PlanTransform) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        for guide in guides {
+            let a = t.toView(guide.start), b = t.toView(guide.end)
+            let color = (guide.kind == .clearance ? NSColor.systemBlue : NSColor.systemPurple).cgColor
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(1.5)
+            ctx.setLineDash(phase: 0, lengths: guide.kind == .alignment ? [5, 3] : [])
+            ctx.move(to: a); ctx.addLine(to: b); ctx.strokePath()
+            guard guide.kind != .alignment else { continue }
+            ctx.setFillColor(color)
+            for p in [a, b] { ctx.fillEllipse(in: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)) }
+            let label = LengthFormatter.string(guide.start.distance(to: guide.end), units: project.units)
+            drawText(ctx, guide.kind == .spacing ? "= " + label : label,
+                     center: CGPoint(x: (a.x+b.x)/2, y: (a.y+b.y)/2 - 12),
+                     size: 11, color: color, bold: true, background: CGColor(gray: 1, alpha: 0.95))
+        }
+    }
+
     private func drawPlacement(_ ctx: CGContext, _ t: PlanTransform) {
         var preview = dragPreview
         if preview == nil, case .addFurniture(let kind) = model.tool, let point = hoverPoint {
@@ -695,6 +717,7 @@ final class PlanCanvasView: NSView {
             ctx.strokePath()
         }
         ctx.restoreGState()
+        drawGuides(preview.guides, ctx, t)
         if let hint = preview.hint {
             let text = NSAttributedString(string: hint, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: NSColor.white])
@@ -862,6 +885,7 @@ final class PlanCanvasView: NSView {
         // something that is already part of a group starts moving the whole group.
         func handledAsGroup(_ item: Selection) -> Bool {
             if shift { model.toggleSelection(item); return true }
+            if !model.selected.contains(item) { model.select(item) }
             guard model.selected.count > 1, model.selected.contains(item) else { return false }
             model.beginDrag(moving: model.selectionIDs)
             drag = .group(start: world, base: project, items: model.arrangeItems)
@@ -950,7 +974,7 @@ final class PlanCanvasView: NSView {
             return
         }
         // 5b. A zone on the floor: select it, and drag to slide it. (Shift is left to the selection box.)
-        if !shift, !model.hiddenLayers.contains(.zones), let zoneID = project.zoneID(at: world, in: rooms()) {
+        if !shift, !model.displayedLayers.contains(.zones), let zoneID = project.zoneID(at: world, in: rooms()) {
             model.select(.zone(zoneID)); model.beginDrag(); drag = .zone(zoneID, lastWorld: world)
             return
         }
@@ -1064,15 +1088,12 @@ final class PlanCanvasView: NSView {
 
         case .group(let start, let base, let items):
             // Start again from the house as it was and slide every item by the distance dragged so far.
-            let delta = snap(world - start)
-            model.drag { p in
-                p = base
-                for item in items { p.move(item, byWorld: delta) }
-            }
+            let delta = event.modifierFlags.contains(.option) ? world - start : snap(world - start)
+            model.moveLayout(items, from: base, delta: delta, bypass: event.modifierFlags.contains(.option))
 
         case .marquee(let start, _, let base, let additive, let clickedRoom):
             drag = .marquee(start: start, current: world, base: base, additive: additive, clickedRoom: clickedRoom)
-            model.selected = base.union(items(inBoxFrom: start, to: world))
+            model.selected = base.union(model.expandingGroups(items(inBoxFrom: start, to: world)))
 
         case .resizeFurniture(let id, let sx, let sy):
             model.drag { p in
@@ -1280,8 +1301,9 @@ final class PlanCanvasView: NSView {
                 }
             }
         }
+        let floor = model.floorIndex
         var roomID: UUID?
-        model.edit(closed ? "Draw Room" : "Draw Walls") { roomID = $0.addWalls(along: corners, closed: closed, joining: joining) }
+        model.edit(closed ? "Draw Room" : "Draw Walls") { roomID = $0.addWalls(along: corners, closed: closed, joining: joining, floor: floor) }
         if let roomID {
             cancelWallDrawing()
             model.select(.room(roomID))
@@ -1433,7 +1455,7 @@ extension PlanCanvasView: NSTextFieldDelegate {
 
 extension PlanCanvas {
     static func fitted(model: EditorModel, viewport: CGRect, clearInsets: EdgeInsets) -> PlanTransform {
-        let project = model.project
+        let project = model.displayedProject
         if let t = model.planTransform { return t }
         // Fit what is being shown; on a floor with no rooms yet, fit its tracing picture or the floor below.
         let floor = project.floor(for: model.scope)
@@ -1457,7 +1479,7 @@ extension PlanCanvas {
         let points: [Point2]
         switch model.selection {
         case .furniture(let id):
-            guard !model.hiddenLayers.contains(.furniture), let box = model.project.bounds(of: ArrangeItem.furniture(id)) else { return nil }
+            guard !model.displayedLayers.contains(.furniture), let box = model.project.bounds(of: ArrangeItem.furniture(id)) else { return nil }
             points = [box.min, box.max]
         case .wall(let id):
             guard let location = model.project.wallLocation(id) else { return nil }

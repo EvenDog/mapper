@@ -184,6 +184,30 @@ extension PlanCanvasView {
         press(Point2(1, 0), shift: true); release(Point2(1, 0))
         precondition(model.selection == .furniture(left.id) && doc.project == before)
         print("Shift-click passed")
+        model.toggleSelection(.furniture(right.id))
+        model.setGrouped(true)
+        model.select(nil)
+        press(left.position); release(left.position)
+        precondition(model.selected.count == 2 && model.canUngroup)
+        model.rotateSelection(by: .pi / 2)
+        precondition(abs(position(left.id).y + 1) < 1e-8 && abs(position(right.id).y - 1) < 1e-8)
+        model.duplicateSelection()
+        precondition(model.selected.count == 2 && model.canUngroup)
+        model.setGrouped(false)
+        precondition(!model.canUngroup)
+        model.select(.furniture(left.id))
+        precondition(model.selected.count == 2)
+        model.setGrouped(false)
+        doc.project = before
+        model.select(.furniture(left.id))
+        model.beginDrag(moving: [left.id])
+        model.movePiece(left.id, to: Point2(-1, 0.03), bypass: false)
+        precondition(model.dragGuides.contains { $0.kind == .alignment })
+        model.movePiece(left.id, to: Point2(-1, 0.03), bypass: true)
+        precondition(model.dragGuides.isEmpty && abs(position(left.id).y - 0.03) < 1e-8)
+        model.cancelDrag()
+        precondition(doc.project == before)
+        print("Saved groups, rigid rotation, guides and Option bypass passed")
 
         // Corner handle: dragging the bottom-right corner half a metre out grows the table and keeps the opposite corner still.
         let room = doc.project.room(roomID)!, table = doc.project.furniture(left.id)!
@@ -689,6 +713,15 @@ extension PlanCanvasView {
         precondition(furniture.childNodes.first?.geometry?.firstMaterial?.lightingModel == .physicallyBased)
         precondition(sun.intensity > 0 && bulb.intensity > 0 && canvas.pointOfView!.camera!.screenSpaceAmbientOcclusionIntensity > 0)
         let pose = nav.pose
+        precondition(bulb.type == .spot && bulb.castsShadow)
+        nav.lighting.interiorShadows = false
+        precondition(!bulb.castsShadow)
+        nav.lighting.interiorShadows = true
+        let spring = nav.lighting
+        nav.lighting.declination = 23.44
+        precondition(nav.lighting.sunlight.altitude > spring.sunlight.altitude)
+        nav.lighting = spring
+        print("Seasonal daylight and interior shadow controls passed")
         let fullPower = bulb.intensity
         var stream = HAStream()
         func packet(_ input: String) -> HAStream.Action { try! stream.receive(Data(input.utf8)) }
@@ -869,6 +902,21 @@ extension PlanCanvasView {
         nav.lighting.detailed = false
         precondition(canvas.pointOfView!.camera!.screenSpaceAmbientOcclusionIntensity == 0)
         print("Split live drag and shared undo passed")
+        model.hiddenLayers = [.furniture, .annotations]
+        model.select(.furniture(sofa))
+        model.structureOnly = true
+        driver.refresh()
+        precondition(model.selected.isEmpty && model.project == original)
+        precondition(canvas.scene!.rootNode.childNode(withName: "furniture:\(sofa)", recursively: true) == nil)
+        precondition(canvas.scene!.rootNode.childNode(withName: "device:\(lamp.id)", recursively: true) == nil)
+        precondition(self.furniture(at: .zero) == nil && device(at: Point2(1,1), tolerance: 0.05) == nil)
+        model.selectAllObjects()
+        precondition(model.selected.isEmpty)
+        model.structureOnly = false
+        driver.refresh()
+        precondition(model.displayedLayers == [.furniture, .annotations] && model.project == original)
+        precondition(canvas.scene!.rootNode.childNode(withName: "furniture:\(sofa)", recursively: true) != nil)
+        print("Structure-only split view, selection and layer restoration passed")
     }
 }
 
@@ -954,8 +1002,18 @@ extension PlanCanvasView {
         precondition(editor.tool == .addFurniture("sofa") && doc.project.room(roomID)!.furniture.isEmpty)
         editor.addFurniture(kind: "sofa", atWorld: .zero)
         precondition(editor.sidebarTab == .library && editor.libraryFilter == filter)
+        editor.mode = .model3D
+        editor.hiddenLayers = [.zones, .devices, .roomLabels]
+        editor.structureOnly = true
+        editor.startZoneMapping()
+        precondition(editor.mode == .plan && editor.tool == .drawZone && DockGroup(tool: editor.tool) == nil)
+        precondition(!editor.structureOnly && editor.hiddenLayers == [.devices, .roomLabels])
+        editor.structureOnly = true
         editor.openBrowser(.devices)
         editor.pickDevice(.lamp)
+        precondition(!editor.structureOnly && editor.hiddenLayers == [.roomLabels])
+        editor.hiddenLayers = []
+        print("Direct zone and device mapping restores only the relevant layer passed")
         precondition(editor.tool == .addDevice(.lamp))
         editor.addDevice(kind: .lamp, atWorld: .zero)
         doc.project.devices[0].entityID = "light.reading_corner"
@@ -1004,9 +1062,80 @@ extension PlanCanvasView {
         print("Scene management, preview isolation and undo passed")
     }
 
+    @MainActor static func checkVersions() throws {
+        let doc = HouseDocument()
+        let model = EditorModel(document: doc)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        model.undoManager = undo
+        doc.project.furnitureModels = [FurnitureModel(name: "Desk", size: Size3(width: 1, depth: 1, height: 1), triangles: Data([1, 2]))]
+        doc.project.scans = [ScanRecord(id: UUID(), name: "Old", importedAt: Date(), fileName: "old.mapperscan")]
+        doc.project.textures = [TextureAsset(name: "Old", fileName: "old.jpg")]
+        doc.scans["old.mapperscan"] = Data([1])
+        doc.textures["old.jpg"] = Data([2])
+        let original = doc.project
+        undo.beginUndoGrouping()
+        model.edit("Import Scan") { p in
+            p.scans = []
+            p.textures = []
+            _ = p.addRectangularRoom(name: "Office", center: .zero, width: 5, depth: 4)
+        }
+        undo.endUndoGrouping()
+        let imported = doc.project
+        precondition(doc.history.count == 1 && doc.history[0].project == original)
+        undo.undo()
+        precondition(doc.history.count == 1 && doc.project == original)
+        undo.redo()
+        precondition(doc.history.count == 1 && doc.project == imported)
+        let saved = try doc.snapshot(contentType: .mapperHouse)
+        let package = try saved.wrapper()
+        let reopened = HouseDocument()
+        reopened.project = try ProjectPackage.decodeProject(package.fileWrappers!["project.json"]!.regularFileContents!)
+        reopened.readHistory(package.fileWrappers![HouseDocument.historyFile]!.regularFileContents!)
+        precondition(reopened.history.first?.project == original && reopened.project == imported)
+        precondition(package.fileWrappers!["scans"]!.fileWrappers!["old.mapperscan"]!.regularFileContents == Data([1]))
+        precondition(package.fileWrappers!["textures"]!.fileWrappers!["old.jpg"]!.regularFileContents == Data([2]))
+        undo.beginUndoGrouping()
+        model.restore(doc.history[0])
+        undo.endUndoGrouping()
+        precondition(doc.project == original && doc.history.first?.project == imported)
+        undo.undo()
+        precondition(doc.project == imported && doc.history.count == 2)
+        for i in 1...14 { doc.checkpoint("Version \(i)", undoManager: nil) }
+        precondition(doc.history.count == HouseDocument.limit && doc.history.first?.title == "Version 14")
+        doc.replaceHistory([], undoManager: nil)
+        let cleared = try doc.snapshot(contentType: .mapperHouse)
+        precondition(cleared.package.textures.isEmpty && cleared.package.scans.isEmpty && cleared.history.isEmpty)
+        print("History persistence, retained assets, restore, limit and undo passed")
+    }
+
+    @MainActor static func checkCommandSearch() {
+        let model = EditorModel(document: HouseDocument())
+        let commands = model.paletteCommands
+        // Titles double as ids, so each must be unique.
+        precondition(Set(commands.map(\.title)).count == commands.count)
+        func first(_ query: String) -> String? { PaletteCommand.search(commands, for: query).first?.title }
+        precondition(PaletteCommand.search(commands, for: "  ").count == commands.count)
+        precondition(first("clear") == "Check Clearances…" && first("dark") == "Dark Mode" && first("WALL") == "Draw Walls")
+        precondition(first("ruler") == "Tape Measure")                       // found by a keyword alone
+        precondition(first("export plan") == "Export Plan as PDF or PNG…")   // every typed word must match
+        precondition(first("3d") == "Show 3D Model" && PaletteCommand.search(commands, for: "zzz").isEmpty)
+        precondition(commands.first { $0.title == "Delete" }?.isEnabled == false)
+        commands.first { $0.title == "Show 3D Model" }!.run()
+        precondition(model.mode == .model3D)
+        commands.first { $0.title == "Draw Walls" }!.run()
+        precondition(model.mode == .plan && model.tool == .drawWall)
+        precondition(model.paletteCommands.contains { $0.title == "Turn Off Grid" })
+        model.paletteCommands.first { $0.title == "Turn Off Grid" }!.run()
+        precondition(!model.showGrid && model.paletteCommands.contains { $0.title == "Turn On Grid" })
+        print("Command search matching, ranking and running passed")
+    }
+
     @MainActor static func main() {
+        try! checkVersions()
         checkPlacement()
         checkSidebar()
+        checkCommandSearch()
         for width: CGFloat in [1100, 1280, 1500] {
             for sidebar in [true, false] {
                 for inspector in [true, false] {

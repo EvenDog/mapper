@@ -124,7 +124,7 @@ struct Scene3DView: NSViewRepresentable {
 
         private func syncScene() {
             guard let view else { return }
-            let project = model.project
+            let project = model.displayedProject
             let stack = navigation.pose.mode == .stack
             guard detailed != navigation.lighting.detailed || stack != stacked || ceilings != model.showCeilings || project != lastProject ||
                   model.document.textures != lastTextures ||
@@ -614,7 +614,7 @@ struct Scene3DView: NSViewRepresentable {
                     dragging = (hit.type, hit.id, .zero, height - (model.project.floor(for: model.scope)?.elevation ?? 0))
                     model.select(.device(hit.id))
                 }
-                model.beginDrag(moving: [hit.id])
+                model.beginDrag(moving: model.selectionIDs)
             case .changed:
                 guard let dragging, let world = floorPoint(at: location, height: dragging.height) else { return }
                 if dragging.type == "furniture", let loc = model.project.furnitureLocation(dragging.id) {
@@ -633,7 +633,7 @@ struct Scene3DView: NSViewRepresentable {
             case .ended, .cancelled:
                 if let dragging, dragging.type == "furniture" {
                     let shown = Set(model.project.rooms(in: model.scope).map(\.id))
-                    model.drag { $0.rehomeFurniture(dragging.id, among: shown) }
+                    model.drag { p in for id in model.movingItemIDs { p.rehomeFurniture(id, among: shown) } }
                 }
                 if let dragging { model.endDrag(dragging.type == "furniture" ? "Move Furniture" : "Move Device") }
                 dragging = nil

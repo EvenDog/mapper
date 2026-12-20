@@ -108,10 +108,10 @@ struct FurnitureGallery: View {
             LibraryPicture(id: id, asset: asset)
         }
         .onDrag { FurnitureDrag.provider(id) } preview: {
-            Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor)
+            Image(systemName: "plus.circle.fill").foregroundStyle(Color.mapperAccentLine)
         }
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(active ? Color.accentColor : .clear, lineWidth: 2) }
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(active ? Color.mapperAccentLine : .clear, lineWidth: 2) }
         .overlay(alignment: .topTrailing) {
             Button { toggleFavorite(id) } label: {
                 Image(systemName: saved ? "heart.fill" : "heart").font(.caption)

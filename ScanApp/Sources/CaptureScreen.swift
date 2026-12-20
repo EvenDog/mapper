@@ -360,7 +360,7 @@ struct CaptureScreen: View {
         case .save(var room, let next):
             // Rooms after the first in one uninterrupted visit share RoomPlan's coordinates.
             room.sharesCoordinatesWithPrevious = roomsSavedThisSession > 0
-            guard store.update(scanID, { $0.saveCapture(room, replacing: original != nil) }) else { return }
+            guard store.saveCapture(room, in: scanID, replacing: original != nil, finished: next != .scanNextRoom) else { return }
             if scenePhase == .active && !lostTracking { roomsSavedThisSession += 1 }
             if next == .scanNextRoom {
                 nextRoom("Walk to the next room, then start sweeping")

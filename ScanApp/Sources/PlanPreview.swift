@@ -28,6 +28,7 @@ struct PlanPreview: View {
     var viewport: PlanTransform?
     var showDevices = false
     var showRoomLabels = true
+    var plainFloors = false
     @AppStorage("metric") private var metric = defaultMetric
 
     var body: some View {
@@ -38,6 +39,7 @@ struct PlanPreview: View {
                 var options = PlanOptions()
                 options.units = metric ? .metric : .imperial
                 options.showGrid = false
+                options.plainFloors = plainFloors
                 options.showDevices = showDevices
                 options.showRoomLabels = showRoomLabels
                 options.showWallLengths = showWallLengths

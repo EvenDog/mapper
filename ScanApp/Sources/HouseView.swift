@@ -12,6 +12,7 @@ struct HouseView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var overviewMode: Bool?
     @State private var inspected: UUID?
+    @State private var historyRoom: UUID?
     @State private var deleting: ScanRoom?
     @State private var preparing = false
     @State private var original: ScanRoom?
@@ -40,8 +41,11 @@ struct HouseView: View {
                     }
                     if scan.rooms.count > 1 {
                         Section {
-                            if needsAlignment(scan) {
-                                Label("Rooms from separate sessions may overlap. Line them up here or on your Mac.", systemImage: "square.2.layers.3d")
+                            if store.canUndoAlignment(scanID) {
+                                Label("Aligned automatically using a doorway and its wall.", systemImage: "checkmark.circle")
+                                Button("Undo Automatic Alignment") { store.undoAlignment(scanID) }
+                            } else if needsAlignment(scan) {
+                                Label("Check placement across separate sessions.", systemImage: "square.2.layers.3d")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             NavigationLink("Line Up Rooms") { AlignView(scanID: scanID) }
@@ -64,9 +68,9 @@ struct HouseView: View {
                                 Text("\(room.surfaces.filter { $0.category == .wall }.count) walls, \(room.objects.count) objects"
                                      + (deviceCount == 0 ? "" : ", \(deviceCount) \(deviceCount == 1 ? "device" : "devices")"))
                                     .font(.caption).foregroundStyle(.secondary)
-                                if room.surfaces.contains(where: { $0.confidence == .low }) || room.objects.contains(where: { $0.confidence == .low }) {
-                                    Label("Check scan", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
-                                }
+                                let quality = room.quality
+                                Text("Quality · \(quality.score)/100 · \(quality.rating)")
+                                    .font(.caption).foregroundStyle(quality.score >= 90 ? Color.secondary : Color.orange)
                             }
                             Spacer(minLength: 0)
                             Button { markingDevices = room.id } label: { Image(systemName: "lightbulb").frame(width: 40, height: 44) }
@@ -74,6 +78,7 @@ struct HouseView: View {
                             Button { renameText = room.name; renaming = room.id } label: { Image(systemName: "pencil").frame(width: 40, height: 44) }.accessibilityLabel("Rename").buttonStyle(.borderless)
                         }
                         .contextMenu {
+                            Button { historyRoom = room.id } label: { Label("Scan History", systemImage: "clock.arrow.circlepath") }
                             Button {
                                 original = room
                                 if RoomCaptureSession.isSupported { startCapture() } else { addSimulatedRoom() }
@@ -86,13 +91,18 @@ struct HouseView: View {
                         if let i = offsets.first { deleting = scan.rooms[i] }
                     }
                     if scan.rooms.isEmpty { Text("No rooms scanned yet.").foregroundStyle(.secondary) }
-                    else { Text("Touch and hold a room to rescan it.").font(.footnote).foregroundStyle(.secondary) }
+                    else { Text("Touch and hold a room to rescan or view Scan History.").font(.footnote).foregroundStyle(.secondary) }
                 }
                 if scan.rooms.isEmpty {
                     Section("Before you scan") { ScanTips() }
                 }
                 if !scan.rooms.isEmpty {
                     Section("Share and export") {
+                        NavigationLink("Check House") {
+                            let project = scan.previewProject
+                            List { HouseChecks(project: project, issues: project.floors[0].scanChecks()) }
+                                .navigationTitle("Check House")
+                        }
                         // ShareLink opens the standard share sheet: AirDrop, Save to Files, iCloud Drive, and so on.
                         ShareLink(item: store.fileURL(for: scan)) { Label("Share Scan File (.mapperscan)", systemImage: "square.and.arrow.up") }
                         if RoomCaptureSession.isSupported {
@@ -128,6 +138,9 @@ struct HouseView: View {
                 if let room = scan.rooms.first(where: { $0.id == id }) {
                     ScanInspector(project: room.previewProject, scanID: scanID)
                 }
+            }
+            .navigationDestination(item: $historyRoom) { id in
+                if let room = scan.rooms.first(where: { $0.id == id }) { ScanHistoryView(scanID: scanID, room: room) }
             }
             .navigationDestination(item: $markingDevices) { id in
                 RoomDevicesView(scanID: scanID, roomID: id)
@@ -169,9 +182,9 @@ struct HouseView: View {
                     }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("Permanently remove \($0.name) from this scan?") }
+            } message: { Text("Permanently remove \($0.name) and its scan history?") }
             .sheet(isPresented: $sendingToMac) {
-                SendToMacView(scanName: scan.name, fileURL: store.fileURL(for: scan))
+                SendToMacView(scan: scan, fileURL: store.fileURL(for: scan))
             }
             .sheet(isPresented: $preparing) {
                 NavigationStack {
@@ -185,7 +198,7 @@ struct HouseView: View {
             .sheet(item: $simulated, onDismiss: sendIfAsked) { room in
                 ReviewSheet(room: room, suggestedName: room.name, existingNames: scan.rooms.map(\.name), simulated: true, original: original) { decision in
                     if case .save(let saved, let next) = decision {
-                        guard store.update(scanID, { $0.saveCapture(saved, replacing: original != nil) }) else { return }
+                        guard store.saveCapture(saved, in: scanID, replacing: original != nil, finished: next != .scanNextRoom) else { return }
                         sendAfterSaving = next == .sendToMac
                     }
                     simulated = nil
@@ -451,5 +464,95 @@ private struct HouseOverview: View {
                     .accessibilityLabel("\(project.devices.count) devices")
             }.font(.subheadline.weight(.semibold)).monospacedDigit().padding(.horizontal, 16).padding(.bottom, 12)
         }.scanCard()
+    }
+}
+
+private struct ScanHistoryView: View {
+    let scanID: UUID
+    let room: ScanRoom
+    @EnvironmentObject private var store: ScanStore
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("metric") private var metric = defaultMetric
+    @State private var history: [ScanStore.Revision] = []
+    @State private var selected = 0
+    @State private var confirm = false
+    @State private var failure: String?
+
+    var body: some View {
+        List {
+            if let failure {
+                Text(failure)
+            } else if history.isEmpty {
+                ContentUnavailableView("No earlier captures", systemImage: "clock.arrow.circlepath",
+                    description: Text("The last five captures are kept on this device when you replace a room."))
+            } else if let restored = room.restoring(history[selected].room) {
+                Section(room.name) {
+                    Picker("Replaced on", selection: $selected) {
+                        ForEach(history.indices, id: \.self) { i in
+                            Text(history[i].replacedAt.formatted(date: .abbreviated, time: .standard)).tag(i)
+                        }
+                    }
+                    plan(room, "Current")
+                    plan(restored, "Earlier")
+                }
+                Section {
+                    Button("Restore Capture") { confirm = true }
+                } footer: {
+                    Text("Keeps the current name, placement and device markers. The last five captures stay on this device.")
+                }
+            }
+        }
+        .navigationTitle("Scan History")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            do { history = try store.revisions(scanID, room.id) }
+            catch { failure = "Couldn’t read scan history. \(error.localizedDescription)" }
+        }
+        .alert("Restore this capture?", isPresented: $confirm) {
+            Button("Restore") {
+                guard let restored = room.restoring(history[selected].room) else { return }
+                if store.saveCapture(restored, in: scanID, replacing: true, finished: true) { dismiss() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("The current capture will be saved in Scan History.") }
+        .scanErrors(store)
+    }
+
+    private func plan(_ capture: ScanRoom, _ title: String) -> some View {
+        let project = capture.previewProject
+        let area = LengthFormatter.area(project.allRooms.first?.area ?? 0, units: metric ? .metric : .imperial)
+        return VStack {
+            LabeledContent(title, value: "\(area) · \(capture.quality.score)/100").font(.subheadline.bold())
+            PlanPreview(project: project, showWallLengths: false, showDevices: true).frame(height: 150)
+        }
+    }
+}
+
+struct HouseChecks: View {
+    let project: HouseProject
+    let issues: [HouseScanIssue]
+
+    var body: some View {
+        if issues.isEmpty {
+            Label("No layout issues detected", systemImage: "checkmark.circle").foregroundStyle(.green)
+        } else {
+            Section("Check the layout · \(issues.count)") {
+                ForEach(issues.indices, id: \.self) { i in
+                    let issue = issues[i]
+                    NavigationLink {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(issue.title).font(.headline)
+                            Text(issue.advice)
+                            PlanPreview(project: project, showWallLengths: false, highlights: issue.highlights)
+                            NavigationLink("Explore in 2D and 3D") {
+                                ScanInspector(project: project, highlights: issue.highlights)
+                            }
+                        }.padding().navigationTitle("House Check")
+                    } label: {
+                        Label(issue.title, systemImage: "exclamationmark.triangle").font(.callout)
+                    }
+                }
+            }
+        }
     }
 }

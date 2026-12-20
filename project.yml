@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.8.0"
-    CURRENT_PROJECT_VERSION: "9"
+    MARKETING_VERSION: "0.9.0"
+    CURRENT_PROJECT_VERSION: "10"
 packages:
   MapperCore:
     path: Packages/MapperCore
@@ -41,6 +41,9 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The app's highlight colour for system controls (amber). macOS uses it unless the user has picked
+        # their own accent colour in System Settings.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
       configs:
         # Release builds (the ones published on GitHub) are signed with the Developer ID certificate,
         # so other Macs will open them. See Tools/release.zsh.

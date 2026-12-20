@@ -34,6 +34,11 @@ original capture, so use the scan file when transferring corrected placements.
 
 ### Checking a capture and replacing a room
 
+**Scan quality** gives each room a score out of 100. It weighs an incomplete
+outline and uncertain walls or openings more heavily than uncertain furniture.
+Use it to decide where to take another pass. Even a high score can miss a feature
+the camera never saw. Check important dimensions separately.
+
 On **Review Room**, scroll to **Review issues**. Tap a wall, opening, object or
 unjoined wall end to see a close-up with an orange ring and a plan for context.
 Use **Back to Review** to check the next item. An open end may be intentional.
@@ -47,6 +52,26 @@ identity, centre and existing device markers, including their links and heights.
 Only mark new devices while rescanning. Until replacement succeeds the original
 room stays saved. To abandon a real rescan, discard the attempt and exit capture.
 
+Touch and hold a saved room and choose **Scan History** to compare the current
+plan, area and quality with an earlier capture. Pick the date it was replaced,
+then choose **Restore Capture**. This keeps the current placement, name and
+device edits and saves the outgoing capture. The latest five previous captures
+stay on this device. They are excluded from shared files and duplicates.
+Deleting the room or house removes its history.
+
+When you finish a new session, Mapper Scan can line up the whole session
+automatically if there is a single matching doorway and its wall ends agree.
+Check the house preview. **Undo Automatic Alignment** is available until the
+next edit or app restart. Ambiguous matches and walls alone stay manual.
+
+Under **Share and export**, open **Check House** to inspect overlapping floors,
+possible gaps between facing walls, unmatched doorways and differences in
+nearby ceiling heights estimated from wall heights. Tap a finding to locate
+it. **Send to Mac** also checks the plan, including incomplete outlines. If
+there are findings, choose **Done** to go back or **Continue to Macs** and
+pick a Mac manually. Exterior doors and stepped ceilings may be intentional.
+Direct file sharing through AirDrop or Files skips this check.
+
 In **Line Up Rooms**, select a room and tap **Suggest Alignment**. Check the
 doorway matches first, then similar-length walls. Cycle through options and
 choose **Apply Alignment** or **Cancel**. Rooms captured continuously move as
@@ -56,6 +81,13 @@ use the manual controls. A fit can be ambiguous when rooms share similar doors.
 If you send a rescan to an existing Mac project, review the proposed changes.
 The Mac keeps edited walls and finishes. Newly detected furniture in a replaced
 room is optional so you can avoid adding duplicates.
+
+### Viewing just the building on iPhone or iPad
+
+Open **Explore in 2D and 3D → Display → Structure Only**. Switch between
+the plan and model while the setting is on. Furniture and device markers
+are hidden. Turn the setting off to recover your previous display choices.
+The saved scan and its shared file keep the full capture.
 
 ### Exploring a scan in 3D
 
@@ -205,8 +237,10 @@ Devices appear both under their room and in the **Devices** tab.
 The bottom dock has five buttons. Hover over the smaller tools for details.
 
 - **Select** closes the extra tool row and returns to selection.
-- **Build** opens Wall, Room, Door, Window, Opening, Closet and Zone. From 3D it switches to the plan.
-- **Furnish** opens the Library tab. **Devices** opens the Devices tab and its add picker.
+- **Map** opens Scan, Wall, Room, Door, Window, Opening and Closet. From 3D it switches to the plan.
+- **Devices** opens the Devices tab and its add picker.
+- **Zones** lets you outline a room area and link it to a Home Assistant entity.
+  Drawing a zone or picking a device restores the relevant layer and exits Structure Only.
 - **Measure** opens Tape, Dimension and Label in 2D and Split. In 3D it toggles the two-point tape.
 - **View options** at bottom right include Hand, Grid, Snap to Grid, Measurements and Layers in
   the plan, and Move, Cutaway, Ceilings and Save as Dashboard View in 3D. In smaller windows
@@ -244,7 +278,12 @@ Zoom to Fit (⌘0) keeps the house clear of the cards.
   - **⌘C / ⌘V** copy and paste. Pasting puts the copies beside the originals; click another room
     first and they go into the middle of that room instead. It works between house windows too.
     A copied device is not linked to Home Assistant, so two devices never share one entity.
-  - Duplicate, Rotate 90° and Delete act on the whole group.
+  - Duplicate, Rotate 90° and Delete act on the whole selection. Rotation uses the
+    center of the selection on the plan, keeping the layout together.
+  - For furniture, **Edit House → Group Furniture** (⌘G) saves the group. Click any
+    member to select the visible members together. Use **Ungroup Furniture** (⇧⌘G)
+    for individual edits. Duplicates and pasted groups have independent membership.
+    Device markers can join a temporary selection. Attached markers follow their furniture.
 - **Handles** — a piece of furniture selected on its own shows four square corner handles and a
   round knob in front of it. Drag a corner to resize (the opposite corner stays put); drag the knob
   to turn it in 15° steps, or hold **Option** for any angle.
@@ -264,7 +303,7 @@ Zoom to Fit (⌘0) keeps the house clear of the cards.
   (picture), single/double-hung, casement, sliding. In the inspector you can change the style,
   flip the hinge side, make a door swing out of the room, set width, height, sill height and
   position, or reset to that style's standard size. Each style has its own plan symbol and 3D shape.
-- **Furniture** — click **Furnish** to open a picture gallery with a search box (sofas,
+- **Furniture** — open **Library** in the sidebar for a picture gallery with a search box (sofas,
   chairs, tables, desks, beds, dressers, cabinets, shelving, appliances, lamps), click a piece,
   then click where it goes. Afterwards you can move, rotate, resize by number, recolour, duplicate or delete.
   Some pieces are *adjustable*: select one and use the **Shape** section of the inspector. An
@@ -279,6 +318,20 @@ Zoom to Fit (⌘0) keeps the house clear of the cards.
   individual walls to see inside.
 - **Units** — feet and inches or metric; type either (`12' 6"`, `3.8m`).
 - **Undo / redo** — ⌘Z / ⇧⌘Z. **Saving** is automatic, like other Mac document apps.
+
+### Finding a command, the wide dock and light or dark mode
+
+- **Find a command by name.** Press ⌘K (or click the magnifying glass in the title bar, or choose
+  **View → Find Command…**), type part of what you want, such as "clearance" or "export plan", and press
+  Return. The arrow keys move the highlight and Esc closes the panel. Commands that cannot run right now are
+  greyed out.
+- **The dock shows every tool when there is room.** In the 2D view, in a window about 1430 points wide or
+  more, the dock lists every drawing, furnishing and measuring tool by name. In a narrower window, and in
+  Split and 3D, the **Map** and **Measure** buttons open the same tools in a second row.
+- **Light or dark.** The sun or moon button in the title bar switches between light and dark. **View →
+  Appearance** also offers **Match System**. The plan itself is always drawn on white paper.
+- **Names keep clear of device markers.** A room's name and area, and a zone's name, move aside when a device
+  marker would cover them, on screen and in exported plans.
 
 ### Review a scan on the Mac
 
@@ -307,6 +360,33 @@ correct them in the editor.
   so verify identical chairs and cabinets carefully. This mode updates furniture only.
 - **Cancel** leaves the house and scan archive alone. **Import** or **Apply Changes** records
   the original scan and applies the preview as one edit.
+
+### Viewing the building without furniture
+
+Press **⇧⌘B** or select **Structure Only** in the toolbar, Layers or Edit House.
+This applies to 2D, Split and 3D in this window. Walls, doors, windows,
+stairs, ramps, columns, railings and beams stay visible. Furniture, devices,
+zones and the tracing picture disappear. Turn it off to restore the map.
+Selecting a hidden device or furnishing in the sidebar also restores the map.
+
+**Export Plan as PDF or PNG** starts with the current setting. You can also
+switch **Structure Only** on or off in the export sheet. The house file and
+saved dashboard views retain all furniture and device links.
+
+### Project history
+
+Open **More → Project History** or **Edit House → Project History**. Mapper
+keeps the last ten versions inside the house file, including earlier imported
+scans and floor images. It records the previous project before imports, floor
+cleanup, and changes to floors, room geometry, walls or openings. A finished
+drag counts as one edit. Furniture moves use ordinary Undo. For a particular
+layout, enter a name and click **Save Current Version** before experimenting.
+
+Select a version and choose a floor to preview its layout. **Restore Version**
+returns all floors, devices and dashboard views to that version. Mapper saves
+the outgoing project first. You can also undo the restore with ⌘Z.
+**Clear History** and save before sharing a project if earlier versions should
+stay private. Saving in older versions of Mapper may discard history and grouping.
 
 ### Cleaning up a floor
 
@@ -370,9 +450,11 @@ the cube menu.
 ### Preview lighting and finishes
 
 Click the **sun** in the 3D pane. Pick Morning, Day, Sunset or Night, then adjust the time,
-sun direction and interior brightness. The preview simulates a 6 a.m. sunrise and 6 p.m.
-sunset. It does not use your location, date or live device states. Furniture lamps and light
-devices illuminate nearby surfaces. Hide the device markers for a clear view of the room.
+sun direction and interior brightness. Under **Sun path and shadows** choose December,
+Equinox or June and set latitude. This is an approximate solar clock with noon at
+12:00. The default is an equinox at 40° north. No location access is needed.
+Furniture lamps and linked lights illuminate nearby surfaces. Detailed mode adds
+shadows for up to two active ceiling lights at once. Hide markers for a clear view.
 To change the actual floor or furniture finish, select it and use the inspector.
 
 Turn off **Detailed materials and contact shadows** for a lighter rendering workload.
@@ -468,7 +550,7 @@ they are drawn flat, because there is no outside to project into.
 
 ### Importing furniture on Mac
 
-Open **Furnish → Import 3D Model…**. Choose a static USDZ, triangulated OBJ, GLB or
+Open **Library → Import 3D Model…**. Choose a static USDZ, triangulated OBJ, GLB or
 glTF 2.0 file. For glTF, embed the buffers and export uncompressed triangles without
 skins or required extensions. Keep the file under 32 MB and at most 100,000 triangles.
 
@@ -634,6 +716,10 @@ clicking a tile adds it in the current room.
   It skips open edges and avoids snapping across a doorway. A monitor, laptop, table lamp
   or other small accessory that fits on a compatible tabletop takes its height. This sets
   the height once. Moving the table later does not move the objects on it.
+- Purple dashed guides align the edges or centers of nearby furniture within
+  6 cm. Paired purple measurements show equal gaps between neighbours. Blue
+  measurements show the nearest clear wall distance. In a single room, a group
+  snaps by its outside edges. The guides use the room axes and rectangular footprints.
 - Hold **Option** while placing or moving a piece to bypass snapping. Green marks a
   snap or support. Orange warns of a possible overlap with another piece in the room.
   The warning uses rectangular footprints and heights, so check irregular shapes visually.
@@ -641,6 +727,19 @@ clicking a tile adds it in the current room.
 - With **Select**, choose furniture, a room or a wall to see quick actions beside it in
   the plan or above the dock in 3D and Split. For example, use **Replace** to swap a sofa,
   **Isolate** to focus on a room, or **Split** to add a corner at a wall’s midpoint.
+
+### Checking clearances
+
+Open **More → Check Clearances** on the desired floor. Set a target width and
+select a result to highlight it on the plan. Choose **Select Opening** or
+**Select Furniture** to return to the editor, make a change and run the check again.
+
+The review checks common swinging doors, both approaches to a passage and
+opening widths after sidelights. It also flags parallel furniture or wall gaps
+at least 30 cm wide and 60 cm long that fall below your target. Rugs and overhead
+objects are excluded. The default width is 76 cm. These are layout estimates.
+Irregular shapes, curved walls, folding mechanisms and actual accessible routes
+need separate review.
 
 ### Moving furniture between rooms
 
@@ -800,7 +899,7 @@ locks and garage doors** in the panel on the right. The choice is saved with the
 A zone is an area of floor linked to an on/off entity. On the dashboard the area glows while the
 entity is on: the pool of light under a lamp, or the area a motion sensor watches.
 
-1. Choose **Build → Zone** and click each corner of the area, starting inside a
+1. Choose **Zones** and click each corner of the area, starting inside a
    room. Click the first corner again (or press Return, or double-click) to finish. Delete removes
    the last corner; Esc cancels.
 2. In the panel on the right, name it, pick the **entity** it follows (`light.`, `switch.`,
@@ -832,6 +931,17 @@ icon size. The preview shows exactly the picture that will be exported with the 
   remembered and survives re-exports.
 - With **Simulated states** off, the preview uses live states or the last manual snapshot.
 - Preview interactions do not send commands to Home Assistant.
+- Right-click a marker in simulation to test an active, inactive or unavailable
+  state. Fans spin, blinds and garage doors rise, and lights glow. In the
+  exported HTML preview, Shift-click to simulate a change independently of
+  the configured tap action. Reduce Motion suppresses animation.
+- Enable **Light up rooms** per view to illuminate a closed room whenever a
+  linked light is on. A zone for the same entity in that room takes precedence.
+- **Check View** reviews the current view. Export checks every chosen view
+  for invalid or missing links, missing floor images or models, and control
+  overlap at a representative screen width. When connected, Mapper checks
+  availability against the latest Home Assistant states. **Open View** takes
+  you back to the editor. A view with no renderable plan needs repair first.
 - **Zones** show as dashed outlines and glow when their entity is on; with simulated states, click a
   zone (or its device) to light it. In the export each zone is a separate see-through picture.
 

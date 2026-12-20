@@ -475,7 +475,7 @@ private struct MiniPlan: View {
                 var path = Path()
                 path.addLines(room.floorPolygon.map { screen(room.toWorld($0)) })
                 path.closeSubpath()
-                context.fill(path, with: .color(room.id == navigation.pose.focus ? .accentColor.opacity(0.35) : .secondary.opacity(0.12)))
+                context.fill(path, with: .color(room.id == navigation.pose.focus ? Color.mapperAccentLine.opacity(0.35) : .secondary.opacity(0.12)))
                 context.stroke(path, with: .color(.primary.opacity(0.6)), lineWidth: 1)
             }
             let point = screen(navigation.pose.planPoint)
@@ -484,7 +484,7 @@ private struct MiniPlan: View {
             var arrow = Path()
             arrow.addLines([CGPoint(x: 0,y: -9), CGPoint(x: 7,y: 7), CGPoint(x: 0,y: 4), CGPoint(x: -7,y: 7)])
             arrow.closeSubpath()
-            context.fill(arrow, with: .color(.accentColor))
+            context.fill(arrow, with: .color(.mapperAccentLine))
             context.stroke(arrow, with: .color(.white), lineWidth: 1)
         }
         .frame(width: 160, height: 116)

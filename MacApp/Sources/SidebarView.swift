@@ -7,7 +7,7 @@ import MapperCore
 import SwiftUI
 
 enum WorkspaceTab: String, CaseIterable {
-    case house = "House", library = "Library", devices = "Devices", scenes = "Scenes", layers = "Layers"
+    case house = "House", devices = "Devices", scenes = "Scenes", layers = "Layers", library = "Library"
 
     var icon: String {
         switch self {
@@ -95,8 +95,8 @@ struct SidebarView: View {
                                 Text(tab.rawValue).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
                             }
                             .frame(maxWidth: .infinity).frame(height: 46)
-                            .foregroundStyle(active ? Color.white : Color.primary)
-                            .background(active ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 9))
+                            .foregroundStyle(active ? Color.onMapperAccent : Color.primary)
+                            .background(active ? Color.mapperAccent : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
                     }
@@ -162,18 +162,25 @@ struct SidebarView: View {
 
     private var layers: some View {
         let query = layerSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let showBuilding = query.isEmpty || "Structure Only".localizedCaseInsensitiveContains(query)
         let layers = PlanLayer.allCases.filter { query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) }
         let guides = ["Grid", "Wall lengths", "Snap to grid", "Smart placement"].filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
         let scene = ["Cutaway", "Ceilings"].filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
         return Form {
+            if showBuilding {
+                Section("Building") {
+                    Toggle("Structure Only", isOn: $model.structureOnly)
+                    Text("Keep walls, openings, stairs and structural pieces in 2D and 3D.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if !layers.isEmpty {
                 Section("2D Plan") {
-                    ForEach(layers, id: \.self) { layer in
+                    ForEach(layers.filter { !model.structureOnly || $0 == .roomLabels || $0 == .annotations }, id: \.self) { layer in
                         Toggle(layer.label, isOn: Binding(get: { !model.hiddenLayers.contains(layer) }, set: { show in
                             if show { model.hiddenLayers.remove(layer) } else { model.hiddenLayers.insert(layer) }
                         }))
                     }
-                    Button("Show All Layers") { model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty)
+                    Button("Show All Layers") { model.structureOnly = false; model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty && !model.structureOnly)
                 }
             }
             if !guides.isEmpty {
@@ -193,7 +200,7 @@ struct SidebarView: View {
                     if scene.contains("Ceilings") { Toggle("Ceilings", isOn: $model.showCeilings) }
                 }
             }
-            if layers.isEmpty && guides.isEmpty && scene.isEmpty { Text("No matching layers").foregroundStyle(.secondary) }
+            if !showBuilding && layers.isEmpty && guides.isEmpty && scene.isEmpty { Text("No matching layers").foregroundStyle(.secondary) }
         }.formStyle(.grouped).scrollContentBackground(.hidden)
     }
 

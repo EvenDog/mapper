@@ -75,6 +75,7 @@ public extension HouseProject {
 
 /// Where one zone lands in an exported picture.
 public struct ZonePlacement: Codable, Equatable, Sendable {
+    public var automatic: Bool?
     public var zoneID: UUID
     public var name: String
     public var entityID: String
@@ -93,6 +94,21 @@ public extension HouseProject {
         let rooms = rooms(in: view.scope)
         var placements: [ZonePlacement] = []
         for room in rooms {
+            if view.illuminateRooms == true, room.hasClosedPerimeter {
+                let polygon = room.floorPolygon
+                let outline = polygon.compactMap { point -> Point2? in
+                    let world = room.toWorld(point)
+                    return proj.normalized(for: Point3(world.x, 0, world.y))
+                }
+                var used = Set(room.zoneList.map(\.entityID))
+                if outline.count == polygon.count && outline.count >= 3 {
+                    for device in devices where device.kind.isLightMarker && device.hasValidEntityID &&
+                        deviceRoomID(device) == room.id && used.insert(device.entityID).inserted {
+                        placements.append(ZonePlacement(automatic: true, zoneID: device.id, name: room.name,
+                            entityID: device.entityID, color: RGBA(hex: 0xFFE298), outline: outline))
+                    }
+                }
+            }
             for zone in room.zoneList where zone.points.count >= 3 {
                 // Height 0 = on the floor.
                 let outline = zone.points.compactMap { point -> Point2? in

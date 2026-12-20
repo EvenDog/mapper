@@ -131,6 +131,9 @@ public enum HAExporter {
             dashboard += indent(card, by: 6, firstLinePrefix: "- ")
             files["cards/\(stems[view.viewID] ?? slug(view.name)).yaml"] = "# Picture Elements card for “\(view.name)”. Paste into a Manual card.\n" + card
         }
+        for motion in DashboardMotion.allCases {
+            files[imageFolder(for: project) + "/" + motion.filename] = motion.svg
+        }
         files["dashboard.yaml"] = dashboard
 
         let manifest = ExportManifest(projectID: project.id, projectName: project.name, generatedAt: generatedAt,
@@ -231,7 +234,14 @@ public enum HAExporter {
         }
 
         for control in view.controls where isExportable(control) {
+            let layers = DashboardMotion.states(for: control)
+            for (state, motion) in layers where motion == .light {
+                y += motion.layer(control, state: state, prefix: imagePrefix, size: view.iconSize)
+            }
             y += controlYAML(control, iconSize: view.iconSize, pad: pad, locksToggleOnTap: locksToggleOnTap)
+            for (state, motion) in layers where motion != .light {
+                y += motion.layer(control, state: state, prefix: imagePrefix, size: view.iconSize)
+            }
             // A small red badge that only appears while the device is offline.
             y += """
               - type: conditional
@@ -376,7 +386,7 @@ public enum HAExporter {
 
         ## What's in this folder
 
-        - `\(folder)/` — the rendered background images, plus one see-through `.png` per zone glow
+        - `\(folder)/` — the background pictures, transparent lighting overlays and animated SVG markers. Copy the entire folder.
         - `dashboard.yaml` — a complete dashboard with one tab per view
         - `cards/` — the same views as single cards, if you'd rather paste one into an existing dashboard
         - `preview.html` — open in a browser to try the layout with SIMULATED device states (no Home Assistant needed)
@@ -501,12 +511,15 @@ public enum HAExporter {
           .el.unavailable::after { content: "!"; position: absolute; top: -6px; right: -6px; width: 16px; height: 16px;
                 border-radius: 50%; background: #d32f2f; color: #fff; font: 700 12px/16px system-ui; text-align: center; }
           .el.text { border-radius: 999px; width: auto !important; height: auto !important; padding: 4px 9px; font-weight: 600; color: #1c2a33; }
+          .zone { animation: illuminate .45s ease-out; }
+          @keyframes illuminate { from {opacity:0} to {opacity:1} }
+          @media (prefers-reduced-motion: reduce) { .zone { animation:none } }
           .zone { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
           .nav { background: rgba(255,255,255,.72); color: #37474f; font-size: 15px; }
           .tip { position: absolute; transform: translate(-50%, 0); font: 600 11px system-ui; line-height: 1.2; background: rgba(0,0,0,.6);
                 color: #fff; padding: 2px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
         </style></head><body>
-        <div class="banner">SIMULATED STATES — this preview is not connected to Home Assistant. Click a control to try its configured tap action. Option-click marks it unavailable. A zone glows while its entity is "on".</div>
+        <div class="banner">SIMULATED STATES — this preview is not connected to Home Assistant. Click a control to try its configured tap action. Option-click marks it unavailable. Shift-click simulates a change even on protected controls. A zone glows while its entity is "on".</div>
         <div class="bar">
           <span>Screen size:</span>
           <select id="size">
@@ -528,7 +541,7 @@ public enum HAExporter {
         const reading = { temperatureSensor: "21.5 °C", humiditySensor: "45 %", thermostat: "21°" };
         const state = {};   // entity id -> "on" | "off" | "unavailable" (pretend values)
         let current = 0;
-        function render() {
+        function render(changing) {
           const [w, h] = document.getElementById("size").value.split("x").map(Number);
           const frame = document.getElementById("frame");
           frame.style.width = w + "px"; frame.style.height = h + "px";
@@ -555,13 +568,23 @@ public enum HAExporter {
             const style = c.style || {}, value = !style.icon && reading[c.kind];
             const el = document.createElement("div"); el.className = "el " + s + (value ? " text" : "");
             el.textContent = value ? (style.showLabel ? c.name + " · " : "") + value : glyph[style.icon || c.kind] || "●";
+            const cover = c.kind === "blind" || c.kind === "garageDoor";
+            const light = ["light","lamp","ceilingLight"].includes(c.kind);
+            if (s === "on" && light) el.style.boxShadow = "0 0 24px 10px #ffcc56aa";
+            if (!style.icon && (s === "on" && (cover || c.kind === "fan") || cover && s === "off" && changing === c.entityID)) {
+              const motion = s === "off" ? "lowering" : c.kind === "garageDoor" ? "garage" : c.kind;
+              const picture = document.createElement("img");
+              picture.src = "\(folder)/mapper-state-" + motion + ".svg";
+              picture.style.width = "78%"; picture.alt = ""; el.replaceChildren(picture);
+            }
             el.title = c.name + " — " + c.entityID + " (" + s + ", simulated)";
             el.style.cssText = `left:${c.x * 100}%;top:${c.y * 100}%;width:${v.icon + pad * 2}px;height:${v.icon + pad * 2}px;font-size:${v.icon * .8}px`;
             if (style.background) el.style.background = "rgb(" + ["r","g","b"].map(k => Math.round(style.background[k]*255)).join(",") + ")";
             el.onclick = e => {
+              if (e.shiftKey) { state[c.entityID] = s === "on" ? "off" : "on"; render(c.entityID); return; }
               if (!e.altKey && v.actions[index] === "none") return;
               if (!e.altKey && v.actions[index] === "more-info") { alert(el.title); return; }
-              state[c.entityID] = e.altKey ? "unavailable" : (s === "on" ? "off" : "on"); render(); };
+              state[c.entityID] = e.altKey ? "unavailable" : (s === "on" ? "off" : "on"); render(c.entityID); };
             card.appendChild(el);
             if ((showLabels || style.showLabel) && !(value && style.showLabel)) { const t = document.createElement("div"); t.className = "tip"; t.textContent = c.name + (style.showLabel ? " · " + (value || s) : "");
               t.style.cssText = `left:${c.x * 100}%;top:calc(${c.y * 100}% + ${v.icon / 2 + pad + 3}px)`;

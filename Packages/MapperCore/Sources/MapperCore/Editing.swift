@@ -126,7 +126,11 @@ public extension HouseProject {
                 copy.walls[w].openings[o].linkedOpeningID = nil
             }
         }
-        for f in copy.furniture.indices { copy.furniture[f].id = UUID() }
+        let groups = copiedGroups(copy.furniture)
+        for f in copy.furniture.indices {
+            copy.furniture[f].id = UUID()
+            copy.furniture[f].groupID = copy.furniture[f].groupID.flatMap { groups[$0] }
+        }
         // The copy's zones follow nothing until they are linked again, like duplicated devices.
         copy.zoneList = copy.zoneList.map { var zone = $0; zone.id = UUID(); zone.entityID = ""; return zone }
         floors[p.floor].rooms.append(copy)
@@ -557,6 +561,7 @@ public extension HouseProject {
         var copy = floors[loc.path.floor].rooms[loc.path.room].furniture[loc.index]
         copy.id = UUID()
         copy.scanObjectID = nil
+        copy.groupID = nil
         copy.position = copy.position + Point2(0.3, 0.3)
         floors[loc.path.floor].rooms[loc.path.room].furniture.append(copy)
         return copy.id

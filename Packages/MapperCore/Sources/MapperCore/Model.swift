@@ -538,6 +538,8 @@ public enum FurnitureMaterial: String, Codable, Sendable, CaseIterable {
 /// A piece of furniture or an appliance. `kind` names an entry in the furniture catalog
 /// (see Catalog.swift), which describes its shape.
 public struct Furniture: Codable, Equatable, Identifiable, Sendable {
+    /// Shared by pieces that should be selected together. Older projects have independent pieces.
+    public var groupID: UUID?
     public var id = UUID()
     public var name: String
     public var kind: String
@@ -876,6 +878,7 @@ public struct SavedView: Codable, Equatable, Identifiable, Sendable {
     public var hideWallsFacingCamera = true
     public var showCeilings = false
     public var showRoomLabels = true
+    public var illuminateRooms: Bool?
     /// Size of the tappable device icons on the dashboard, in CSS pixels.
     public var iconSize: Double = 30
     /// Manual nudges for device controls, keyed by device ID, as a fraction of the image size.

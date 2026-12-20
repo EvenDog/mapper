@@ -62,6 +62,11 @@ struct InspectorView: View {
             }
         }
         Section("\(model.selected.count) items selected") {
+            HStack {
+                if model.canGroup { Button("Group") { model.setGrouped(true) } }
+                if model.canUngroup { Button("Ungroup") { model.setGrouped(false) } }
+                Button("Rotate 90°") { model.rotateSelection(by: .pi / 2) }
+            }
             Text("Drag any of them to move them together, or use the arrow keys. Use More in the toolbar to align, space or flip the group. Duplicate, Rotate and Delete act on all of them.")
                 .font(.callout).foregroundStyle(.secondary)
         }
@@ -813,8 +818,8 @@ private struct FurnitureFinish: View {
                                 Text(finish.label).font(.caption)
                             }
                             .padding(4)
-                            .background(selected ? Color.accentColor.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5) }
+                            .background(selected ? Color.mapperAccentLine.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.mapperAccentLine : Color.clear, lineWidth: 1.5) }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

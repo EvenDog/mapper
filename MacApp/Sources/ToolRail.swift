@@ -1,6 +1,7 @@
 // ToolRail.swift
 // The tool buttons that float over the drawing. They come in three strips, each placed by
-// ContentView: the dock (drawing tools, furniture and devices) at the bottom middle, the view
+// ContentView: the dock (drawing tools, furniture and devices) at the bottom middle (in a wide
+// window it shows every tool at once; in a narrow one Map and Measure open a second row), the view
 // options (grid, layers, zoom…) at the bottom right, and the selection buttons (duplicate,
 // rotate, delete) at the top of the properties card.
 
@@ -12,7 +13,7 @@ enum DockGroup {
 
     init?(tool: Tool) {
         switch tool {
-        case .drawRoom, .drawWall, .addOpening, .addCloset, .drawZone: self = .build
+        case .drawRoom, .drawWall, .addOpening, .addCloset: self = .build
         case .measure, .drawDimension, .addLabel: self = .measure
         default: return nil
         }
@@ -21,7 +22,7 @@ enum DockGroup {
 
 struct ToolRail: View {
     /// Which strip of buttons to show.
-    enum Part { case dock(Binding<DockGroup?>), tools(DockGroup), viewOptions, selection }
+    enum Part { case dock(Binding<DockGroup?>), tools(DockGroup), allTools, viewOptions, selection }
 
     @ObservedObject var model: EditorModel
     /// Watched so the buttons switch on and off as the house changes.
@@ -41,6 +42,9 @@ struct ToolRail: View {
                 drawingTools
             case .tools(.measure):
                 measuringTools
+            case .allTools:
+                allTools
+                    .onReceive(model.navigation3D.$measuring) { measuringIn3D = $0 }
             case .viewOptions:
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
@@ -85,12 +89,21 @@ struct ToolRail: View {
             model.navigation3D.setMeasuring(false)
             model.moveIn3D = false
         }
-        DockButton("Build", "cube", active: group == .build) {
+        DockButton("Map", "map", active: group == .build) {
             model.showPlan()
             model.tool = .select
             expanded.wrappedValue = group == .build ? nil : .build
         }
-        libraryButtons
+        DockButton("Devices", "powerplug", active: isAddingDevice || devicesActive) {
+            expanded.wrappedValue = nil
+            model.openBrowser(.devices)
+            model.showDeviceGallery = true
+        }
+        DockButton("Zones", "square.dashed.inset.filled", active: model.tool == .drawZone) {
+            expanded.wrappedValue = nil
+            model.startZoneMapping()
+        }
+        .help("Outline an area that lights up with a Home Assistant entity")
         if isPlan {
             DockButton("Measure", "ruler", active: group == .measure) {
                 model.tool = .select
@@ -101,7 +114,36 @@ struct ToolRail: View {
         }
     }
 
+    /// The wide dock: every tool visible and named, in four groups (pick, build, fill, measure).
+    @ViewBuilder private var allTools: some View {
+        RailButton(caption: "Select", title: "Select: click to pick, drag to move", systemImage: "cursorarrow",
+                   isActive: model.tool == .select && !libraryActive && !devicesActive && !measuringIn3D) {
+            if libraryActive || devicesActive { model.sidebarTab = .house }
+            model.tool = .select
+            model.navigation3D.setMeasuring(false)
+            model.moveIn3D = false
+        }
+        separator
+        group { drawingTools }
+        separator
+        group {
+            RailButton(caption: "Furniture", title: "Furniture: browse the library, then click the plan to place", systemImage: "sofa", isActive: libraryActive || isAddingFurniture) {
+                model.openBrowser(.library)
+            }
+            RailButton(caption: "Devices", title: "Devices: choose a light, plug or sensor to place", systemImage: "powerplug", isActive: isAddingDevice || devicesActive) {
+                model.openBrowser(.devices)
+                model.showDeviceGallery = true
+            }
+            RailButton(caption: "Zones", title: "Zones: outline an area that lights up with a Home Assistant entity", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) {
+                model.startZoneMapping()
+            }
+        }
+        separator
+        group { measuringTools }
+    }
+
     @ViewBuilder private var drawingTools: some View {
+        RailButton(caption: "Scan", title: "Import a Mapper Scan file", systemImage: "square.and.arrow.down") { model.importScanFromPanel() }
         RailButton(caption: "Wall", title: "Draw Walls: click corner to corner", systemImage: "pencil.line", isActive: model.tool == .drawWall) { model.tool = .drawWall }
         RailButton(caption: "Room", title: "Draw Rectangular Room: drag out a box", systemImage: "rectangle.dashed", isActive: model.tool == .drawRoom) { model.tool = .drawRoom }
         // Doors and windows come in several styles: pick one from the menu, then click the wall it goes in.
@@ -139,7 +181,6 @@ struct ToolRail: View {
             }
         } label: { RailIcon(caption: "Closet", systemImage: "cabinet", isActive: isAddingCloset) }
             .railMenu(help: "Closet: choose inside the room or behind a wall, then click the wall")
-        RailButton(caption: "Zone", title: "Zone: outline an area of floor that lights up on the dashboard while a light or sensor is on", systemImage: "square.dashed.inset.filled", isActive: model.tool == .drawZone) { model.tool = .drawZone }
     }
 
     @ViewBuilder private var measuringTools: some View {
@@ -152,21 +193,15 @@ struct ToolRail: View {
     private var devicesActive: Bool { browsing(.devices) }
 
     private func browsing(_ tab: WorkspaceTab) -> Bool {
-        guard case .dock(let expanded) = part else { return false }
-        return expanded.wrappedValue == nil && model.showSidebar && model.sidebarTab == tab && model.tool == .select
+        // The wide dock has no second row, so nothing is ever "expanded" there.
+        let expanded: DockGroup?
+        switch part {
+        case .dock(let binding): expanded = binding.wrappedValue
+        case .allTools: expanded = nil
+        default: return false
+        }
+        return expanded == nil && model.showSidebar && model.sidebarTab == tab && model.tool == .select
             && !measuringIn3D && !(model.mode.showsScene && model.moveIn3D)
-    }
-
-    @ViewBuilder private var libraryButtons: some View {
-        DockButton("Furnish", "sofa", active: isAddingFurniture || libraryActive) {
-            if case .dock(let expanded) = part { expanded.wrappedValue = nil }
-            model.openBrowser(.library)
-        }
-        DockButton("Devices", "powerplug", active: isAddingDevice || devicesActive) {
-            if case .dock(let expanded) = part { expanded.wrappedValue = nil }
-            model.openBrowser(.devices)
-            model.showDeviceGallery = true
-        }
     }
 
     @ViewBuilder private var selectionButtons: some View {
@@ -184,14 +219,16 @@ struct ToolRail: View {
         RailButton(title: "Measurements: show wall lengths", systemImage: "arrow.left.and.right", isActive: model.showWallLengths) { model.showWallLengths.toggle() }
         // Layers: tick or untick each kind of thing to show or hide it while you work.
         Menu {
-            ForEach(PlanLayer.allCases, id: \.self) { layer in
+            Toggle("Structure Only", isOn: $model.structureOnly)
+            Divider()
+            ForEach(PlanLayer.allCases.filter { !model.structureOnly || $0 == .roomLabels || $0 == .annotations }, id: \.self) { layer in
                 Toggle(layer.label, isOn: Binding(get: { !model.hiddenLayers.contains(layer) },
                                                   set: { show in if show { model.hiddenLayers.remove(layer) } else { model.hiddenLayers.insert(layer) } }))
             }
             Divider()
             Toggle("Smart Furniture Placement", isOn: $model.smartPlacement)
-            Button("Show Everything") { model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty)
-        } label: { RailIcon(systemImage: "square.3.layers.3d", isActive: !model.hiddenLayers.isEmpty) }
+            Button("Show Everything") { model.structureOnly = false; model.hiddenLayers = [] }.disabled(model.hiddenLayers.isEmpty && !model.structureOnly)
+        } label: { RailIcon(systemImage: "square.3.layers.3d", isActive: model.structureOnly || !model.hiddenLayers.isEmpty) }
             .railMenu(help: "Layers: show or hide furniture, devices, zones, names, room type colours, labels and the tracing picture")
     }
 
@@ -236,8 +273,8 @@ struct ToolRail: View {
         return false
     }
     private var isAddingCloset: Bool { if case .addCloset = model.tool { true } else { false } }
-    private var isAddingFurniture: Bool { if case .addFurniture = model.tool { true } else { false } }
     private var isAddingDevice: Bool { if case .addDevice = model.tool { true } else { false } }
+    private var isAddingFurniture: Bool { if case .addFurniture = model.tool { true } else { false } }
 
     private var canDuplicate: Bool {
         if model.arrangeItems.count > 1 { return true }
@@ -303,8 +340,8 @@ struct RailIcon: View {
             if let caption { Text(caption).font(.caption).lineLimit(1) }
         }
             .frame(width: caption == nil ? Self.width : 58, height: caption == nil ? 28 : 42)
-            .foregroundStyle(isActive ? Color.white : Color.primary)
-            .background(isActive ? Color.accentColor : Color.primary.opacity(isHovering && isEnabled ? 0.1 : 0),
+            .foregroundStyle(isActive ? Color.onMapperAccent : Color.primary)
+            .background(isActive ? Color.mapperAccent : Color.primary.opacity(isHovering && isEnabled ? 0.1 : 0),
                         in: RoundedRectangle(cornerRadius: 6))
             .opacity(isEnabled ? 1 : 0.3)
             .contentShape(Rectangle())      // makes the whole square clickable, not just the drawn lines
@@ -362,8 +399,8 @@ private struct DockButton: View {
                 Text(title).font(.system(size: 12, weight: .medium))
             }
             .frame(width: 72, height: 50)
-            .foregroundStyle(active ? Color.white : Color.primary)
-            .background(active ? Color.accentColor : Color.primary.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .foregroundStyle(active ? Color.onMapperAccent : Color.primary)
+            .background(active ? Color.mapperAccent : Color.primary.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

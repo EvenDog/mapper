@@ -135,6 +135,16 @@ public extension HouseProject {
         }
     }
 
+    /// Rotate the entire layout in world coordinates. Attached devices follow their furniture.
+    mutating func rotateLayout(_ items: [ArrangeItem], by angle: Double) {
+        guard let pivot = bounds(of: items)?.center else { return }
+        for item in items {
+            guard let center = bounds(of: item)?.center else { continue }
+            move(item, byWorld: pivot + (center - pivot).rotated(by: angle) - center)
+            if case .furniture(let id) = item { updateFurniture(id) { $0.rotation += angle } }
+        }
+    }
+
     // MARK: Copy and paste
 
     /// Makes a copy of a group that can be pasted later.
@@ -179,6 +189,7 @@ public extension HouseProject {
         }
 
         var pasted: [ArrangeItem] = []
+        let groups = copiedGroups(clip.furniture.map(\.item))
         for copied in clip.furniture {
             guard let room = target ?? room(copied.roomID) else { continue }
             if let ref = copied.item.assetRef, furnitureModel(ref) == nil, let model = clip.models[ref] {
@@ -187,6 +198,7 @@ public extension HouseProject {
             var item = copied.item
             item.id = UUID()
             item.scanObjectID = nil
+            item.groupID = item.groupID.flatMap { groups[$0] }
             item.position = room.toLocal(copied.world + shift)
             item.rotation = copied.worldRotation - room.rotation
             addFurniture(item, toRoom: room.id)
@@ -207,4 +219,10 @@ public extension HouseProject {
         }
         return pasted
     }
+}
+
+/// A copied layout must never select pieces from its source.
+func copiedGroups(_ items: [Furniture]) -> [UUID: UUID] {
+    Dictionary(grouping: items.compactMap(\.groupID), by: { $0 })
+        .filter { $0.value.count > 1 }.mapValues { _ in UUID() }
 }

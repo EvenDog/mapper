@@ -115,9 +115,9 @@ public enum ViewRenderer {
         ctx.translateBy(x: -box.minX, y: -box.minY)
         let color = zone.color
         ctx.addLines(between: points); ctx.closePath()
-        ctx.setFillColor(CGColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: 0.38)); ctx.fillPath()
+        ctx.setFillColor(CGColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: zone.automatic == true ? 0.20 : 0.38)); ctx.fillPath()
         ctx.addLines(between: points); ctx.closePath()
-        ctx.setStrokeColor(CGColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: 0.85))
+        ctx.setStrokeColor(CGColor(srgbRed: color.r, green: color.g, blue: color.b, alpha: zone.automatic == true ? 0 : 0.85))
         ctx.setLineWidth(edge); ctx.setLineJoin(.round); ctx.strokePath()
         guard let image = ctx.makeImage() else { return nil }
         return (image, box.midX / Double(imageWidth), box.midY / Double(imageHeight), box.width / Double(imageWidth))
@@ -141,7 +141,7 @@ public enum ViewRenderer {
             try data.write(to: imageDir.appendingPathComponent(fileName))
             // One see-through glow picture per zone that has a usable entity.
             var zones: [ExportedZone] = []
-            for placement in project.zonePlacements(for: view) where project.zone(placement.zoneID)?.hasValidEntityID == true {
+            for placement in project.zonePlacements(for: view) where placement.automatic == true || project.zone(placement.zoneID)?.hasValidEntityID == true {
                 guard let glow = zoneGlow(placement, imageWidth: view.imageWidth, imageHeight: view.imageHeight),
                       let png = pngData(from: glow.image) else { continue }
                 let zoneFile = "\(stem)-zone-\(zones.count + 1).png"

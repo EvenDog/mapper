@@ -625,3 +625,42 @@ final class RoomToolRenderTests: XCTestCase {
         XCTAssertEqual(open.allRooms.map(\.area).reduce(0, +), 24, accuracy: 1e-6)
     }
 }
+
+final class StructureOutputTests: XCTestCase {
+    func testPrintStructureWithoutChangingHouse() throws {
+        let house = SampleHouse.make()
+        let plan = house.structurePlan
+        var options = SheetOptions()
+        options.showFurniture = true
+        options.plainFloors = true
+        let png = try XCTUnwrap(PlanSheet.pngData(project: plan, textures: [:], options: options, dotsPerInch: 72))
+        XCTAssertNotEqual(png, PlanSheet.pngData(project: house, textures: [:], options: options, dotsPerInch: 72))
+        XCTAssertNotNil(PlanSheet.pdfData(project: plan, textures: [:], options: options))
+        if let file = ProcessInfo.processInfo.environment["MAPPER_STRUCTURE_SAMPLE"] {
+            try png.write(to: URL(fileURLWithPath: file))
+        }
+    }
+
+    func testRoomIlluminationAndDashboardFiles() throws {
+        var house = HouseProject(name: "Home")
+        let room = house.addRectangularRoom(name: "Den", center: .zero, width: 5, depth: 4)
+        let lamp = Device(name: "Lamp", entityID: "light.den", kind: .lamp, roomID: room, position: .zero)
+        house.devices = [lamp]
+        var view = SavedView(name: "Den", scope: .room(room), mode: .plan2D)
+        XCTAssertTrue(house.zonePlacements(for: view).isEmpty)
+        view.illuminateRooms = true
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: output) }
+        let manifest = try ViewRenderer.writeExport(project: house, textures: [:], views: [view], to: output)
+        let glow = try XCTUnwrap(manifest.views.first?.zones.first)
+        XCTAssertEqual(glow.entityID, lamp.entityID)
+        let folder = output.appendingPathComponent(HAExporter.imageFolder(for: house))
+        for name in [glow.imageFileName, "mapper-state-light.svg"] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path))
+        }
+        var zone = Zone(name: "Desk", points: [.zero, Point2(1,0), Point2(1,1)])
+        zone.entityID = lamp.entityID
+        house.floors[0].rooms[0].zones = [zone]
+        XCTAssertEqual(house.zonePlacements(for: view).map(\.zoneID), [zone.id])
+    }
+}
