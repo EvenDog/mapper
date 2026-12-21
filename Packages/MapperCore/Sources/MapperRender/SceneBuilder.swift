@@ -683,6 +683,7 @@ public enum SceneBuilder {
             let color = PlanRenderer.color(for: part.role, base: item.color)
             let m = material(color, shiny: shiny || part.role == .metal, emission: part.role == .glow ? 0.35 : 0)
             if item.material == .glass && part.role == .primary { m.transparency = 0.5 }
+            if part.role == .glass { m.transparency = 0.35 }       // glass cabinet doors: you can see the shelves behind
             if selected { tint(m) }
             geometry.materials = [m]
             piece.geometry = geometry

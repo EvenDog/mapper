@@ -553,6 +553,9 @@ public struct Furniture: Codable, Equatable, Identifiable, Sendable {
     public var material: FurnitureMaterial
     /// The RoomPlan object this came from, if it was scanned.
     public var scanObjectID: UUID?
+    /// True when the scanner was not sure this object was really there. Used by Clean Up Furniture.
+    /// (Nil for hand-placed pieces and in files saved before this existed.)
+    public var scanUncertain: Bool?
     /// UUID of a project furniture model, with the catalog kind as its plan symbol and fallback.
     public var assetRef: String?
     /// Optional so older houses keep independent width, depth and height editing.

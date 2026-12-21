@@ -94,7 +94,7 @@ struct FurnitureGallery: View {
             Divider()
             HStack {
                 Button("Import 3D Model…", systemImage: "plus") { Task { await model.importModel() } }
-                    .buttonStyle(.borderless).disabled(model.importingModel)
+                    .buttonStyle(.borderless).tint(.mapperAccentLine).disabled(model.importingModel)
                 Spacer()
                 if model.importingModel { ProgressView().controlSize(.small) }
             }.padding(12)

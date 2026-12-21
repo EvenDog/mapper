@@ -213,21 +213,16 @@ extension FurnitureCatalog {
                     ], elevation: 0.9),
 
         // ---- Kitchen ----
+        // The three cabinets share the cupboard builder in Catalog.swift, so each has a door count and a door style.
         CatalogItem(id: "baseCabinet", name: "Base Cabinet", category: "Kitchen",
-                    size: Size3(width: 0.9, depth: 0.62, height: 0.91), color: cabinetWhite, material: .wood, parts: [
-                        box((0, 0.47, -0.02), (1, 0.86, 0.94)), box((0, 0.97, 0), (1, 0.06, 1), .dark),
-                        box((-0.25, 0.5, 0.47), (0.46, 0.72, 0.03), .secondary), box((0.25, 0.5, 0.47), (0.46, 0.72, 0.03), .secondary),
-                    ]),
+                    size: Size3(width: 0.9, depth: 0.62, height: 0.91), color: cabinetWhite, material: .wood,
+                    options: doorOptions(2), build: cupboard(countertop: true)),
         CatalogItem(id: "upperCabinet", name: "Upper Cabinet", category: "Kitchen",
-                    size: Size3(width: 0.9, depth: 0.33, height: 0.76), color: cabinetWhite, material: .wood, parts: [
-                        box((0, 0.5, -0.03), (1, 1, 0.94)),
-                        box((-0.25, 0.5, 0.47), (0.46, 0.92, 0.04), .secondary), box((0.25, 0.5, 0.47), (0.46, 0.92, 0.04), .secondary),
-                    ], elevation: 1.37, isOverhead: true),
+                    size: Size3(width: 0.9, depth: 0.33, height: 0.76), color: cabinetWhite, material: .wood,
+                    options: doorOptions(2), build: cupboard(countertop: false), elevation: 1.37, isOverhead: true),
         CatalogItem(id: "pantry", name: "Pantry Cabinet", category: "Kitchen",
-                    size: Size3(width: 0.76, depth: 0.62, height: 2.13), color: cabinetWhite, material: .wood, parts: [
-                        box((0, 0.5, -0.02), (1, 1, 0.96)),
-                        box((-0.25, 0.5, 0.48), (0.46, 0.94, 0.03), .secondary), box((0.25, 0.5, 0.48), (0.46, 0.94, 0.03), .secondary),
-                    ]),
+                    size: Size3(width: 0.76, depth: 0.62, height: 2.13), color: cabinetWhite, material: .wood,
+                    options: doorOptions(2), build: cupboard(countertop: false)),
         CatalogItem(id: "wallOven", name: "Wall Oven", category: "Kitchen",
                     size: Size3(width: 0.76, depth: 0.62, height: 2.13), color: cabinetWhite, material: .wood, parts: [
                         box((0, 0.5, -0.02), (1, 1, 0.96)),
@@ -304,6 +299,98 @@ extension FurnitureCatalog {
                         box((0, 0.6, -0.47), (1, 0.8, 0.06)), box((0, 0.6, 0.47), (1, 0.8, 0.06)),
                         box((-0.48, 0.6, 0), (0.04, 0.8, 1)), box((0.48, 0.6, 0), (0.04, 0.8, 1)),
                     ] + legs(top: 0.3, inset: 0.46, thick: 0.05)),
+
+        // ---- Fixtures: things on the ceiling and walls, mostly ones a smart device switches ----
+        CatalogItem(id: "ceilingFan", name: "Ceiling Fan", category: "Fixtures",
+                    size: Size3(width: 1.3, depth: 1.3, height: 0.35), color: RGBA(hex: 0x8A6B4F), material: .wood, parts: [
+                        cyl((0, 0.85, 0), (0.08, 0.3, 0.08), .metal),                                 // rod down from the ceiling
+                        cyl((0, 0.55, 0), (0.2, 0.3, 0.2), .metal),                                   // motor
+                        box((0, 0.6, 0), (1, 0.05, 0.11)), box((0, 0.6, 0), (1, 0.05, 0.11), turn: .pi / 2),   // two crossed boards = four blades
+                        cyl((0, 0.3, 0), (0.18, 0.2, 0.18), .glow),                                   // light
+                    ], elevation: 2.05, isOverhead: true),
+        CatalogItem(id: "ceilingLight", name: "Ceiling Light", category: "Fixtures",
+                    size: Size3(width: 0.35, depth: 0.35, height: 0.1), color: RGBA(hex: 0xF3E9D2), material: .glass, parts: [
+                        cyl((0, 0.85, 0), (0.9, 0.3, 0.9), .metal), cyl((0, 0.35, 0), (1, 0.7, 1), .glow),
+                    ], elevation: 2.3, isOverhead: true),
+        CatalogItem(id: "pendantLight", name: "Pendant Light", category: "Fixtures",
+                    size: Size3(width: 0.35, depth: 0.35, height: 0.9), color: RGBA(hex: 0x3F4650), material: .metal, parts: [
+                        cyl((0, 0.66, 0), (0.06, 0.68, 0.06), .dark),                                 // cord
+                        cyl((0, 0.18, 0), (1, 0.3, 1)),                                               // shade
+                        cyl((0, 0.02, 0), (0.7, 0.04, 0.7), .glow),
+                    ], elevation: 1.5, isOverhead: true),
+        CatalogItem(id: "blinds", name: "Window Blind", category: "Fixtures",
+                    size: Size3(width: 1.2, depth: 0.06, height: 1.3), color: RGBA(hex: 0xEDEAE3), material: .plastic,
+                    parts: [box((0, 0.975, 0), (1, 0.05, 1), .metal)]
+                        + (0..<9).map { i in box((0, 0.05 + Double(i) * 0.1, 0), (0.98, 0.07, 0.5)) },      // slats
+                    elevation: 0.9),
+        CatalogItem(id: "curtains", name: "Curtains", category: "Fixtures",
+                    size: Size3(width: 1.8, depth: 0.12, height: 2.2), color: RGBA(hex: 0xB9A58C), material: .fabric, parts: [
+                        box((0, 0.985, 0), (1, 0.02, 0.3), .dark),                                    // rod
+                        box((-0.36, 0.48, 0), (0.28, 0.96, 1)), box((0.36, 0.48, 0), (0.28, 0.96, 1)),      // a panel each side
+                        box((-0.36, 0.48, 0.1), (0.1, 0.96, 1), .secondary), box((0.36, 0.48, 0.1), (0.1, 0.96, 1), .secondary),
+                    ]),
+        CatalogItem(id: "wallAC", name: "Wall Air Conditioner", category: "Fixtures",
+                    size: Size3(width: 0.85, depth: 0.22, height: 0.3), color: RGBA(hex: 0xF0F0EE), material: .plastic, parts: [
+                        box((0, 0.5, 0), (1, 1, 1)), box((0, 0.12, 0.42), (0.9, 0.14, 0.16), .dark),
+                    ], elevation: 2.0, isOverhead: true),
+        CatalogItem(id: "baseboardHeater", name: "Baseboard Heater", category: "Fixtures",
+                    size: Size3(width: 1.5, depth: 0.08, height: 0.2), color: RGBA(hex: 0xF0F0EE), material: .metal, parts: [
+                        box((0, 0.5, 0), (1, 1, 1)), box((0, 0.3, 0.45), (0.94, 0.3, 0.1), .dark),
+                    ]),
+        CatalogItem(id: "mirror", name: "Wall Mirror", category: "Fixtures",
+                    size: Size3(width: 0.6, depth: 0.04, height: 0.9), color: RGBA(hex: 0x6B5846), material: .wood, parts: [
+                        box((0, 0.5, -0.15), (1, 1, 0.7)), box((0, 0.5, 0.3), (0.88, 0.92, 0.4), .metal),
+                    ], elevation: 1.0),
+        CatalogItem(id: "towelRail", name: "Towel Rail", category: "Bathroom",
+                    size: Size3(width: 0.6, depth: 0.1, height: 0.5), color: RGBA(hex: 0xF4F4F1), material: .fabric, parts: [
+                        box((0, 0.97, 0.2), (1, 0.06, 0.3), .metal), box((0, 0.5, 0.2), (0.7, 1, 0.5), .light),
+                    ], elevation: 0.7),
+
+        // ---- Everyday storage and utility ----
+        CatalogItem(id: "shelvingRack", name: "Shelving Rack", category: "Storage",
+                    size: Size3(width: 1.2, depth: 0.45, height: 1.8), color: RGBA(hex: 0xB9BEC4), material: .metal,
+                    parts: [(-1.0, -1.0), (1, -1), (-1, 1), (1, 1)].map { sx, sz in cyl((sx * 0.48, 0.5, sz * 0.45), (0.03, 1, 0.08), .metal) }
+                        + (0..<5).map { i in box((0, 0.08 + Double(i) * 0.225, 0), (1, 0.02, 1)) }),
+        CatalogItem(id: "shoeRack", name: "Shoe Rack", category: "Storage",
+                    size: Size3(width: 0.8, depth: 0.3, height: 0.5), color: RGBA(hex: 0xA9805A), material: .wood, parts: [
+                        box((-0.48, 0.5, 0), (0.04, 1, 1)), box((0.48, 0.5, 0), (0.04, 1, 1)),
+                        box((0, 0.1, 0), (0.92, 0.04, 1)), box((0, 0.5, 0), (0.92, 0.04, 1)), box((0, 0.96, 0), (0.92, 0.04, 1)),
+                        box((-0.2, 0.2, 0), (0.3, 0.16, 0.8), .dark), box((0.2, 0.6, 0), (0.3, 0.16, 0.8), .dark),     // shoes
+                    ]),
+        CatalogItem(id: "coatRack", name: "Coat Rack", category: "Storage",
+                    size: Size3(width: 0.5, depth: 0.5, height: 1.75), color: RGBA(hex: 0x6B5846), material: .wood, parts: [
+                        cyl((0, 0.01, 0), (0.9, 0.02, 0.9)), cyl((0, 0.5, 0), (0.1, 1, 0.1)),
+                        box((0, 0.93, 0), (1, 0.02, 0.07)), box((0, 0.93, 0), (1, 0.02, 0.07), turn: .pi / 2),         // hooks
+                    ]),
+        CatalogItem(id: "workbench", name: "Workbench", category: "Utility",
+                    size: Size3(width: 1.8, depth: 0.65, height: 0.92), color: RGBA(hex: 0xA98562), material: .wood,
+                    parts: legs(top: 0.94, inset: 0.45, thick: 0.06) + [
+                        box((0, 0.97, 0), (1, 0.06, 1)), box((0, 0.2, 0), (0.9, 0.03, 0.86), .secondary),
+                    ]),
+        CatalogItem(id: "trashCan", name: "Trash Can", category: "Utility",
+                    size: Size3(width: 0.35, depth: 0.35, height: 0.65), color: RGBA(hex: 0xB9BEC4), material: .metal, parts: [
+                        cyl((0, 0.46, 0), (0.92, 0.92, 0.92)), cyl((0, 0.96, 0), (1, 0.08, 1), .dark),
+                    ]),
+        CatalogItem(id: "laundryBasket", name: "Laundry Basket", category: "Utility",
+                    size: Size3(width: 0.55, depth: 0.4, height: 0.6), color: RGBA(hex: 0xD9CBB3), material: .fabric, parts: [
+                        box((0, 0.48, 0), (1, 0.96, 1)), box((0, 0.98, 0), (0.86, 0.04, 0.82), .light),
+                    ]),
+        CatalogItem(id: "petCrate", name: "Pet Crate", category: "Leisure",
+                    size: Size3(width: 0.9, depth: 0.6, height: 0.65), color: RGBA(hex: 0x4A4E55), material: .metal,
+                    parts: [box((0, 0.03, 0), (1, 0.06, 1)), box((0, 0.98, 0), (1, 0.04, 1)), box((0, 0.1, 0), (0.86, 0.08, 0.84), .light)]
+                        // Upright bars along the two long sides.
+                        + (0..<9).flatMap { i in [-0.48, 0.48].map { z in box((-0.48 + Double(i) * 0.12, 0.5, z), (0.02, 0.9, 0.03)) } }),
+        CatalogItem(id: "bicycle", name: "Bicycle", category: "Leisure",
+                    size: Size3(width: 1.75, depth: 0.55, height: 1.05), color: RGBA(hex: 0xB5473C), material: .metal,
+                    // Each wheel is three stacked slabs, wide in the middle, so it reads as round from the side.
+                    parts: [-0.31, 0.31].flatMap { x in [
+                        box((x, 0.0925, 0), (0.27, 0.185, 0.08), .dark), box((x, 0.32, 0), (0.38, 0.27, 0.08), .dark),
+                        box((x, 0.5475, 0), (0.27, 0.185, 0.08), .dark),
+                    ] } + [
+                        box((0, 0.6, 0), (0.56, 0.08, 0.08)),                                         // frame
+                        box((-0.14, 0.82, 0), (0.14, 0.06, 0.3), .dark),                              // saddle
+                        box((0.26, 0.96, 0), (0.03, 0.06, 1), .dark),                                 // handlebar
+                    ]),
 
         // ---- Leisure ----
         CatalogItem(id: "piano", name: "Upright Piano", category: "Leisure",

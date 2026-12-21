@@ -273,6 +273,8 @@ final class EditorModel: ObservableObject {
     @Published var scanReview: ScanReview?
     @Published var showPlanExport = false
     @Published var showCleanup = false
+    /// True while the Clean Up Furniture sheet is open. See FurnitureCleanup.swift.
+    @Published var showFurnitureCleanup = false
     @Published var showPassages = false
     @Published var showHistory = false
     /// True while the command search (⌘K) is open. See CommandPalette.swift.

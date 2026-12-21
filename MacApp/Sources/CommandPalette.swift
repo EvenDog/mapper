@@ -136,6 +136,7 @@ extension EditorModel {
             // The house
             PaletteCommand(title: "Check Clearances…", icon: "figure.walk", keywords: "passage walkway space gaps doors") { self.showPassages = true },
             PaletteCommand(title: "Clean Up Floor…", icon: "sparkles", keywords: "tidy straighten align fix walls") { self.showCleanup = true },
+            PaletteCommand(title: "Clean Up Furniture…", icon: "trash", keywords: "clutter tidy scanned remove junk boxes wrong type") { self.showFurnitureCleanup = true },
             PaletteCommand(title: "Project History…", icon: "clock.arrow.circlepath", keywords: "versions restore earlier backup") { self.showHistory = true },
             PaletteCommand(title: "Save This 3D Angle as a Dashboard View", icon: "camera", keywords: "camera picture home assistant", isEnabled: in3D) {
                 self.addView(scope: self.scope, mode: .dollhouse3D)

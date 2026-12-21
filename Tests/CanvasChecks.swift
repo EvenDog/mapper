@@ -1131,11 +1131,47 @@ extension PlanCanvasView {
         print("Command search matching, ranking and running passed")
     }
 
+    /// Clean Up Furniture: the command opens the sheet, applying removes and retypes scanned pieces, and one Undo restores them.
+    @MainActor static func checkFurnitureCleanup() {
+        let model = EditorModel(document: HouseDocument())
+        var pile = FurnitureCatalog.make("diningTable", at: .zero); pile.scanObjectID = UUID(); pile.scanUncertain = true
+        var shelf = FurnitureCatalog.make("cabinet", at: Point2(1.5, 1)); shelf.scanObjectID = UUID()
+        model.edit("Set Up") { project in
+            let room = project.addRectangularRoom(name: "Den", center: .zero, width: 5, depth: 4)
+            project.addFurniture(pile, toRoom: room); project.addFurniture(shelf, toRoom: room)
+            project.addFurniture(FurnitureCatalog.make("sofa", at: Point2(-1.5, -1)), toRoom: room)
+        }
+        model.paletteCommands.first { $0.title == "Clean Up Furniture…" }!.run()
+        precondition(model.showFurnitureCleanup)
+        // The sheet lists the two scanned pieces (not the hand-placed sofa) and only the doubtful one starts ticked.
+        let scanned = model.project.scannedFurniture(onFloor: model.floorIndex)
+        precondition(scanned.map(\.item.id) == [pile.id, shelf.id] && scanned.filter { $0.item.clutterReason != nil }.map(\.item.id) == [pile.id])
+        let before = model.project
+        // Attach the undo manager only now, so Undo steps back over the clean-up and not the set-up above.
+        let undo = UndoManager()
+        model.undoManager = undo
+        model.edit("Clean Up Furniture") { $0.cleanUpFurniture(removing: [pile.id], retyping: [shelf.id: "bookshelf"]) }
+        precondition(model.project.furniture(pile.id) == nil && model.project.furniture(shelf.id)?.kind == "bookshelf")
+        undo.undo()
+        precondition(model.project == before)
+        if let path = ProcessInfo.processInfo.environment["CLEANUP_SHOT"] {
+            let host = NSHostingView(rootView: FurnitureCleanupSheet(model: model))
+            host.frame = NSRect(x: 0, y: 0, width: 900, height: 590)
+            host.appearance = NSAppearance(named: .aqua)      // dark text, so it shows on the picture's clear background
+            host.layoutSubtreeIfNeeded()
+            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+        }
+        print("Clean Up Furniture passed")
+    }
+
     @MainActor static func main() {
         try! checkVersions()
         checkPlacement()
         checkSidebar()
         checkCommandSearch()
+        checkFurnitureCleanup()
         for width: CGFloat in [1100, 1280, 1500] {
             for sidebar in [true, false] {
                 for inspector in [true, false] {

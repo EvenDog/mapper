@@ -84,6 +84,9 @@ public struct ScanObject: Codable, Equatable, Identifiable, Sendable {
     public var confidence: ScanConfidence
     public var dimensions: [Double]
     public var transform: [Double]
+    /// A catalogue kind picked by hand on the phone's review screen (e.g. "bookshelf"), used instead of
+    /// the kind worked out from `category`. Nil in older scan files and when nothing was changed.
+    public var kindOverride: String?
     public init(id: UUID = UUID(), category: String, attributes: [String] = [], confidence: ScanConfidence = .high,
                 dimensions: [Double], transform: [Double]) {
         self.id = id; self.category = category; self.attributes = attributes
@@ -257,13 +260,13 @@ public enum ScanImporter {
         // 3. Furniture.
         for o in scan.objects {
             guard let pose = ScanPose(o.transform), o.dimensions.count >= 3 else { continue }
-            let kind = catalogKind(forScanCategory: o.category, attributes: o.attributes)
-            var item = FurnitureCatalog.make(kind, at: pose.planCenter)
+            var item = FurnitureCatalog.make(o.catalogKind, at: pose.planCenter)
             item.size = Size3(width: max(0.05, o.dimensions[0]), depth: max(0.05, o.dimensions[2]), height: max(0.02, o.dimensions[1]))
             item.rotation = pose.planAngle
             item.elevation = max(0, pose.center.y - o.dimensions[1] / 2 - floorY)
             if item.elevation < 0.05 { item.elevation = 0 }
             item.scanObjectID = o.id
+            if o.confidence == .low { item.scanUncertain = true }
             room.furniture.append(item)
             report.furnitureImported += 1
             if o.confidence == .low { report.lowConfidenceIDs.insert(item.id); report.notes.append("\(scan.name): “\(item.name)” was scanned with low confidence.") }

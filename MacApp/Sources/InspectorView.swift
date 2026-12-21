@@ -92,11 +92,11 @@ struct InspectorView: View {
                         Image(systemName: "eye").foregroundStyle(.secondary).help("This is the floor being shown")
                     } else {
                         Button { model.scope = project.scope(forFloor: index); model.planTransform = nil; model.resetCamera3D.toggle() } label: { Image(systemName: "eye.slash") }
-                            .buttonStyle(.borderless).help("Show this floor")
+                            .buttonStyle(.borderless).tint(.mapperAccentLine).help("Show this floor")
                     }
                     if project.floors.count > 1 {
                         Button { model.deleteFloor(index) } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless).help("Delete this floor")
+                            .buttonStyle(.borderless).tint(.mapperAccentLine).help("Delete this floor")
                     }
                 }
             }
@@ -192,7 +192,7 @@ struct InspectorView: View {
         if !room.isCloset {
             Section("Closets") {
                 ForEach(closets) { closet in
-                    Button(closet.name) { model.select(.room(closet.id)) }.buttonStyle(.link)
+                    Button(closet.name) { model.select(.room(closet.id)) }.buttonStyle(.link).tint(.mapperAccentLine)
                 }
                 Menu("Add a Closet") {
                     Section("Inside the room") {
@@ -459,7 +459,7 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
                 Spacer()
                 Button("Reset") {
                     model.edit("Reset Size") { $0.updateFurniture(item.id) { $0.size = standard } }
-                }.buttonStyle(.link).disabled(item.size == standard).help("Reset to standard size")
+                }.buttonStyle(.link).tint(.mapperAccentLine).disabled(item.size == standard).help("Reset to standard size")
             }
         }
         Divider()
@@ -515,7 +515,7 @@ Menu(wall.isCurved ? "Change the Curve" : "Curve This Wall") {
             FurniturePanel("Attached devices · \(attached.count)", expanded: false) {
                 ForEach(attached) { device in
                     Button { model.select(.device(device.id)) } label: { Label("\(device.name) — \(device.entityID.isEmpty ? "no entity yet" : device.entityID)", systemImage: device.kind.sfSymbol) }
-                        .buttonStyle(.link)
+                        .buttonStyle(.link).tint(.mapperAccentLine)
                 }
             }
         }
@@ -828,7 +828,7 @@ private struct FurnitureFinish: View {
                     }
                 }
                 Button("Reset Finish") { model.resetFinish(ids) }
-                    .buttonStyle(.link).font(.callout)
+                    .buttonStyle(.link).tint(.mapperAccentLine).font(.callout)
             }
         }
     }

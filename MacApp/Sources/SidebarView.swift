@@ -153,7 +153,7 @@ struct SidebarView: View {
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
             Divider()
             Button("Add Device", systemImage: "plus") { model.showDeviceGallery = true }
-                .buttonStyle(.borderless).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .buttonStyle(.borderless).tint(.mapperAccentLine).frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 .popover(isPresented: $model.showDeviceGallery, arrowEdge: .trailing) {
                     DeviceGallery(onPick: model.pickDevice)
                 }
@@ -269,7 +269,7 @@ struct SidebarView: View {
                         Button("View of Selected Room (2D plan)") { model.addView(scope: .room(roomID), mode: .plan2D) }
                     }
                 } label: { Label("Add", systemImage: "plus") }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.borderlessButton).tint(.mapperAccentLine)
                 .fixedSize()
                 Spacer()
             }

@@ -437,7 +437,7 @@ struct SelectionActions: View {
                     Menu {
                         ReplacementChoices(model: model, item: piece)
                     } label: { Label("Replace", systemImage: "arrow.left.arrow.right") }
-                        .menuStyle(.borderlessButton).fixedSize()
+                        .menuStyle(.borderlessButton).tint(.mapperAccentLine).fixedSize()
                     Button(role: .destructive) { model.deleteSelection() } label: { Image(systemName: "trash") }
                         .help("Delete furniture")
                 }

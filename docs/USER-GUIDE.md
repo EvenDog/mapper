@@ -333,6 +333,17 @@ Zoom to Fit (⌘0) keeps the house clear of the cards.
 - **Names keep clear of device markers.** A room's name and area, and a zone's name, move aside when a device
   marker would cover them, on screen and in exported plans.
 
+### Clutter, cabinet doors and everyday pieces
+
+A room scan sometimes mistakes clutter (a laundry pile, a stack of boxes) for furniture. There are two places to fix that:
+
+- **On the phone, right after a scan.** The review screen has a **Furniture found** list. Switch off anything that is not real furniture, or tap a name to change what it is. Objects the scanner was not sure about, and very small ones, start switched off.
+- **On the Mac, any time later.** Choose **Edit House > Clean Up Furniture…** (or press ⌘K and type "clutter"). It lists every scanned piece on the current floor with the doubtful ones ticked. Tick what to remove, use **Change** to pick a different kind, then apply. One Undo brings everything back. Furniture you placed by hand is never listed.
+
+Cabinets, wardrobes, kitchen counters, base cabinets, upper cabinets and pantry cabinets have a **Door style** setting in the inspector's Shape section: solid doors, glass doors, doors open, or no doors.
+
+The furniture library also has a **Fixtures** group (ceiling fan, ceiling light, pendant light, window blind, curtains, wall air conditioner, baseboard heater, wall mirror) and more everyday pieces: towel rail, shelving rack, shoe rack, coat rack, workbench, trash can, laundry basket, pet crate and bicycle.
+
 ### Review a scan on the Mac
 
 Compare **Before** and **Preview**. A single compatible doorway can rotate and position a group

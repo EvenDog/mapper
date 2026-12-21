@@ -25,8 +25,12 @@ struct ReviewSheet: View {
     let capture: ScanRoom
     let original: ScanRoom?
     @State private var degrees = 0.0
+    /// Scanned objects switched off in "Furniture found", and kinds changed there (see FoundFurniture.swift).
+    @State private var removedObjects: Set<UUID>
+    @State private var objectKinds: [UUID: String] = [:]
     private var room: ScanRoom {
-        original?.replacingCapture(with: capture, turn: degrees * .pi / 180) ?? capture
+        let reviewed = capture.keepingFurniture(except: removedObjects, kinds: objectKinds)
+        return original?.replacingCapture(with: reviewed, turn: degrees * .pi / 180) ?? reviewed
     }
     let onDecision: (Decision) -> Void
     /// Names already used in this house, so a tapped room type becomes "Bedroom 2" rather than a second "Bedroom".
@@ -44,6 +48,8 @@ struct ReviewSheet: View {
         self.original = original
         self.onDecision = onDecision
         _name = State(initialValue: original?.name ?? suggestedName)
+        // Anything that looks like clutter starts switched off; the list lets the user switch it back on.
+        _removedObjects = State(initialValue: Set(room.objects.filter { $0.clutterReason != nil }.map(\.id)))
     }
 
     /// The scanned room run through the real importer, so the numbers here match what the Mac will get.
@@ -144,6 +150,9 @@ struct ReviewSheet: View {
                         LabeledContent("Furniture & appliances", value: "\(room.objects.count)")
                         LabeledContent("Devices marked", value: "\(room.devices?.count ?? 0)")
                     }
+                }
+                if !capture.objects.isEmpty {
+                    FoundFurnitureSection(objects: capture.objects, removed: $removedObjects, kinds: $objectKinds, units: units)
                 }
                 if !issues.isEmpty {
                     Section("Review issues (\(issues.count))") {

@@ -55,7 +55,7 @@ struct ContentView: View {
     }
 
     private var inspectorIsShown: Bool {
-        !focusedCanvas && !inspectorHidden && (!model.selected.isEmpty || showHouseSettings || model.mode == .split)
+        !focusedCanvas && !inspectorHidden && (!model.selected.isEmpty || showHouseSettings)
     }
 
     var body: some View {
@@ -139,6 +139,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.showPassages) { PassageReview(model: model, floor: model.floorIndex) }
         .sheet(isPresented: $model.showHistory) { ProjectHistory(model: model, document: document) }
         .sheet(isPresented: $model.showCleanup) { HouseCleanupSheet(model: model) }
+        .sheet(isPresented: $model.showFurnitureCleanup) { FurnitureCleanupSheet(model: model) }
         .sheet(isPresented: $model.showPlanExport) { ExportPlanView(model: model, document: document) }
         .alert(item: $model.alert) { info in
             Alert(title: Text(info.title), message: Text(info.message), dismissButton: .default(Text("OK")))
@@ -457,6 +458,7 @@ struct ContentView: View {
                 Button("Project History…") { model.showHistory = true }
                 Button("Check Clearances…") { model.showPassages = true }
                 Button("Clean Up Floor…") { model.showCleanup = true }
+                Button("Clean Up Furniture…") { model.showFurnitureCleanup = true }
                 Section("Import and Export") {
                     Button("Import Scan… (⇧⌘I)") { model.importScanFromPanel() }
                     Button("Export Home Assistant Dashboard… (⇧⌘E)") { model.exportDashboard(views: nil) }

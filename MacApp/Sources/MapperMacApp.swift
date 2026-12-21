@@ -15,6 +15,10 @@ struct MapperMacApp: App {
     init() {
         // Start listening for scans sent from the iPhone app (see ScanInbox.swift).
         ScanInbox.shared.start()
+        // Show hover tips after a third of a second; macOS waits much longer by default.
+        // "register" sets a fallback value for this app only: it is not saved and changes no other app.
+        // The number is in milliseconds (thousandths of a second).
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 350])
         // Use the light or dark look chosen last time (see Appearance.swift).
         AppAppearance.saved.apply()
     }
@@ -84,6 +88,7 @@ struct EditorCommands: Commands {
             Button("Project History…") { model?.showHistory = true }
             Button("Check Clearances…") { model?.showPassages = true }
             Button("Clean Up Floor…") { model?.showCleanup = true }
+            Button("Clean Up Furniture…") { model?.showFurnitureCleanup = true }
             Button("Group Furniture") { model?.setGrouped(true) }
                 .keyboardShortcut("g").disabled(model?.canGroup != true)
             Button("Ungroup Furniture") { model?.setGrouped(false) }

@@ -166,7 +166,7 @@ struct SceneManager: View {
                     }
                     Divider()
                     Button("Delete…", role: .destructive) { deleting = scene }
-                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).tint(.mapperAccentLine).menuIndicator(.hidden).fixedSize()
             }
             HStack {
                 Button(active ? "End" : "Preview") {

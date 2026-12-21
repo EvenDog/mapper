@@ -270,6 +270,7 @@ public struct PlanRenderer {
         case .water: RGBA(0.42, 0.72, 0.9)
         case .foliage: RGBA(0.37, 0.56, 0.35)
         case .timber: RGBA(0.52, 0.4, 0.29)
+        case .glass: RGBA(0.76, 0.88, 0.93)
         }
     }
 

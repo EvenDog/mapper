@@ -330,6 +330,40 @@ final class ScanFlowUITests: XCTestCase {
         XCTAssertFalse(house.waitForExistence(timeout: 2))
     }
 
+    /// The review screen lists what the scanner found. Switching a row off leaves that object out of the saved room.
+    @MainActor
+    func testSwitchingOffFoundFurnitureLeavesItOut() throws {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["New House Scan"].tap()
+        let nameField = app.alerts.textFields.firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+        nameField.typeText("Clutter Test House")
+        app.alerts.buttons["Create"].tap()
+
+        let add = app.buttons["Add Simulated Room"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.navigationBars["Review Room"].waitForExistence(timeout: 5))
+        // The list is below the preview, so scroll until its first switch is on screen.
+        let keep = app.switches["FoundFurnitureKeep-0"]
+        for _ in 0..<4 where !keep.isHittable { app.swipeUp() }
+        XCTAssertTrue(keep.isHittable, "the found furniture list should be on the review screen")
+        XCTAssertEqual(keep.value as? String, "1", "the simulated room has nothing doubtful, so everything starts kept")
+        keep.switches.firstMatch.tap()
+        XCTAssertEqual(keep.value as? String, "0")
+        snap("ios-8-found-furniture")
+        app.buttons["Save & Finish"].tap()
+        XCTAssertTrue(app.staticTexts["4 walls, 2 objects"].waitForExistence(timeout: 5), "one of the three objects was switched off")
+
+        // Clean up.
+        app.navigationBars.buttons.firstMatch.tap()
+        let house = app.staticTexts["Clutter Test House"]
+        XCTAssertTrue(house.waitForExistence(timeout: 5))
+        deleteHouse("Clutter Test House", in: app)
+        XCTAssertFalse(house.waitForExistence(timeout: 2))
+    }
+
     /// Marks a device by tapping a room's plan, changes its kind, and checks it is saved with the room.
     @MainActor
     func testMarkADeviceOnThePlan() throws {

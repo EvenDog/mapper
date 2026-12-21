@@ -282,6 +282,7 @@ private struct ScanTips: View {
         Label("Turn on lights, open connecting doors and clear your walking path.", systemImage: "lightbulb")
         Label("Sweep slowly around the walls. Check corners, windows and mirrors in the preview.", systemImage: "viewfinder")
         Label("Use Save & Scan Next Room to keep rooms aligned in one session.", systemImage: "door.left.hand.open")
+        Label("Clutter is fine. After each room you can switch off anything that is not furniture.", systemImage: "shippingbox")
     }
 }
 

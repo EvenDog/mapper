@@ -17,6 +17,7 @@ public enum PartRole: String, Sendable {
     case water          // pools, hot tubs
     case foliage        // leaves and grass
     case timber         // tree trunks, fence posts: brown whatever colour the piece is
+    case glass          // see-through panes (glass cabinet doors)
 }
 
 /// One building block of a piece of furniture, in "unit" coordinates:
@@ -274,26 +275,59 @@ public enum FurnitureCatalog {
          FurnitureOption(id: "columns", label: "Drawer columns", kind: .count(min: 1, max: 4), defaultValue: Double(columns))]
     }
 
+    /// The choices of the "Door style" setting, in the order they are stored (0 = first).
+    public static let doorStyles = ["Solid doors", "Glass doors", "Doors open", "No doors"]
+
     /// A cupboard with a row of doors. `countertop` adds a dark worktop (kitchen units) — wardrobes don't have one.
-    private static func cupboard(countertop: Bool) -> @Sendable (Size3, [String: Double]) -> [FurniturePart] {
+    /// The "doorStyle" setting picks solid doors, glass doors, doors standing open, or no doors at all.
+    /// Every style except solid shows the inside, so the body becomes a hollow case with shelves.
+    static func cupboard(countertop: Bool) -> @Sendable (Size3, [String: Double]) -> [FurniturePart] {
         { size, o in
             let doors = Int(o["doors"] ?? 2)
+            let style = Int(o["doorStyle"] ?? 0)
             let each = 0.96 / Double(doors)
             let bodyTop = countertop ? 0.96 : 1.0
-            var parts = [box((0, bodyTop / 2, 0), (1, bodyTop, 1))]
+            var parts: [FurniturePart]
+            if style == 0 {
+                parts = [box((0, bodyTop / 2, 0), (1, bodyTop, 1))]
+            } else {
+                // Boards 2 cm thick, as a fraction of the piece's real width, depth and height.
+                let boardX = share(0.02, of: size.width), boardY = share(0.02, of: size.height), boardZ = share(0.02, of: size.depth)
+                parts = [
+                    box((0, bodyTop / 2, -0.5 + boardZ / 2), (1, bodyTop, boardZ)),                 // back
+                    box((-0.5 + boardX / 2, bodyTop / 2, 0), (boardX, bodyTop, 1)),                 // sides
+                    box((0.5 - boardX / 2, bodyTop / 2, 0), (boardX, bodyTop, 1)),
+                    box((0, boardY / 2, 0), (1, boardY, 1)),                                        // bottom
+                    box((0, bodyTop - boardY / 2, 0), (1, boardY, 1)),                              // top
+                ]
+                // A shelf about every 40 cm of height.
+                let spaces = max(1, Int((size.height / 0.4).rounded()))
+                for i in 1..<spaces {
+                    parts.append(box((0, bodyTop * Double(i) / Double(spaces), 0), (1 - boardX * 2, boardY, 0.94), .secondary))
+                }
+            }
             if countertop { parts.append(box((0, 0.98, 0), (1.02, 0.04, 1.02), .dark)) }
-            for i in 0..<doors {
+            for i in 0..<doors where style != 3 {
                 let x = -0.48 + each * (Double(i) + 0.5)
-                parts.append(box((x, bodyTop / 2, 0.49), (each * 0.92, bodyTop * 0.86, 0.04), .secondary))
-                // Handle, on the side of the door where it opens (pairs of doors open from the middle).
-                let handleX = x + (i % 2 == 0 ? 1 : -1) * each * 0.36
-                parts.append(box((handleX, bodyTop / 2, 0.52), (min(0.03, each * 0.08), bodyTop * 0.18, 0.02), .dark))
+                // Which way this door opens: pairs of doors open from the middle, so the handle sits
+                // towards the middle (+1 = handle on the right) and the hinge on the other edge.
+                let handleSide: Double = i % 2 == 0 ? 1 : -1
+                if style == 2 {
+                    // An open door stands straight out from its hinge, so it reaches in front of the piece.
+                    let reach = each * 0.92 * size.width / max(size.depth, 0.01)        // the door's width, in depths
+                    parts.append(box((x - handleSide * each * 0.46, bodyTop / 2, 0.5 + reach / 2),
+                                     (share(0.02, of: size.width), bodyTop * 0.86, reach), .secondary))
+                    continue
+                }
+                parts.append(box((x, bodyTop / 2, 0.49), (each * 0.92, bodyTop * 0.86, 0.04), style == 1 ? .glass : .secondary))
+                parts.append(box((x + handleSide * each * 0.36, bodyTop / 2, 0.52), (min(0.03, each * 0.08), bodyTop * 0.18, 0.02), .dark))
             }
             return parts
         }
     }
-    private static func doorOptions(_ standard: Int) -> [FurnitureOption] {
-        [FurnitureOption(id: "doors", label: "Doors", kind: .count(min: 1, max: 8), defaultValue: Double(standard))]
+    static func doorOptions(_ standard: Int) -> [FurnitureOption] {
+        [FurnitureOption(id: "doors", label: "Doors", kind: .count(min: 1, max: 8), defaultValue: Double(standard)),
+         FurnitureOption(id: "doorStyle", label: "Door style", kind: .choice(doorStyles), defaultValue: 0)]
     }
 
     private static let fabric = RGBA(hex: 0x8E9AA6)
