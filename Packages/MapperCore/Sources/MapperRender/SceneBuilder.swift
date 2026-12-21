@@ -667,6 +667,19 @@ public enum SceneBuilder {
             node.addChildNode(piece)
             return node
         }
+        // A mesh piece (see KenneyLibrary.swift): one shape per colour, stretched to the piece's size.
+        for group in FurnitureCatalog.item(item.kind).mesh {
+            var mesh = Mesh()
+            let c = group.corners
+            func corner(_ i: Int) -> SCNVector3 {
+                SCNVector3(Double(c[i]) * item.size.width, Double(c[i + 1]) * item.size.height, Double(c[i + 2]) * item.size.depth)
+            }
+            for i in stride(from: 0, to: c.count, by: 9) { mesh.triangle(corner(i), corner(i + 3), corner(i + 6)) }
+            if let piece = mesh.node(color: group.color ?? item.color, glass: group.isGlass, selected: selected) {
+                piece.name = node.name
+                node.addChildNode(piece)
+            }
+        }
         let shiny = [.metal, .plastic, .stone, .glass].contains(item.material)
         for part in FurnitureCatalog.item(item.kind).parts(for: item) {
             let w = part.size.x * item.size.width, h = part.size.y * item.size.height, d = part.size.z * item.size.depth

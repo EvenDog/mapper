@@ -278,6 +278,32 @@ public struct PlanRenderer {
     /// into drawing coordinates. Shared by the plan and by the picture gallery in the Mac editor's tool rail.
     public static func drawFurnitureParts(_ ctx: CGContext, _ item: Furniture, transform m: CGAffineTransform) {
         let catalog = FurnitureCatalog.item(item.kind)
+        // A mesh piece (see KenneyLibrary.swift): fill in each of its faces as seen from above, lowest first.
+        if !catalog.meshTop.isEmpty {
+            func trace(_ face: MeshTopFace) {
+                let c = face.corners
+                func point(_ i: Int) -> CGPoint {
+                    CGPoint(x: Double(c[i]) * item.size.width, y: Double(c[i + 1]) * item.size.depth).applying(m)
+                }
+                ctx.move(to: point(0)); ctx.addLine(to: point(2)); ctx.addLine(to: point(4)); ctx.closePath()
+            }
+            // First the whole shape in a darker colour with a fat edge. Everything after is painted on top,
+            // so all that stays visible is a thin dark rim round the outside: the piece's outline.
+            for face in catalog.meshTop { trace(face) }
+            let rim = item.color.adjusted(-0.3).cgColor
+            ctx.setFillColor(rim); ctx.setStrokeColor(rim); ctx.setLineWidth(2); ctx.setLineJoin(.round)
+            ctx.drawPath(using: .fillStroke)
+            for face in catalog.meshTop {
+                let group = catalog.mesh[face.group]
+                let color = (group.color ?? item.color).adjusted(face.shade).cgColor
+                trace(face)
+                // Filling and also outlining in the same colour hides the hairline gaps between neighbouring triangles.
+                ctx.setFillColor(color); ctx.setStrokeColor(color); ctx.setLineWidth(0.5)
+                ctx.setAlpha(group.isGlass ? 0.55 : 1)
+                ctx.drawPath(using: .fillStroke)
+            }
+            ctx.setAlpha(1)
+        }
         // Draw low parts first so taller parts (cushions, lamp shades) end up on top, as seen from above.
         for part in catalog.parts(for: item).sorted(by: { $0.center.y + $0.size.y / 2 < $1.center.y + $1.size.y / 2 }) {
             var rect = CGRect(x: (part.center.x - part.size.x / 2) * item.size.width,

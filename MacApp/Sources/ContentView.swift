@@ -79,7 +79,6 @@ struct ContentView: View {
             }
             .onChange(of: geometry.size.width, initial: true) { _, width in windowWidth = width }
         }
-        .tint(.mapperTint)
         .toolbar { toolbar }
         .toolbarBackground(.hidden, for: .windowToolbar)     // a see-through title bar, so the drawing shows behind it
         .focusedSceneValue(\.editorModel, model)
@@ -184,7 +183,8 @@ struct ContentView: View {
                     .frame(minWidth: 236, maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
             }
-            .padding(.leading, left - Self.margin).padding(.trailing, right - Self.margin)
+            // The two drawings run to the window's right edge until the properties card is actually open.
+            .padding(.leading, left - Self.margin).padding(.trailing, inspectorIsShown ? right - Self.margin : 0)
             .ignoresSafeArea(.container, edges: .top)
         case .dashboard:
             DashboardView(model: model, document: document)

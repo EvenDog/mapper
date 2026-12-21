@@ -382,7 +382,9 @@ final class LibraryRenderTests: XCTestCase {
             XCTAssertNotEqual(try plan(project), empty, "\(entry.id) is invisible on the plan")
             let scene = SceneBuilder.scene(project: project, textures: [:], options: SceneOptions())
             let node = try XCTUnwrap(scene.rootNode.childNode(withName: "furniture:\(piece.id.uuidString)", recursively: true), entry.id)
-            XCTAssertEqual(node.childNodes.count, entry.parts(for: piece).count, entry.id)
+            // Box-and-cylinder pieces make one 3D shape per part; mesh pieces (the Kenney kit) one per colour.
+            let expected = entry.mesh.isEmpty ? entry.parts(for: piece).count : entry.mesh.count
+            XCTAssertEqual(node.childNodes.count, expected, entry.id)
             XCTAssertEqual(Double(node.position.y), entry.elevation, accuracy: 1e-6, "\(entry.id) starts at its own height")
         }
     }

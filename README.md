@@ -60,6 +60,12 @@ swift run mapper-sample ../../Sample    # rebuilds everything in Sample/
 4. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how it's built, the decisions made, the file formats.
 5. [docs/TESTING.md](docs/TESTING.md) — **what was really tested, what was only simulated, and known limitations.**
 
+## Credits
+
+The Library pieces in the "Kenney" groups are the [Kenney Furniture Kit](https://kenney.nl/assets/furniture-kit)
+(version 1.0) by Kenney, [www.kenney.nl](https://www.kenney.nl), released into the public domain under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). `Tools/convert-kenney.swift` packs them into the app.
+
 ## Honest status in one paragraph
 
 The Mac editor, the export, and the Home Assistant dashboard have been built and exercised, the

@@ -56,8 +56,8 @@ extension Color {
     static let mapperAccent = Color(red: 0.96, green: 0.72, blue: 0.24)
     /// Near-black text and icons for on top of `mapperAccent` (white would be too faint to read).
     static let onMapperAccent = Color(red: 0.10, green: 0.08, blue: 0.03)
-    /// A deeper amber for system controls such as the main button in a dialog, which always draw white text.
-    static let mapperTint = Color(red: 0.66, green: 0.38, blue: 0)
+    // Switches, checkboxes and the main button in a dialog get their deeper amber from the app's accent
+    // colour (AccentColor in Assets.xcassets), not from here. Ordinary buttons keep plain black or white text.
     /// Amber for outlines, small icons and text-only buttons: deep on a light background, bright on a dark one, so it shows on both.
     static let mapperAccentLine = Color(nsColor: NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

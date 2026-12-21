@@ -559,6 +559,22 @@ round top (deeper for round), a dashed line for a transom, and small ticks acros
 Bay and bow windows stand out from the outside of the wall in both. In a wall shared by two rooms
 they are drawn flat, because there is no outside to project into.
 
+### The Kenney furniture pieces
+
+The Library has six groups whose names start with **Kenney**: 120 extra pieces from the
+[Kenney Furniture Kit](https://kenney.nl/assets/furniture-kit), a free public-domain set. They cover
+living room, bedroom, kitchen, bathroom and laundry furniture, lamps, a ceiling fan, rugs, plants and
+small props such as a laptop or books, plus loose wall and floor pieces.
+
+- They are detailed shapes in several colours, and the 2D plan draws their real outline from above.
+- The colour picker changes the piece's main colour (a sofa's fabric, a table's wood). Its other
+  colours, such as legs, pillows and glass, stay as they are.
+- They resize like any other piece, but have no Shape settings such as door style or number of seats.
+- The kit's proportions are a little cartoonish, so check the size in the inspector after placing one.
+- The wall, doorway and floor pieces are loose decoration. They are not real Mapper walls: rooms,
+  doors and measurements ignore them.
+- A scan never chooses a Kenney piece by itself. Use **Replace With…** or Clean Up Furniture to swap one in.
+
 ### Importing furniture on Mac
 
 Open **Library → Import 3D Model…**. Choose a static USDZ, triangulated OBJ, GLB or

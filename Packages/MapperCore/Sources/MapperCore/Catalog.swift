@@ -84,6 +84,11 @@ public struct CatalogItem: Identifiable, Sendable {
     /// piece's own metres (x across its width, y front to back, both measured from its centre).
     /// The plan draws an arrow along it. Nil for everything that is not a staircase.
     public var climb: (@Sendable (Size3, [String: Double]) -> [Point2])? = nil
+    /// For pieces that are a detailed shape of triangles, not boxes and cylinders (see KenneyLibrary.swift):
+    /// the triangles grouped by colour. Empty for everything else.
+    public var mesh: [MeshGroup] = []
+    /// The same shape as seen from straight above, for the 2D plan.
+    public var meshTop: [MeshTopFace] = []
 
     public var isStairs: Bool { climb != nil }
     /// The climb line for a particular staircase (empty for anything else).
@@ -336,7 +341,7 @@ public enum FurnitureCatalog {
 
     /// Every piece in the library: the furniture below, then the stairs, structure pieces, fixtures
     /// and outdoor items from CatalogExtras.swift.
-    public static let all: [CatalogItem] = furniture + officeAndMedia + extras
+    public static let all: [CatalogItem] = furniture + officeAndMedia + extras + KenneyLibrary.items
 
     private static let furniture: [CatalogItem] = [
         // ---- Seating ----

@@ -519,7 +519,8 @@ final class AdjustableFurnitureTests: XCTestCase {
         for entry in FurnitureCatalog.all {
             let piece = FurnitureCatalog.make(entry.id, at: .zero)
             let parts = entry.parts(for: piece)
-            XCTAssertFalse(parts.isEmpty, "\(entry.id) has nothing to draw")
+            // Mesh pieces (the Kenney kit) have triangles in place of parts; KenneyLibraryTests checks those.
+            XCTAssertFalse(parts.isEmpty && entry.mesh.isEmpty, "\(entry.id) has nothing to draw")
             for part in parts {
                 XCTAssertLessThanOrEqual(abs(part.center.x) + part.size.x / 2, 0.61, "\(entry.id) is wider than its size")
                 XCTAssertLessThanOrEqual(abs(part.center.z) + part.size.z / 2, 0.61, "\(entry.id) is deeper than its size")
@@ -1723,7 +1724,8 @@ final class LibraryAndCurveTests: XCTestCase {
             let piece = FurnitureCatalog.make(entry.id, at: .zero)
             XCTAssertEqual(piece.kind, entry.id); XCTAssertEqual(piece.elevation, entry.elevation)
             let parts = entry.parts(for: piece)
-            XCTAssertFalse(parts.isEmpty, "\(entry.id) has nothing to draw")
+            // Mesh pieces (the Kenney kit) have triangles in place of parts; KenneyLibraryTests checks those.
+            XCTAssertFalse(parts.isEmpty && entry.mesh.isEmpty, "\(entry.id) has nothing to draw")
             for part in parts {
                 // Parts live in a unit box; a little overhang (a counter top's lip) is fine, a stray part is a typo.
                 XCTAssertLessThanOrEqual(abs(part.center.x) + part.size.x / 2, 0.85, "\(entry.id)")
